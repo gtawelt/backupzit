@@ -2,7 +2,7 @@
 # Publishes a release on GitHub: signs the packages of VERSION in dist/ and
 # uploads them with manifest.json and manifest.json.sig as release assets.
 # Consoles find the newest release at
-#   https://github.com/Max-Zit/backupzit/releases/latest/download
+#   https://github.com/gtawelt/backupzit/releases/latest/download
 #
 #   ./packaging/publish-release.sh 0.31.0 /path/to/release.key notes.txt
 #
@@ -12,7 +12,7 @@
 #
 # CANDIDATE=1 publishes a release candidate: a pre-release that consoles
 # with the default source do not see, also copied to the release "testing"
-# (update source https://github.com/Max-Zit/backupzit/releases/download/testing).
+# (update source https://github.com/gtawelt/backupzit/releases/download/testing).
 # packaging/promote-release.sh VERSION later makes it the official release.
 #
 # The files outside the signed manifest (install.sh, build-winpe.ps1,
@@ -58,43 +58,43 @@ go run ./tools/release sign-file -key "$KEY" "$EXTRA/release-files.sha256"
 if [ -z "${FILES_ONLY:-}" ]; then
     if [ -n "$NOTES" ]; then
         go run ./tools/release sign -key "$KEY" -version "$VERSION" -dir "$OUT" -notes "$NOTES"
-        gh release create "v$VERSION" --repo Max-Zit/backupzit $FLAGS --title "BackupZit $VERSION" --notes-file "$NOTES" "$OUT"/*
+        gh release create "v$VERSION" --repo gtawelt/backupzit $FLAGS --title "BackupZit $VERSION" --notes-file "$NOTES" "$OUT"/*
     else
         go run ./tools/release sign -key "$KEY" -version "$VERSION" -dir "$OUT"
-        gh release create "v$VERSION" --repo Max-Zit/backupzit $FLAGS --title "BackupZit $VERSION" --notes "BackupZit $VERSION" "$OUT"/*
+        gh release create "v$VERSION" --repo gtawelt/backupzit $FLAGS --title "BackupZit $VERSION" --notes "BackupZit $VERSION" "$OUT"/*
     fi
 fi
 # The install script for existing servers (it checks the signature of the
 # release itself before it installs anything).
-gh release upload "v$VERSION" --repo Max-Zit/backupzit --clobber packaging/install.sh
+gh release upload "v$VERSION" --repo gtawelt/backupzit --clobber packaging/install.sh
 # The script that builds the Windows recovery ISO on the user's PC (Windows
 # PE cannot be redistributed), and the Linux recovery ISO when built
 # (packaging/linux-recovery/build-iso.sh, on a Debian/Proxmox host).
-gh release upload "v$VERSION" --repo Max-Zit/backupzit --clobber packaging/winpe/build-winpe.ps1
+gh release upload "v$VERSION" --repo gtawelt/backupzit --clobber packaging/winpe/build-winpe.ps1
 # Where to get the source code of the GPL software in the appliance images
 # and the recovery ISO (written offer).
-gh release upload "v$VERSION" --repo Max-Zit/backupzit --clobber packaging/appliance/SOURCE-CODE.txt
+gh release upload "v$VERSION" --repo gtawelt/backupzit --clobber packaging/appliance/SOURCE-CODE.txt
 if [ -f "$ISO" ]; then
-    gh release upload "v$VERSION" --repo Max-Zit/backupzit --clobber dist/backupzit-recovery-linux.iso
+    gh release upload "v$VERSION" --repo gtawelt/backupzit --clobber dist/backupzit-recovery-linux.iso
 else
     echo "warning: no $ISO; build it, then upload it with FILES_ONLY=1 $0 $VERSION <release.key> before promote-release.sh (it refuses without it)" >&2
 fi
-gh release upload "v$VERSION" --repo Max-Zit/backupzit --clobber "$EXTRA/release-files.sha256" "$EXTRA/release-files.sha256.sig"
+gh release upload "v$VERSION" --repo gtawelt/backupzit --clobber "$EXTRA/release-files.sha256" "$EXTRA/release-files.sha256.sig"
 if [ -n "${FILES_ONLY:-}" ]; then
     echo "uploaded the files of v$VERSION and their signed list"
     exit 0
 fi
 if [ -n "${CANDIDATE:-}" ]; then
     # The testing channel holds exactly the candidate's signed files.
-    if ! gh release view testing --repo Max-Zit/backupzit >/dev/null 2>&1; then
-        gh release create testing --repo Max-Zit/backupzit --prerelease --latest=false --title "Testing channel" \
-            --notes "Release candidates for test consoles. Update source: https://github.com/Max-Zit/backupzit/releases/download/testing"
+    if ! gh release view testing --repo gtawelt/backupzit >/dev/null 2>&1; then
+        gh release create testing --repo gtawelt/backupzit --prerelease --latest=false --title "Testing channel" \
+            --notes "Release candidates for test consoles. Update source: https://github.com/gtawelt/backupzit/releases/download/testing"
     fi
-    for a in $(gh release view testing --repo Max-Zit/backupzit --json assets --jq '.assets[].name'); do
-        gh release delete-asset testing "$a" --repo Max-Zit/backupzit --yes
+    for a in $(gh release view testing --repo gtawelt/backupzit --json assets --jq '.assets[].name'); do
+        gh release delete-asset testing "$a" --repo gtawelt/backupzit --yes
     done
-    gh release upload testing --repo Max-Zit/backupzit --clobber "$OUT"/*
-    gh release edit testing --repo Max-Zit/backupzit --notes "Current candidate: BackupZit $VERSION (https://github.com/Max-Zit/backupzit/releases/tag/v$VERSION). For test consoles only. Update source: https://github.com/Max-Zit/backupzit/releases/download/testing"
+    gh release upload testing --repo gtawelt/backupzit --clobber "$OUT"/*
+    gh release edit testing --repo gtawelt/backupzit --notes "Current candidate: BackupZit $VERSION (https://github.com/gtawelt/backupzit/releases/tag/v$VERSION). For test consoles only. Update source: https://github.com/gtawelt/backupzit/releases/download/testing"
     echo "published candidate v$VERSION (also on the testing channel)"
     exit 0
 fi

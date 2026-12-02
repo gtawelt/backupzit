@@ -4,7 +4,7 @@
 # and the configuration. Run as root on Debian 12+, Ubuntu 22.04+,
 # AlmaLinux / Rocky Linux 9+:
 #
-#   curl -fsSL https://github.com/Max-Zit/backupzit/releases/latest/download/install.sh | sudo sh
+#   curl -fsSL https://github.com/gtawelt/backupzit/releases/latest/download/install.sh | sudo sh
 #
 # Options (sh -s -- OPTIONS when piped):
 #   --version X        install release X instead of the newest one
@@ -19,13 +19,13 @@
 # configuration and data.
 set -eu
 
-SOURCE=https://github.com/Max-Zit/backupzit/releases
+SOURCE=https://github.com/gtawelt/backupzit/releases
 VERSION=""
 DB_URL=""
 HOSTS=""
 AUTO_UPDATES=1
 # Release signing keys (base64 Ed25519), as in internal/update.TrustedKeys.
-KEYS="+ad/LUTVtGXwVv4qyca7QgmSErAbXTFmje1iWyFlmGo="
+KEYS="UBBD3wqZ1SLIV5X98BSGZbHXBhT1Q66i9CEUvK7FtgM="
 
 say() { printf '\033[1m==> %s\033[0m\n' "$*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }

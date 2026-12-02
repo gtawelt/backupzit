@@ -10,7 +10,7 @@ description: |
   on Proxmox VE hosts, virtual machines and containers, and NAS shares
   (SMB, NFS), as instructed by the BackupZit management server.
 vendor: BackupZit
-homepage: https://github.com/Max-Zit/backupzit
+homepage: https://github.com/gtawelt/backupzit
 license: AGPL-3.0-only
 # NAS jobs mount SMB and NFS shares (package names differ per distribution).
 overrides:
