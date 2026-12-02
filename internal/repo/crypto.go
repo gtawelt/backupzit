@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/max-zit/backupzit/internal/backend"
@@ -48,6 +49,7 @@ type Option func(*options)
 type options struct {
 	password      string
 	indexProgress func(done, total int)
+	log           *slog.Logger
 }
 
 // Password sets the repository password. With Init it creates an encrypted
@@ -57,6 +59,10 @@ func Password(pw string) Option { return func(o *options) { o.password = pw } }
 // IndexProgress is called with Open as the index files are read (done of
 // total), from several goroutines on object stores; it must be quick.
 func IndexProgress(f func(done, total int)) Option { return func(o *options) { o.indexProgress = f } }
+
+// Log sets where the repository logs events outside a run's log, such as a
+// failing lock refresh. Nil (the default) logs nowhere.
+func Log(l *slog.Logger) Option { return func(o *options) { o.log = l } }
 
 type keyFile struct {
 	KDF     string    `json:"kdf"`

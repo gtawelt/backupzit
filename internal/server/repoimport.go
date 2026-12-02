@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"sort"
@@ -105,7 +106,7 @@ func (s *Server) scanTarget(ctx context.Context, t Target) (scanResult, error) {
 			continue
 		}
 		f := foundRepo{Dir: d}
-		sns, err := readRepoSnapshots(ctx, t, d)
+		sns, err := readRepoSnapshots(ctx, t, d, s.log)
 		if err != nil {
 			f.Error = err.Error()
 		} else {
@@ -149,8 +150,8 @@ func sortedKeys(m map[string]bool) []string {
 }
 
 // readRepoSnapshots lists the backups of a repository on a target.
-func readRepoSnapshots(ctx context.Context, t Target, dir string) ([]*repo.Snapshot, error) {
-	r, closeRepo, err := openRepository(ctx, targetRepository(t, repoURL(t, Agent{RepoDir: dir})), false)
+func readRepoSnapshots(ctx context.Context, t Target, dir string, log *slog.Logger) ([]*repo.Snapshot, error) {
+	r, closeRepo, err := openRepository(ctx, targetRepository(t, repoURL(t, Agent{RepoDir: dir})), false, log)
 	if errors.Is(err, repo.ErrWrongPassword) || errors.Is(err, repo.ErrPasswordRequired) {
 		return nil, errors.New("encrypted with another recovery key")
 	}
@@ -480,7 +481,7 @@ func (s *Server) handleTargetImport(w http.ResponseWriter, r *http.Request, user
 		if found != nil {
 			sns = found[d]
 		} else {
-			sns, err = readRepoSnapshots(ctx, t, d)
+			sns, err = readRepoSnapshots(ctx, t, d, s.log)
 		}
 		if err == nil && len(sns) == 0 {
 			continue

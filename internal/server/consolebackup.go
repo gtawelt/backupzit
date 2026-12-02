@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -243,7 +244,7 @@ func (s *Server) backupConsole(ctx context.Context, cfg *ConsoleBackupSettings) 
 		return errConsoleBackupAgentsOnly
 	}
 	ar := targetRepository(t, consoleRepoURL(t))
-	r, closeRepo, err := openRepository(ctx, ar, true)
+	r, closeRepo, err := openRepository(ctx, ar, true, s.log)
 	if err != nil {
 		return fmt.Errorf("open repository: %w", err)
 	}
@@ -534,7 +535,7 @@ func readLine(r io.Reader) (string, error) {
 }
 
 // openRepository opens (or with create, initializes) a target's repository.
-func openRepository(ctx context.Context, rs api.Repository, create bool) (*repo.Repository, func(), error) {
+func openRepository(ctx context.Context, rs api.Repository, create bool, log *slog.Logger) (*repo.Repository, func(), error) {
 	opts := backend.Options{SFTPPassword: rs.SFTPPassword, SFTPHostKey: rs.SFTPHostKey,
 		S3AccessKey: rs.S3AccessKey, S3SecretKey: rs.S3SecretKey, S3Region: rs.S3Region, S3LockDays: rs.S3LockDays,
 		SMBPassword: rs.SMBPassword, SMBDomain: rs.SMBDomain,
@@ -556,9 +557,9 @@ func openRepository(ctx context.Context, rs api.Repository, create bool) (*repo.
 		cleanup()
 		return nil, nil, err
 	}
-	r, err := repo.Open(ctx, be, repo.Password(rs.Password))
+	r, err := repo.Open(ctx, be, repo.Password(rs.Password), repo.Log(log))
 	if errors.Is(err, repo.ErrNotInitialized) && create {
-		r, err = repo.Init(ctx, be, repo.Password(rs.Password))
+		r, err = repo.Init(ctx, be, repo.Password(rs.Password), repo.Log(log))
 	}
 	if err != nil {
 		_ = be.Close()

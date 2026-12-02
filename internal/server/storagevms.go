@@ -483,7 +483,7 @@ func (s *Server) deleteSnapshots(ctx context.Context, t Target, url string, ids 
 	if err != nil {
 		return "not deleted: " + err.Error(), nil, false
 	}
-	r, err := repo.Open(ctx, be, repo.Password(t.RecoveryKey))
+	r, err := repo.Open(ctx, be, repo.Password(t.RecoveryKey), repo.Log(s.log))
 	if errors.Is(err, repo.ErrNotInitialized) {
 		defer be.Close()
 		return goneRepository(ctx, be, ids, t.Immutable())

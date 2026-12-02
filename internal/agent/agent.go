@@ -303,9 +303,6 @@ type Agent struct {
 }
 
 func New(cfg *Config, log *slog.Logger, version string) *Agent {
-	if log != nil {
-		repo.SetLockLog(func(msg string, kv ...any) { log.Warn(msg, kv...) })
-	}
 	return &Agent{client: NewClient(cfg), log: log, version: version, VSS: readsSnapshots, instance: newInstanceID()}
 }
 
@@ -765,9 +762,9 @@ func (a *Agent) openRepo(ctx context.Context, rs api.Repository, create bool) (*
 	}
 	// Uploads honor the speed limit of the run (backend.WithLimiter).
 	be = backend.Throttle(be)
-	r, err := repo.Open(ctx, be, repo.Password(rs.Password), repo.IndexProgress(a.indexProgress(be.Location())))
+	r, err := repo.Open(ctx, be, repo.Password(rs.Password), repo.Log(a.log), repo.IndexProgress(a.indexProgress(be.Location())))
 	if errors.Is(err, repo.ErrNotInitialized) && create {
-		r, err = repo.Init(ctx, be, repo.Password(rs.Password))
+		r, err = repo.Init(ctx, be, repo.Password(rs.Password), repo.Log(a.log))
 	}
 	if err != nil {
 		_ = be.Close()

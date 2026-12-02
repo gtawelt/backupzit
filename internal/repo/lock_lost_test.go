@@ -3,6 +3,7 @@ package repo
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -11,6 +12,24 @@ import (
 
 	"github.com/max-zit/backupzit/internal/backend"
 )
+
+// captureHandler collects the messages logged through slog.
+type captureHandler struct {
+	mu    sync.Mutex
+	lines *[]string
+}
+
+func (h *captureHandler) Enabled(_ context.Context, _ slog.Level) bool { return true }
+
+func (h *captureHandler) Handle(_ context.Context, r slog.Record) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	*h.lines = append(*h.lines, r.Message)
+	return nil
+}
+
+func (h *captureHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
+func (h *captureHandler) WithGroup(string) slog.Handler      { return h }
 
 // failingLockWrites fails writing lock files after the first one, as an
 // unreachable storage would.
@@ -39,14 +58,12 @@ func TestLockLost(t *testing.T) {
 		t.Fatal(err)
 	}
 	be := &failingLockWrites{Backend: local}
-	r, err := Init(ctx, be)
+	var logged []string
+	r, err := Init(ctx, be, Log(slog.New(&captureHandler{lines: &logged})))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer r.Close()
-	var logged []string
-	SetLockLog(func(msg string, kv ...any) { logged = append(logged, msg) })
-	defer SetLockLog(func(string, ...any) {})
 
 	l, err := r.Lock(ctx, false, 0)
 	if err != nil {

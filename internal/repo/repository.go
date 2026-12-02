@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"runtime"
 	"slices"
 	"sort"
@@ -67,6 +68,9 @@ type Repository struct {
 	// locks are the repository locks held through this value (lockErr).
 	locksMu sync.Mutex
 	locks   map[*Lock]bool
+	// log is where the repository logs events outside a run's log (a
+	// failing lock refresh); nil logs nowhere.
+	log *slog.Logger
 
 	enc *zstd.Encoder
 	// encLevel is the level of enc (zero means zstd.SpeedDefault); a
@@ -191,7 +195,12 @@ func Init(ctx context.Context, be backend.Backend, opts ...Option) (*Repository,
 	if err := be.Save(ctx, "config", b); err != nil {
 		return nil, fmt.Errorf("save config: %w", err)
 	}
-	return newRepository(be, cfg, polStr, key)
+	r, err := newRepository(be, cfg, polStr, key)
+	if err != nil {
+		return nil, err
+	}
+	r.log = o.log
+	return r, nil
 }
 
 // Open loads the config and index of an existing repository. Encrypted
@@ -238,6 +247,7 @@ func Open(ctx context.Context, be backend.Backend, opts ...Option) (*Repository,
 	if err != nil {
 		return nil, err
 	}
+	r.log = o.log
 	if err := r.loadIndex(ctx, o.indexProgress); err != nil {
 		return nil, err
 	}

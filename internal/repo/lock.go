@@ -33,25 +33,13 @@ const (
 // lockRetryWait is the pause between refresh attempts (a variable for tests).
 var lockRetryWait = 20 * time.Second
 
-// lockLog reports failed lock refreshes; SetLockLog connects it to the
-// agent's or the console's log.
-var (
-	lockLogMu sync.Mutex
-	lockLog   = func(string, ...any) {}
-)
-
-// SetLockLog sets where failed repository lock refreshes are logged.
-func SetLockLog(f func(msg string, kv ...any)) {
-	lockLogMu.Lock()
-	lockLog = f
-	lockLogMu.Unlock()
-}
-
-func logLock(msg string, kv ...any) {
-	lockLogMu.Lock()
-	f := lockLog
-	lockLogMu.Unlock()
-	f(msg, kv...)
+// lockLog reports failed lock refreshes through the repository's logger
+// (Log option); a repository without one logs nowhere.
+func (r *Repository) warnLog(msg string, kv ...any) {
+	if r.log == nil {
+		return
+	}
+	r.log.Warn(msg, kv...)
 }
 
 // ErrLockLost: the repository lock could not be refreshed for too long;
@@ -277,7 +265,7 @@ func (l *Lock) refreshOnce() {
 	l.lastErr = err
 	since := time.Since(l.lastOK).Round(time.Second)
 	l.mu.Unlock()
-	logLock("repository lock refresh failed", "lock", l.name, "location", l.r.be.Location(), "last_written", since.String()+" ago", "err", err)
+	l.r.warnLog("repository lock refresh failed", "lock", l.name, "location", l.r.be.Location(), "last_written", since.String()+" ago", "err", err)
 }
 
 // Unlock releases the lock. It is safe to call more than once.
