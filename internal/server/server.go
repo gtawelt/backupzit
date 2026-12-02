@@ -136,16 +136,24 @@ func New(store *Store, log *slog.Logger) (*Server, error) {
 // tag in the repository; development builds ("dev", "0.63.0-3-gabc") do not.
 var releaseVersion = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
 
+// SourceRepo is where the source of this build lives. AGPLv3 section 13
+// requires a console offered over the network to offer its Corresponding
+// Source, so a modified build must name its own repository; the server binary
+// sets this from -ldflags "-X main.sourceURL=<repository>" at startup.
+var SourceRepo = "https://github.com/gtawelt/backupzit"
+
 // sourceURL is where the source code of console version v is: the tag of
 // the release, or the repository for a development build (AGPLv3, plan
 // item I).
 func sourceURL(v string) string {
-	const repo = "https://github.com/Max-Zit/backupzit"
 	if releaseVersion.MatchString(v) {
-		return repo + "/tree/v" + v
+		return SourceRepo + "/tree/v" + v
 	}
-	return repo
+	return SourceRepo
 }
+
+// SourceURLFor is sourceURL for callers outside the templates, the status API.
+func SourceURLFor(v string) string { return sourceURL(v) }
 
 var funcs = template.FuncMap{
 	// sourceurl links the footer's licence to the source code of the

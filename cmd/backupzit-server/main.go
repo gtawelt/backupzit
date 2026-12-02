@@ -29,6 +29,11 @@ import (
 
 var version = "dev"
 
+// sourceURL is the repository this build's source is in (AGPLv3 section 13).
+// A modified build sets it with -ldflags "-X main.sourceURL=<repository>";
+// empty keeps the fork's repository the server names by default.
+var sourceURL = ""
+
 func main() {
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
@@ -234,6 +239,9 @@ func run() error {
 	}
 	srv.InitialPasswordFile = filepath.Join(*dataDir, "initial-admin-password.txt")
 	srv.Version = version
+	if sourceURL != "" {
+		server.SourceRepo = strings.TrimRight(sourceURL, "/")
+	}
 	srv.UpdatedFrom = updatedFrom
 	srv.LogFile = logPath
 	_ = os.MkdirAll(srv.DistDir, 0o755) // #nosec G301 -- public agent installers
