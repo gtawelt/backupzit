@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/max-zit/backupzit/internal/checker"
+	"github.com/max-zit/backupzit/internal/fsutil"
 	"github.com/max-zit/backupzit/internal/repo"
 	"github.com/max-zit/backupzit/internal/restorer"
 )
@@ -72,17 +73,21 @@ func TestParallelReadsMakeTheSameSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, n := range []int{2, 4, 8} {
-		par, err := Run(ctx, r, Options{Paths: []string{src}, Version: "test", NoParent: true, FileReaders: n})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if par.Tree != seq.Tree {
-			t.Fatalf("%d readers: tree %s, one reader %s", n, par.Tree.Short(), seq.Tree.Short())
-		}
-		a, b := seq.Stats, par.Stats
-		if a.Files != b.Files || a.Dirs != b.Dirs || a.Bytes != b.Bytes || a.BytesRead != b.BytesRead || a.FilesNew != b.FilesNew || len(b.Errors) != 0 {
-			t.Fatalf("%d readers: stats %+v, one reader %+v", n, b, a)
+	seqTree := sourceTree(t, r, seq, src)
+	for range 2 {
+		for _, n := range []int{2, 4, 8} {
+			par, err := Run(ctx, r, Options{Paths: []string{src}, Version: "test", NoParent: true, FileReaders: n})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := sourceTree(t, r, par, src); got != seqTree {
+				diffTrees(t, r, "source", seqTree, got)
+				t.Fatalf("%d readers: tree %s, one reader %s", n, got.Short(), seqTree.Short())
+			}
+			a, b := seq.Stats, par.Stats
+			if a.Files != b.Files || a.Dirs != b.Dirs || a.Bytes != b.Bytes || a.BytesRead != b.BytesRead || a.FilesNew != b.FilesNew || len(b.Errors) != 0 {
+				t.Fatalf("%d readers: stats %+v, one reader %+v", n, b, a)
+			}
 		}
 	}
 	par, err := Run(ctx, r, Options{Paths: []string{src}, Version: "test", NoParent: true, FileReaders: 4})
@@ -110,9 +115,10 @@ func TestParallelReadsMakeTheSameSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("incremental trees: 4 readers %s, 1 reader %s, full %s", inc.Tree.Short(), inc1.Tree.Short(), seq.Tree.Short())
-	if inc.Tree != inc1.Tree || inc.Stats.FilesSkipped != inc.Stats.Files || inc.Stats.BytesRead != 0 {
-		t.Fatalf("incremental: tree %s (want %s), skipped %d of %d, read %d", inc.Tree.Short(), seq.Tree.Short(), inc.Stats.FilesSkipped, inc.Stats.Files, inc.Stats.BytesRead)
+	incTree, inc1Tree := sourceTree(t, r, inc, src), sourceTree(t, r, inc1, src)
+	t.Logf("incremental trees: 4 readers %s, 1 reader %s, full %s", incTree.Short(), inc1Tree.Short(), seqTree.Short())
+	if incTree != inc1Tree || inc.Stats.FilesSkipped != inc.Stats.Files || inc.Stats.BytesRead != 0 {
+		t.Fatalf("incremental: tree %s (want %s), skipped %d of %d, read %d", incTree.Short(), seqTree.Short(), inc.Stats.FilesSkipped, inc.Stats.Files, inc.Stats.BytesRead)
 	}
 }
 
@@ -271,4 +277,85 @@ func TestParallelCancel(t *testing.T) {
 	if n := runtime.NumGoroutine(); n > before+2 {
 		t.Fatalf("%d goroutines still running after the cancel (%d before)", n, before)
 	}
+}
+
+// diffTrees logs where two trees differ (diagnosis of a flaky test).
+func diffTrees(t *testing.T, r *repo.Repository, path string, want, got repo.ID) {
+	t.Helper()
+	short := func(n repo.Node) string {
+		s := fmt.Sprintf("%+v", n)
+		if len(s) > 600 {
+			s = s[:600] + "…"
+		}
+		return s
+	}
+	a, err := r.LoadTree(context.Background(), want)
+	if err != nil {
+		t.Logf("%s: load one-reader tree: %v", path, err)
+		return
+	}
+	b, err := r.LoadTree(context.Background(), got)
+	if err != nil {
+		t.Logf("%s: load parallel tree: %v", path, err)
+		return
+	}
+	seen := map[string]bool{}
+	for _, na := range a.Nodes {
+		seen[na.Name] = true
+		var nb *repo.Node
+		for i := range b.Nodes {
+			if b.Nodes[i].Name == na.Name {
+				nb = &b.Nodes[i]
+				break
+			}
+		}
+		if nb == nil {
+			t.Logf("%s: %q only in the one-reader tree", path, na.Name)
+			continue
+		}
+		if sa, sb := short(na), short(*nb); sa != sb {
+			t.Logf("%s/%s differs: one reader %s | parallel %s", path, na.Name, sa, sb)
+		}
+		if na.Subtree != nil && nb.Subtree != nil && *na.Subtree != *nb.Subtree {
+			diffTrees(t, r, path+"/"+na.Name, *na.Subtree, *nb.Subtree)
+		}
+	}
+	for _, nb := range b.Nodes {
+		if !seen[nb.Name] {
+			t.Logf("%s: %q only in the parallel tree", path, nb.Name)
+		}
+	}
+}
+
+// sourceTree is the tree of the backed-up path itself. The backup stores the
+// directories above it as well, and their modification time is not the
+// backup's: anything that writes beside the source while the backup runs
+// (another process in /var/folders, the test's own next temp directory)
+// changes it, so two backups of the same data would differ in those nodes
+// only. What must be identical is the tree below the source.
+func sourceTree(t *testing.T, r *repo.Repository, sn *repo.Snapshot, src string) repo.ID {
+	t.Helper()
+	id := sn.Tree
+	comps, err := fsutil.SnapshotComponents(src)
+	if err != nil || len(comps) == 0 {
+		t.Fatalf("%s: split into tree components: %v", src, err)
+	}
+	for _, name := range comps {
+		tr, err := r.LoadTree(context.Background(), id)
+		if err != nil {
+			t.Fatalf("read the tree of %s: %v", src, err)
+		}
+		var next *repo.ID
+		for i := range tr.Nodes {
+			if tr.Nodes[i].Name == name {
+				next = tr.Nodes[i].Subtree
+				break
+			}
+		}
+		if next == nil {
+			t.Fatalf("%s: %q has no tree in the snapshot", src, name)
+		}
+		id = *next
+	}
+	return id
 }
