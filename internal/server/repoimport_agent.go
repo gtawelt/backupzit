@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/max-zit/backupzit/internal/agentcap"
 	"github.com/max-zit/backupzit/internal/api"
 	"github.com/max-zit/backupzit/internal/repo"
 )
@@ -19,9 +20,6 @@ import (
 // are connected to, and network storage marked reachable by agents only
 // (#63) by the agents at its site: Find backups asks such an agent to
 // search the storage (a repo-scan run) and shows what it found.
-
-// minRepoScanVersion is the first agent version that searches its disks.
-const minRepoScanVersion = "0.44.0"
 
 // localTarget: a disk of an agent's computer.
 func localTarget(t Target) bool { return t.Kind == "local" || t.Kind == "usb" }
@@ -36,12 +34,12 @@ func (s *Store) QueueRepoScan(ctx context.Context, t Target, agentID int64) (int
 	if err != nil || a.RemovedAt != nil || a.Recovery {
 		return 0, errors.New("choose an agent")
 	}
-	if agentOlder(a, minRepoScanVersion) {
-		return 0, fmt.Errorf("the agent on %s (%s) cannot search its disks yet; update it to %s or newer", a.Hostname, a.Version, minRepoScanVersion)
+	if agentOlder(a, agentcap.RepoScan) {
+		return 0, fmt.Errorf("the agent on %s (%s) cannot search its disks yet; update it to %s or newer", a.Hostname, a.Version, agentcap.RepoScan)
 	}
 	// Older agents open the storage without its credentials.
-	if !localTarget(t) && agentOlder(a, minTargetTestVersion) {
-		return 0, textError{"the agent on %s (%s) cannot search network storage yet; update it to %s or newer", []any{a.Hostname, a.Version, minTargetTestVersion}}
+	if !localTarget(t) && agentOlder(a, agentcap.TargetTest) {
+		return 0, textError{"the agent on %s (%s) cannot search network storage yet; update it to %s or newer", []any{a.Hostname, a.Version, agentcap.TargetTest}}
 	}
 	var id int64
 	err = s.db.QueryRow(ctx, `INSERT INTO runs(agent_id, kind, trigger, repo_url, target_id, notified) VALUES($1,'repo-scan','manual','',$2,true) RETURNING id`,

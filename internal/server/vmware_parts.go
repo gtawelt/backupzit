@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/max-zit/backupzit/internal/agentcap"
 	"github.com/max-zit/backupzit/internal/api"
 	"github.com/max-zit/backupzit/internal/hypinv"
 	"github.com/max-zit/backupzit/internal/vmware"
@@ -44,7 +45,7 @@ func (s *Store) vmwareParts(ctx context.Context, h VMwareHost, j Job) []vmwarePa
 	// the connection's proxy meanwhile.
 	var usable []int64
 	for _, id := range h.ExtraProxies {
-		if a, err := s.GetAgent(ctx, id); err == nil && a.Online() && !agentOlder(a, minPartsVersion) {
+		if a, err := s.GetAgent(ctx, id); err == nil && a.Online() && !agentOlder(a, agentcap.ProxyParts) {
 			usable = append(usable, id)
 		}
 	}
@@ -229,18 +230,13 @@ const lastStatusSQL = `(SELECT CASE WHEN lr.batch IS NULL THEN lr.status ELSE (S
 
 const lastFinishedSQL = `(SELECT CASE WHEN lr.batch IS NULL THEN lr.finished_at ELSE (SELECT CASE WHEN bool_and(o.finished_at IS NOT NULL) THEN max(o.finished_at) END FROM runs o WHERE o.batch=lr.batch) END FROM ` + lastRunSQL + `)`
 
-// minPartsVersion is the first agent that keeps retention per part; an
-// older one would count the other proxies' backups as its own and remove
-// them.
-const minPartsVersion = "0.55.0"
-
 // addPart hands a part of a split VMware backup its tag.
 func (s *Server) addPart(ctx context.Context, run *Run, ar *api.Run) error {
 	if run.Part == "" {
 		return nil
 	}
-	if a, err := s.store.GetAgent(ctx, run.AgentID); err == nil && agentOlder(a, minPartsVersion) {
-		return fmt.Errorf("the agent on %s (%s) cannot take part in a backup over several proxies yet; update it to %s or newer (Agents page)", a.Hostname, a.Version, minPartsVersion)
+	if a, err := s.store.GetAgent(ctx, run.AgentID); err == nil && agentOlder(a, agentcap.ProxyParts) {
+		return fmt.Errorf("the agent on %s (%s) cannot take part in a backup over several proxies yet; update it to %s or newer (Agents page)", a.Hostname, a.Version, agentcap.ProxyParts)
 	}
 	ar.Part = run.Part
 	return nil
@@ -253,7 +249,7 @@ type proxyChoice struct {
 	Label string
 	Host  string
 	On    bool
-	Old   bool // older than minPartsVersion
+	Old   bool // older than agentcap.ProxyParts
 }
 
 // machineUUIDs are the BIOS UUIDs the agents report, by agent.
@@ -309,7 +305,7 @@ func (s *Store) proxyChoices(ctx context.Context, hosts []VMwareHost, agents []A
 				continue
 			}
 			out[h.ID] = append(out[h.ID], proxyChoice{ID: a.ID, Label: a.Label(), Host: proxyHost(inv, uuids[a.ID]),
-				On: slices.Contains(h.ExtraProxies, a.ID), Old: agentOlder(a, minPartsVersion)})
+				On: slices.Contains(h.ExtraProxies, a.ID), Old: agentOlder(a, agentcap.ProxyParts)})
 		}
 	}
 	return out
@@ -348,8 +344,8 @@ func (s *Server) handleVMwareProxies(w http.ResponseWriter, r *http.Request, _ s
 			redirectErr(w, r, "/agents#vmware", fmt.Errorf("%s is not a Linux agent; a proxy for hot-add runs Linux in a VM of the vCenter", a.Hostname))
 			return
 		}
-		if agentOlder(a, minPartsVersion) {
-			redirectErr(w, r, "/agents#vmware", fmt.Errorf("the agent on %s (%s) cannot be a further proxy yet; update it to %s or newer", a.Hostname, a.Version, minPartsVersion))
+		if agentOlder(a, agentcap.ProxyParts) {
+			redirectErr(w, r, "/agents#vmware", fmt.Errorf("the agent on %s (%s) cannot be a further proxy yet; update it to %s or newer", a.Hostname, a.Version, agentcap.ProxyParts))
 			return
 		}
 		ids, names = append(ids, aid), append(names, a.Hostname)
@@ -357,8 +353,8 @@ func (s *Server) handleVMwareProxies(w http.ResponseWriter, r *http.Request, _ s
 	// With further proxies even the connection's own proxy runs parts: an
 	// older one would refuse every backup of the connection.
 	if len(ids) > 0 && h.ProxyAgentID != nil {
-		if pa, err := s.store.GetAgent(r.Context(), *h.ProxyAgentID); err == nil && agentOlder(pa, minPartsVersion) {
-			redirectErr(w, r, "/agents#vmware", fmt.Errorf("update the connection's proxy agent %s (%s) to %s or newer first", pa.Hostname, pa.Version, minPartsVersion))
+		if pa, err := s.store.GetAgent(r.Context(), *h.ProxyAgentID); err == nil && agentOlder(pa, agentcap.ProxyParts) {
+			redirectErr(w, r, "/agents#vmware", fmt.Errorf("update the connection's proxy agent %s (%s) to %s or newer first", pa.Hostname, pa.Version, agentcap.ProxyParts))
 			return
 		}
 	}
@@ -439,8 +435,8 @@ func (s *Server) addCopyPart(ctx context.Context, run *Run, ar *api.Run) error {
 	if run.Part == "" || run.JobID == nil {
 		return nil
 	}
-	if a, err := s.store.GetAgent(ctx, run.AgentID); err == nil && agentOlder(a, minPartsVersion) {
-		return fmt.Errorf("the agent on %s (%s) cannot copy a backup over several proxies yet; update it to %s or newer (Agents page)", a.Hostname, a.Version, minPartsVersion)
+	if a, err := s.store.GetAgent(ctx, run.AgentID); err == nil && agentOlder(a, agentcap.ProxyParts) {
+		return fmt.Errorf("the agent on %s (%s) cannot copy a backup over several proxies yet; update it to %s or newer (Agents page)", a.Hostname, a.Version, agentcap.ProxyParts)
 	}
 	ar.Part = run.Part
 	return nil

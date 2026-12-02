@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/max-zit/backupzit/internal/agentcap"
 	"github.com/max-zit/backupzit/internal/api"
 )
 
@@ -58,8 +59,8 @@ func (s *Server) registerAPIMore(mux *http.ServeMux) {
 		if err != nil {
 			return nil, err
 		}
-		if agentOlder(a, minAgentLogVersion) {
-			return nil, apiErr(http.StatusConflict, "the agent (%s) cannot send its log yet; update it to %s or newer", a.Version, minAgentLogVersion)
+		if agentOlder(a, agentcap.AgentLog) {
+			return nil, apiErr(http.StatusConflict, "the agent (%s) cannot send its log yet; update it to %s or newer", a.Version, agentcap.AgentLog)
 		}
 		rid, err := s.store.QueueAgentLog(r.Context(), a.ID)
 		if err != nil {

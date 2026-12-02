@@ -10,15 +10,13 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/max-zit/backupzit/internal/agentcap"
 	"github.com/max-zit/backupzit/internal/api"
 )
 
 // Agent logs: the console asks an agent for its log (a run of kind
 // agent-log); the agent posts the end of its log file and the newest
 // installer logs, which can then be read and downloaded on the run page.
-
-// minAgentLogVersion is the first agent version that sends its log.
-const minAgentLogVersion = "0.38.0"
 
 // agentLogDays is how long received logs are kept.
 const agentLogDays = 30
@@ -102,8 +100,8 @@ func (s *Server) handleAgentLogRequest(w http.ResponseWriter, r *http.Request, _
 		redirectErr(w, r, "/agents", errors.New("unknown agent"))
 		return
 	}
-	if agentOlder(a, minAgentLogVersion) {
-		redirectErr(w, r, "/agents", fmt.Errorf("the agent on %s (%s) cannot send its log yet; update it to %s or newer", a.Hostname, a.Version, minAgentLogVersion))
+	if agentOlder(a, agentcap.AgentLog) {
+		redirectErr(w, r, "/agents", fmt.Errorf("the agent on %s (%s) cannot send its log yet; update it to %s or newer", a.Hostname, a.Version, agentcap.AgentLog))
 		return
 	}
 	rid, err := s.store.QueueAgentLog(r.Context(), a.ID)
@@ -165,10 +163,6 @@ func logTail(text string, n int) string {
 	return strings.Join(lines, "\n")
 }
 
-// minAgentInventoryVersion is the first agent that sends its inventory on
-// request.
-const minAgentInventoryVersion = "0.54.1"
-
 // handleAgentInventoryRequest serves POST /agents/{id}/inventory: the agent
 // sends its disk and VM inventory with its next poll (new storages, guests
 // or disks show at once instead of after up to 15 minutes).
@@ -184,8 +178,8 @@ func (s *Server) handleAgentInventoryRequest(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	l := requestLanguage(r)
-	if agentOlder(a, minAgentInventoryVersion) {
-		redirectErr(w, r, "/agents", errors.New(l.T("the agent on %s (%s) sends its inventory every 15 minutes; update it to %s or newer to refresh it at once", a.Hostname, a.Version, minAgentInventoryVersion)))
+	if agentOlder(a, agentcap.AgentInventory) {
+		redirectErr(w, r, "/agents", errors.New(l.T("the agent on %s (%s) sends its inventory every 15 minutes; update it to %s or newer to refresh it at once", a.Hostname, a.Version, agentcap.AgentInventory)))
 		return
 	}
 	s.inventoryWanted.Store(a.ID, true)

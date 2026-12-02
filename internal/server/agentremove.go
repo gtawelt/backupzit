@@ -13,6 +13,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/max-zit/backupzit/internal/agentcap"
 	"github.com/max-zit/backupzit/internal/api"
 	"github.com/max-zit/backupzit/internal/backend"
 	"github.com/max-zit/backupzit/internal/repo"
@@ -372,8 +373,7 @@ func (s *Store) queueAgentUninstall(ctx context.Context, agentID int64) (int64, 
 // canUninstall reports whether the agent can remove itself: online, not a
 // recovery system, and a version that knows the command.
 func canUninstall(a Agent) bool {
-	v, ok := parseVersion(a.Version)
-	return ok && a.RemovedAt == nil && a.Online() && !a.Recovery && !versionLess(v, [3]int{0, 42, 7})
+	return a.RemovedAt == nil && a.Online() && !a.Recovery && agentcap.Has(a.Version, agentcap.Uninstall)
 }
 
 // handleAgentAdopt serves POST /agents/{id}/adopt: the agent of a

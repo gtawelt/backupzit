@@ -19,6 +19,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/max-zit/backupzit/internal/agentcap"
 	"github.com/max-zit/backupzit/internal/api"
 	"github.com/max-zit/backupzit/internal/imaging"
 	"github.com/max-zit/backupzit/internal/repo"
@@ -1318,10 +1319,6 @@ func (s *Store) RemoveStaleRecoveryAgents(ctx context.Context, now time.Time) ([
 	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
-// minParallelVersion is the first agent version that runs several runs at
-// once.
-const minParallelVersion = "0.39.0"
-
 // SetAgentMaxRuns sets how many runs an agent may execute at once (1–8).
 func (s *Store) SetAgentMaxRuns(ctx context.Context, id int64, n int) error {
 	if n < 1 || n > 8 {
@@ -1335,4 +1332,4 @@ func (s *Store) SetAgentMaxRuns(ctx context.Context, id int64, n int) error {
 }
 
 // Parallel reports whether the agent can run several runs at once.
-func (a Agent) Parallel() bool { return !agentOlder(a, minParallelVersion) }
+func (a Agent) Parallel() bool { return !agentOlder(a, agentcap.ParallelRuns) }

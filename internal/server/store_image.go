@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/max-zit/backupzit/internal/agentcap"
 	"github.com/max-zit/backupzit/internal/api"
 	"github.com/max-zit/backupzit/internal/imaging"
 )
@@ -61,10 +62,6 @@ func checkImageSelection(a Agent, disk int, parts []int) error {
 	return fmt.Errorf("agent %s has no disk %d", a.Hostname, disk)
 }
 
-// minImageExcludeVersion is the first agent that leaves disks out of All
-// disks (#83); an older one would image every disk.
-const minImageExcludeVersion = "0.64.0"
-
 // checkImageExclude normalizes the disks an All disks job of agent a leaves
 // out and checks them against its inventory: each must name only one disk,
 // and at least one internal disk must stay in the job. A disk that is not
@@ -74,8 +71,8 @@ func checkImageExclude(a Agent, keys []imaging.DiskKey) ([]imaging.DiskKey, erro
 	if len(keys) == 0 {
 		return nil, nil
 	}
-	if agentOlder(a, minImageExcludeVersion) {
-		return nil, fmt.Errorf("the agent on %s (%s) cannot leave disks out of All disks yet; update it to %s or newer", a.Hostname, a.Version, minImageExcludeVersion)
+	if agentOlder(a, agentcap.ImageExclude) {
+		return nil, fmt.Errorf("the agent on %s (%s) cannot leave disks out of All disks yet; update it to %s or newer", a.Hostname, a.Version, agentcap.ImageExclude)
 	}
 	var out []imaging.DiskKey
 	for _, k := range keys {

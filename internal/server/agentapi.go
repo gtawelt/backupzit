@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/max-zit/backupzit/internal/agentcap"
 	"github.com/max-zit/backupzit/internal/anomaly"
 	"github.com/max-zit/backupzit/internal/api"
 	"github.com/max-zit/backupzit/internal/imaging"
@@ -287,8 +288,8 @@ func (s *Server) toAPIRun(ctx context.Context, run *Run) (*api.Run, error) {
 			ar.ImageDisk = *run.ImageDisk
 			// Older agents read "all disks" as a disk number.
 			if *run.ImageDisk == imaging.AllDisks {
-				if a, err := s.store.GetAgent(ctx, run.AgentID); err == nil && strings.Count(a.Version, ".") == 2 && update.Newer(minAllDisksVersion, a.Version) {
-					return nil, fmt.Errorf("the agent on %s (%s) cannot back up all disks yet; update it to %s or newer (Agents page)", a.Hostname, a.Version, minAllDisksVersion)
+				if a, err := s.store.GetAgent(ctx, run.AgentID); err == nil && strings.Count(a.Version, ".") == 2 && update.Newer(agentcap.AllDisks, a.Version) {
+					return nil, fmt.Errorf("the agent on %s (%s) cannot back up all disks yet; update it to %s or newer (Agents page)", a.Hostname, a.Version, agentcap.AllDisks)
 				}
 				if err := s.addImageExclude(ctx, run, ar); err != nil {
 					return nil, err
@@ -318,21 +319,21 @@ func (s *Server) toAPIRun(ctx context.Context, run *Run) (*api.Run, error) {
 			if j, err := s.store.GetJob(ctx, *run.JobID); err == nil {
 				ar.HVCluster = j.Options.HVCluster
 				if j.Options.AppConsistent {
-					if a, err := s.store.GetAgent(ctx, run.AgentID); err == nil && strings.Count(a.Version, ".") == 2 && update.Newer(minAppConsistentVersion, a.Version) {
-						return nil, fmt.Errorf("the agent on %s (%s) cannot require application-consistent checkpoints yet; update it to %s or newer (Agents page)", a.Hostname, a.Version, minAppConsistentVersion)
+					if a, err := s.store.GetAgent(ctx, run.AgentID); err == nil && strings.Count(a.Version, ".") == 2 && update.Newer(agentcap.AppConsistent, a.Version) {
+						return nil, fmt.Errorf("the agent on %s (%s) cannot require application-consistent checkpoints yet; update it to %s or newer (Agents page)", a.Hostname, a.Version, agentcap.AppConsistent)
 					}
 					ar.AppConsistent = true
 				}
 				if len(j.Options.ExcludeDisks) > 0 {
-					if a, err := s.store.GetAgent(ctx, run.AgentID); err == nil && strings.Count(a.Version, ".") == 2 && update.Newer(minExcludeDisksVersion, a.Version) {
-						return nil, fmt.Errorf("the agent on %s (%s) cannot exclude disks yet and would back up every disk; update it to %s or newer (Agents page)", a.Hostname, a.Version, minExcludeDisksVersion)
+					if a, err := s.store.GetAgent(ctx, run.AgentID); err == nil && strings.Count(a.Version, ".") == 2 && update.Newer(agentcap.ExcludeDisks, a.Version) {
+						return nil, fmt.Errorf("the agent on %s (%s) cannot exclude disks yet and would back up every disk; update it to %s or newer (Agents page)", a.Hostname, a.Version, agentcap.ExcludeDisks)
 					}
 					ar.VMExcludeDisks = j.Options.ExcludeDisks
 				}
 				ar.VMCrashConsistentOK = j.Options.CrashConsistentOK
 				if j.Options.VMwareNoQuiesce {
-					if a, err := s.store.GetAgent(ctx, run.AgentID); err == nil && strings.Count(a.Version, ".") == 2 && update.Newer(minNoQuiesceVersion, a.Version) {
-						return nil, fmt.Errorf("the agent on %s (%s) cannot take snapshots without quiescing yet and would quiesce the guests; update it to %s or newer (Agents page)", a.Hostname, a.Version, minNoQuiesceVersion)
+					if a, err := s.store.GetAgent(ctx, run.AgentID); err == nil && strings.Count(a.Version, ".") == 2 && update.Newer(agentcap.NoQuiesce, a.Version) {
+						return nil, fmt.Errorf("the agent on %s (%s) cannot take snapshots without quiescing yet and would quiesce the guests; update it to %s or newer (Agents page)", a.Hostname, a.Version, agentcap.NoQuiesce)
 					}
 					ar.VMwareNoQuiesce = true
 				}
@@ -525,7 +526,7 @@ func (s *Server) addRetention(ctx context.Context, run *Run, ar *api.Run) {
 			// apply the others alone, removing exactly the yearly backups
 			// (#77): it gets no policy, so it removes nothing until it is
 			// updated. The job page says so.
-			if a, err := s.store.GetAgent(ctx, run.AgentID); err != nil || agentOlder(a, minYearlyAgent) {
+			if a, err := s.store.GetAgent(ctx, run.AgentID); err != nil || agentOlder(a, agentcap.YearlyRetention) {
 				s.log.Warn("retention not applied: the yearly rule needs a newer agent", "job", j.ID, "agent", run.AgentID)
 				return
 			}
@@ -577,22 +578,16 @@ func (s *Server) addVSSMode(ctx context.Context, run *Run, ar *api.Run) error {
 	if err != nil || agentPlatform(a) != GroupWindows {
 		return nil
 	}
-	if agentOlder(a, minVSSModeVersion) {
+	if agentOlder(a, agentcap.VSSMode) {
 		what := "require VSS snapshots"
 		if j.Options.VSSMode == api.VSSDisabled {
 			what = "back up without VSS"
 		}
-		return fmt.Errorf("the agent on %s (%s) cannot %s yet; update it to %s or newer (Agents page)", a.Hostname, a.Version, what, minVSSModeVersion)
+		return fmt.Errorf("the agent on %s (%s) cannot %s yet; update it to %s or newer (Agents page)", a.Hostname, a.Version, what, agentcap.VSSMode)
 	}
 	ar.VSSMode = j.Options.VSSMode
 	return nil
 }
-
-// minVSSModeVersion is the first agent that honours a job's VSS mode.
-const minVSSModeVersion = "0.64.0"
-
-// minAllDisksVersion is the first agent that images all disks in one job.
-const minAllDisksVersion = "0.33.7"
 
 // addImageExclude adds the disks the All disks job of run leaves out
 // (#83), as the job has them now. An agent too old to leave disks out gets
@@ -610,27 +605,11 @@ func (s *Server) addImageExclude(ctx context.Context, run *Run, ar *api.Run) err
 	if len(j.Options.ImageExclude) == 0 {
 		return nil
 	}
-	if a, err := s.store.GetAgent(ctx, run.AgentID); err == nil && agentOlder(a, minImageExcludeVersion) {
-		return fmt.Errorf("the agent on %s (%s) cannot leave disks out of All disks yet; update it to %s or newer (Agents page)", a.Hostname, a.Version, minImageExcludeVersion)
+	if a, err := s.store.GetAgent(ctx, run.AgentID); err == nil && agentOlder(a, agentcap.ImageExclude) {
+		return fmt.Errorf("the agent on %s (%s) cannot leave disks out of All disks yet; update it to %s or newer (Agents page)", a.Hostname, a.Version, agentcap.ImageExclude)
 	}
 	for _, k := range j.Options.ImageExclude {
 		ar.ImageExclude = append(ar.ImageExclude, api.DiskKey(k))
 	}
 	return nil
 }
-
-// minAppConsistentVersion is the first agent that honours AppConsistent;
-// older agents would quietly fall back to crash-consistent checkpoints.
-const minAppConsistentVersion = "0.48.0"
-
-// minNoQuiesceVersion is the first agent that honours VMwareNoQuiesce;
-// older ones would still quiesce the guests.
-const minNoQuiesceVersion = "0.58.0"
-
-// minExcludeDisksVersion is the first agent that honours VMExcludeDisks;
-// older ones would silently back up the excluded disks.
-const minExcludeDisksVersion = "0.49.0"
-
-// minYearlyAgent is the first agent version that applies the yearly
-// retention rule (#77).
-const minYearlyAgent = "0.62.0"

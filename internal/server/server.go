@@ -26,6 +26,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/max-zit/backupzit/internal/agentcap"
 	"github.com/max-zit/backupzit/internal/api"
 	"github.com/max-zit/backupzit/internal/hypinv"
 	"github.com/max-zit/backupzit/internal/imaging"
@@ -1364,7 +1365,7 @@ func (s *Server) handleJob(w http.ResponseWriter, r *http.Request, user string) 
 	}
 	// The yearly rule waits for the agent of the job to be updated (#77).
 	if j.Retention.KeepYearly > 0 {
-		if a, err := s.store.GetAgent(r.Context(), j.AgentID); err == nil && agentOlder(a, minYearlyAgent) {
+		if a, err := s.store.GetAgent(r.Context(), j.AgentID); err == nil && agentOlder(a, agentcap.YearlyRetention) {
 			data["YearlyOldAgent"] = a
 		}
 	}

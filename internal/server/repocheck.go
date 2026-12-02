@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/max-zit/backupzit/internal/agentcap"
 	"github.com/max-zit/backupzit/internal/api"
 )
 
@@ -17,9 +18,6 @@ import (
 // disk) that restore tests of a few files would miss. Checks run per
 // repository — jobs of one agent on one target share it — on the interval of
 // Settings → Restore tests.
-
-// minRepoCheckVersion is the first agent version that checks repositories.
-const minRepoCheckVersion = "0.39.0"
 
 // repoCheckInterval is the interval of automatic checks (0: off).
 func (x RestoreTestSettings) repoCheckInterval() time.Duration {
@@ -52,8 +50,8 @@ func (s *Store) QueueRepoCheck(ctx context.Context, jobID int64, trigger string)
 
 // queueRepoCheckOf queues a check of one repository (target and URL).
 func (s *Store) queueRepoCheckOf(ctx context.Context, jobID, agentID, targetID int64, repoURL, trigger string) (int64, error) {
-	if a, err := s.GetAgent(ctx, agentID); err == nil && agentOlder(a, minRepoCheckVersion) {
-		return 0, fmt.Errorf("the agent on %s (%s) cannot check the stored data yet; update it to %s or newer", a.Hostname, a.Version, minRepoCheckVersion)
+	if a, err := s.GetAgent(ctx, agentID); err == nil && agentOlder(a, agentcap.RepoCheck) {
+		return 0, fmt.Errorf("the agent on %s (%s) cannot check the stored data yet; update it to %s or newer", a.Hostname, a.Version, agentcap.RepoCheck)
 	}
 	var id int64
 	err := s.db.QueryRow(ctx, `INSERT INTO runs(agent_id, job_id, kind, trigger, repo_url, target_id, notified)
@@ -125,14 +123,6 @@ func (s *Server) handleJobCheck(w http.ResponseWriter, r *http.Request, _ string
 	s.audit(r, "job.check", "job %d, run %d", id, rid)
 	redirectMsg(w, r, fmt.Sprintf("/runs/%d", rid), "Check of the stored data queued.")
 }
-
-// minRepoRepairVersion is the first agent that repairs only proven damage
-// (0.55, R-1): 0.54.2 also took out packs that only arrived short.
-const minRepoRepairVersion = "0.55.0"
-
-// minIndexRepairVersion is the first agent that writes a new index for
-// damaged index files (0.59, #53).
-const minIndexRepairVersion = "0.59.0"
 
 // damagedPacks is the number of damaged packs a failed data check found
 // (0 for other runs).
@@ -227,9 +217,9 @@ func (s *Server) checkRepoRepair(ctx context.Context, run Run) error {
 	if (damagedPacks(run) == 0 && index == 0) || run.JobID == nil || run.TargetID == nil {
 		return errors.New("only a data check that found damaged packs or index files can be repaired")
 	}
-	need := minRepoRepairVersion
+	need := agentcap.RepoRepair
 	if index > 0 {
-		need = minIndexRepairVersion
+		need = agentcap.IndexRepair
 	}
 	if a, err := s.store.GetAgent(ctx, run.AgentID); err == nil && agentOlder(a, need) {
 		return fmt.Errorf("the agent on %s (%s) cannot repair this repository yet; update it to %s or newer", a.Hostname, a.Version, need)

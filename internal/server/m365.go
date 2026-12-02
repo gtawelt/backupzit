@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/max-zit/backupzit/internal/agentcap"
 	"github.com/max-zit/backupzit/internal/api"
 	"github.com/max-zit/backupzit/internal/m365"
-	"github.com/max-zit/backupzit/internal/update"
 )
 
 // Microsoft 365 jobs back up Exchange Online mailboxes and OneDrive
@@ -26,9 +26,6 @@ import (
 // OneDrive files, in their own repository per tenant.
 
 const ctxM365Secret = "jobs.m365_secret"
-
-// minM365Version is the first agent version that backs up Microsoft 365.
-const minM365Version = "0.34.0"
 
 var (
 	guidRE   = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
@@ -160,23 +157,19 @@ func (s *Server) addM365(ctx context.Context, run *Run, ar *api.Run) error {
 	return nil
 }
 
-// minM365PIMVersion is the first agent version that backs up calendars,
-// contacts and SharePoint.
-const minM365PIMVersion = "0.35.0"
-
 // m365MinVersion is the oldest agent that can run a job with these options.
 func m365MinVersion(o JobOptions) string {
 	if len(o.M365ExcludeUsers) > 0 || len(o.M365ExcludeSites) > 0 {
-		return minM365ExcludeVersion
+		return agentcap.M365Exclude
 	}
 	if o.M365Calendar || o.M365SharePoint {
-		return minM365PIMVersion
+		return agentcap.M365PIM
 	}
-	return minM365Version
+	return agentcap.M365
 }
 
 func agentOlder(a Agent, min string) bool {
-	return strings.Count(a.Version, ".") == 2 && update.Newer(min, a.Version)
+	return agentcap.Older(a.Version, min)
 }
 
 // m365Parts names what a job backs up, in English, e.g. "Microsoft 365
@@ -489,10 +482,6 @@ func m365FormUsers(r *http.Request) []string {
 	}
 	return lines(r.FormValue("m365_users"))
 }
-
-// minM365ExcludeVersion is the first agent version that skips excluded
-// accounts and sites.
-const minM365ExcludeVersion = "0.38.0"
 
 // hvClusterRepoDir is the repository of a Hyper-V failover cluster's jobs
 // below a target, shared by its nodes.

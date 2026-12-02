@@ -10,17 +10,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/max-zit/backupzit/internal/agentcap"
 	"github.com/max-zit/backupzit/internal/api"
 	"github.com/max-zit/backupzit/internal/backend"
 )
 
 // targetTestTimeout bounds a connection test (tests shorten it).
 var targetTestTimeout = 30 * time.Second
-
-// minTargetTestVersion is the first agent that tests storage for the
-// console (target-test runs) and opens network storage with the run's
-// credentials when it searches it (repo-scan runs).
-const minTargetTestVersion = "0.60.0"
 
 // errAgentsOnly: the console does not connect to storage that only the
 // agents reach; errAgentsOnlyTest says so for the connection test.
@@ -171,8 +167,8 @@ func (s *Store) QueueTargetTest(ctx context.Context, t Target, agentID int64) (i
 	if err != nil || a.RemovedAt != nil || a.Recovery {
 		return 0, a, errors.New("choose an agent")
 	}
-	if agentOlder(a, minTargetTestVersion) {
-		return 0, a, textError{"the agent on %s (%s) cannot test storage yet; update it to %s or newer", []any{a.Hostname, a.Version, minTargetTestVersion}}
+	if agentOlder(a, agentcap.TargetTest) {
+		return 0, a, textError{"the agent on %s (%s) cannot test storage yet; update it to %s or newer", []any{a.Hostname, a.Version, agentcap.TargetTest}}
 	}
 	var id int64
 	// notified: the user waits for the result on the page; it sends no alert.

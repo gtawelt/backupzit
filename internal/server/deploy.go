@@ -21,6 +21,7 @@ import (
 	"github.com/masterzen/winrm"
 	"golang.org/x/crypto/ssh"
 
+	"github.com/max-zit/backupzit/internal/agentcap"
 	"github.com/max-zit/backupzit/internal/api"
 	"github.com/max-zit/backupzit/internal/update"
 )
@@ -206,10 +207,6 @@ func (s *Server) handleDeployDownload(w http.ResponseWriter, r *http.Request) {
 // installation script and its download link (MED 12).
 var deployName = regexp.MustCompile(`^backupzit-agent[A-Za-z0-9._-]+$`)
 
-// minStdinCodeVersion is the first agent that reads an enrollment code given
-// as "--code -" from its input (MED 15a).
-const minStdinCodeVersion = "0.63.0"
-
 // agentPkg is the agent package chosen for an installation.
 type agentPkg struct {
 	path, name, sum string
@@ -234,7 +231,7 @@ func (s *Server) agentPackage(format string) (agentPkg, error) {
 	}
 	type cand struct {
 		name      string
-		v         [3]int
+		v         agentcap.Version
 		versioned bool
 		mod       time.Time
 		size      int64
@@ -265,7 +262,7 @@ func (s *Server) agentPackage(format string) (agentPkg, error) {
 		}
 		c := cand{name: e.Name(), mod: fi.ModTime(), size: fi.Size()}
 		if m := pkgVersionRe.FindStringSubmatch(n); m != nil {
-			c.v, c.versioned = parseVersion(m[1] + "." + m[2] + "." + m[3])
+			c.v, c.versioned = agentcap.Parse(m[1] + "." + m[2] + "." + m[3])
 		}
 		cands = append(cands, c)
 	}
@@ -280,7 +277,7 @@ func (s *Server) agentPackage(format string) (agentPkg, error) {
 			return a.versioned
 		}
 		if a.v != b.v {
-			return versionLess(b.v, a.v)
+			return b.v.Less(a.v)
 		}
 		return a.mod.After(b.mod)
 	})
@@ -292,7 +289,7 @@ func (s *Server) agentPackage(format string) (agentPkg, error) {
 	if !c.versioned {
 		return p, nil
 	}
-	p.version = fmt.Sprintf("%d.%d.%d", c.v[0], c.v[1], c.v[2])
+	p.version = c.v.String()
 	mpath := filepath.Join(s.DistDir, update.AgentManifestName(p.version))
 	raw, err := os.ReadFile(mpath) // #nosec G304 -- a file of the console's own installer folder
 	if errors.Is(err, os.ErrNotExist) {
@@ -608,7 +605,7 @@ echo "agent started"
 // "--code -" from 0.63 on; older and unversioned packages get the argument
 // as before.
 func linuxEnroll(code, version string) string {
-	if version != "" && !update.Newer(minStdinCodeVersion, version) {
+	if version != "" && agentcap.Has(version, agentcap.StdinCode) {
 		return "backupzit-agent enroll --force --code - <<'BZCODE'\n" + code + "\nBZCODE"
 	}
 	return "backupzit-agent enroll --force --code '" + code + "'"

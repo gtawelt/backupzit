@@ -21,10 +21,10 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
+	"github.com/max-zit/backupzit/internal/agentcap"
 	"github.com/max-zit/backupzit/internal/netcfg"
 )
 
@@ -262,27 +262,7 @@ func (s Source) Download(ctx context.Context, f File, dst string) error {
 
 // Newer reports whether version a is newer than b ("0.28.0" > "0.27.3";
 // a suffix like "-legacy" is ignored).
-func Newer(a, b string) bool {
-	pa, pb := parseVersion(a), parseVersion(b)
-	for i := 0; i < 3; i++ {
-		if pa[i] != pb[i] {
-			return pa[i] > pb[i]
-		}
-	}
-	return false
-}
-
-func parseVersion(v string) [3]int {
-	v = strings.TrimPrefix(strings.TrimSpace(v), "v")
-	if i := strings.IndexAny(v, "-+ "); i >= 0 {
-		v = v[:i]
-	}
-	var out [3]int
-	for i, p := range strings.SplitN(v, ".", 3) {
-		out[i], _ = strconv.Atoi(p)
-	}
-	return out
-}
+func Newer(a, b string) bool { return agentcap.Newer(a, b) }
 
 // Request asks the root helper to install a downloaded package, or to do
 // an operating system task (Action).

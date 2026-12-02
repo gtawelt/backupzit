@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/max-zit/backupzit/internal/agentcap"
 	"github.com/max-zit/backupzit/internal/api"
 	"github.com/max-zit/backupzit/internal/backend"
 )
@@ -19,9 +20,6 @@ import (
 // reads the repository's objects through an agent that uses the storage
 // (api.RelayRequest). The browse code stays the same; only its backend is a
 // relayBackend instead of a direct connection.
-
-// minRelayVersion is the first agent that reads storage for the console.
-const minRelayVersion = "0.61.0"
 
 const (
 	// relayWait is how long the agent's request for work waits.
@@ -359,14 +357,14 @@ func (s *Server) relayAgent(ctx context.Context, t Target, preferred int64) (Age
 		if !ok || a.Recovery || !a.Online() {
 			continue
 		}
-		if agentOlder(a, minRelayVersion) {
+		if agentOlder(a, agentcap.Relay) {
 			old = append(old, a.Name())
 			continue
 		}
 		return a, nil
 	}
 	if len(old) > 0 {
-		return Agent{}, fmt.Errorf("this backup is on storage reachable by agents only; the console reads it through an agent of version %s or newer: update %s", minRelayVersion, joinNames(old))
+		return Agent{}, fmt.Errorf("this backup is on storage reachable by agents only; the console reads it through an agent of version %s or newer: update %s", agentcap.Relay, joinNames(old))
 	}
 	return Agent{}, errNoRelayAgent
 }

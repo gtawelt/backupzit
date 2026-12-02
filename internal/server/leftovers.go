@@ -15,6 +15,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/max-zit/backupzit/internal/agentcap"
 	"github.com/max-zit/backupzit/internal/api"
 	"github.com/max-zit/backupzit/internal/leftover"
 )
@@ -45,10 +46,6 @@ type Leftover struct {
 	// Found: seen in the VMware inventory, not reported by an agent.
 	Found bool
 }
-
-// minLeftoverAgent is the first agent version with the ledger and the
-// clean-up run.
-var minLeftoverAgent = [3]int{0, 56, 0}
 
 // saveLeftovers stores the list an agent reported (nil: unchanged).
 func (s *Store) saveLeftovers(ctx context.Context, agentID int64, raw json.RawMessage) error {
@@ -195,7 +192,7 @@ func leftoverAction(x Leftover, agents map[int64]Agent) string {
 	if !ok || !a.Online() {
 		return ""
 	}
-	if v, ok := parseVersion(a.Version); !ok || versionLess(v, minLeftoverAgent) {
+	if !agentcap.Has(a.Version, agentcap.LeftoverLedger) {
 		return ""
 	}
 	q := url.Values{"agent": {strconv.FormatInt(x.AgentID, 10)}}
@@ -287,7 +284,7 @@ func (s *Server) handleLeftoverClean(w http.ResponseWriter, r *http.Request, _ s
 		redirectMsg(w, r, "/", l.T("Agent not found."))
 		return
 	}
-	if v, ok := parseVersion(a.Version); !ok || versionLess(v, minLeftoverAgent) {
+	if !agentcap.Has(a.Version, agentcap.LeftoverLedger) {
 		redirectMsg(w, r, "/", l.T("Update the agent on %s to %s or newer to remove leftovers from the console.", a.Name(), "0.56.0"))
 		return
 	}
@@ -350,7 +347,7 @@ func (s *Store) autoLeftoverCleanup(ctx context.Context, now time.Time) {
 		if err != nil || !a.Online() {
 			continue
 		}
-		if v, ok := parseVersion(a.Version); !ok || versionLess(v, minLeftoverAgent) {
+		if !agentcap.Has(a.Version, agentcap.LeftoverLedger) {
 			continue
 		}
 		hid := x.HostID

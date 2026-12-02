@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/max-zit/backupzit/internal/agentcap"
 	"github.com/max-zit/backupzit/internal/api"
 )
 
@@ -21,9 +22,6 @@ import (
 // them the first time and stores the VM list. The console then needs no
 // route to the host, like the backups and restores, which always ran on the
 // proxy.
-
-// minProbeAgent is the first agent version that runs vmware-probe.
-var minProbeAgent = [3]int{0, 56, 0}
 
 // errProbeQueued: a check of the host is queued or running already.
 var errProbeQueued = errors.New("the proxy agent checks the host already")
@@ -37,7 +35,7 @@ func (s *Store) probeAgent(ctx context.Context, h VMwareHost) (Agent, error) {
 	if err != nil || a.RemovedAt != nil {
 		return Agent{}, errors.New("the proxy agent was removed")
 	}
-	if v, ok := parseVersion(a.Version); !ok || versionLess(v, minProbeAgent) {
+	if !agentcap.Has(a.Version, agentcap.VMwareProbe) {
 		return Agent{}, fmt.Errorf("the proxy agent %s runs %s: connecting through the proxy needs agent 0.56.0 or newer (update it on this page)", a.Name(), a.Version)
 	}
 	return a, nil
@@ -189,7 +187,7 @@ func (s *Server) createVMwareViaProxy(w http.ResponseWriter, r *http.Request, h 
 		redirectErr(w, r, "/agents#vmware", err)
 		return
 	}
-	if agentOlder(a, minFingerprintProbe) {
+	if agentOlder(a, agentcap.FingerprintProbe) {
 		// The proxy cannot read the fingerprints alone yet: the first
 		// connection pins them, as before 0.62.
 		s.addVMwareViaProxy(w, r, h)
@@ -221,10 +219,6 @@ func (s *Server) createVMwareViaProxy(w http.ResponseWriter, r *http.Request, h 
 	s.auditProbe(r, h.Address, a.Hostname, p.Thumbprint, p.SSHHostKey, nil)
 	s.confirmVMware(w, r, currentUser(r).Username, &pendingConnect{By: currentUser(r).Username, VMware: &h, Via: true}, p.Thumbprint, p.SSHHostKey)
 }
-
-// minFingerprintProbe is the first agent version that reads a host's
-// fingerprints without signing in.
-const minFingerprintProbe = "0.62.0"
 
 // queueFingerprintProbe asks agentID to read the certificate and SSH host
 // key of address (no VMware host record yet: the run's paths carry the

@@ -4,11 +4,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"github.com/max-zit/backupzit/internal/agentcap"
 	"io"
 	"os"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -94,29 +94,6 @@ func (s *Server) downloads() []download {
 
 var pkgVersionRe = regexp.MustCompile(`^backupzit-agent[-_](\d+)\.(\d+)\.(\d+)`)
 
-// parseVersion reads "1.2.3" (with any suffix such as -legacy) into
-// comparable numbers.
-func parseVersion(v string) ([3]int, bool) {
-	m := regexp.MustCompile(`^v?(\d+)\.(\d+)\.(\d+)`).FindStringSubmatch(v)
-	if m == nil {
-		return [3]int{}, false
-	}
-	var out [3]int
-	for i := range out {
-		out[i], _ = strconv.Atoi(m[i+1])
-	}
-	return out, true
-}
-
-func versionLess(a, b [3]int) bool {
-	for i := range a {
-		if a[i] != b[i] {
-			return a[i] < b[i]
-		}
-	}
-	return false
-}
-
 // agentUpdate is the newest installer that fits an agent and is newer than
 // the version it runs.
 type agentUpdate struct {
@@ -193,7 +170,7 @@ func (s *Server) availableUpdates(agents []Agent) map[int64]agentUpdate {
 	}
 	type pkg struct {
 		name string
-		v    [3]int
+		v    agentcap.Version
 	}
 	best := map[string]pkg{}
 	for _, e := range entries {
@@ -202,8 +179,8 @@ func (s *Server) availableUpdates(agents []Agent) map[int64]agentUpdate {
 		if k == "" || m == nil || !e.Type().IsRegular() {
 			continue
 		}
-		v, _ := parseVersion(m[1] + "." + m[2] + "." + m[3])
-		if old, ok := best[k]; !ok || versionLess(old.v, v) {
+		v, _ := agentcap.Parse(m[1] + "." + m[2] + "." + m[3])
+		if old, ok := best[k]; !ok || old.v.Less(v) {
 			best[k] = pkg{e.Name(), v}
 		}
 	}
@@ -212,9 +189,9 @@ func (s *Server) availableUpdates(agents []Agent) map[int64]agentUpdate {
 		if !ok {
 			continue
 		}
-		cur, ok := parseVersion(a.Version)
-		if !ok || versionLess(cur, p.v) {
-			out[a.ID] = agentUpdate{File: p.name, Version: fmt.Sprintf("%d.%d.%d", p.v[0], p.v[1], p.v[2])}
+		cur, ok := agentcap.Parse(a.Version)
+		if !ok || cur.Less(p.v) {
+			out[a.ID] = agentUpdate{File: p.name, Version: p.v.String()}
 		}
 	}
 	return out

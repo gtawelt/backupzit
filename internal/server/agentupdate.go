@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/max-zit/backupzit/internal/agentcap"
 	"github.com/max-zit/backupzit/internal/api"
 	"github.com/max-zit/backupzit/internal/update"
 )
@@ -127,7 +128,7 @@ func (s *Server) handleAgentMaxRuns(w http.ResponseWriter, r *http.Request, _ st
 		return
 	}
 	if !a.Parallel() && n > 1 {
-		redirectErr(w, r, "/agents", fmt.Errorf("the agent on %s (%s) runs one job at a time; update it to %s or newer", a.Hostname, a.Version, minParallelVersion))
+		redirectErr(w, r, "/agents", fmt.Errorf("the agent on %s (%s) runs one job at a time; update it to %s or newer", a.Hostname, a.Version, agentcap.ParallelRuns))
 		return
 	}
 	if err := s.store.SetAgentMaxRuns(r.Context(), id, n); err != nil {
