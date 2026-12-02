@@ -76,8 +76,9 @@ var inFile = []struct{ mod, file, license, sameAs string }{
 
 type module struct {
 	Path, Version, Dir string
-	// Replace is set for a module replaced by a patched copy in the tree.
-	Replace *struct{ Path string }
+	// Replace is set for a module replaced by a patched copy in the tree, or
+	// by the fork of the project that BackupZit maintains.
+	Replace *struct{ Path, Version string }
 }
 
 // nested is a license file inside a module, below its root: a package that
@@ -155,8 +156,12 @@ func main() {
 			bad = append(bad, p+" ("+name+")")
 		}
 		label := kind
-		if m.Replace != nil && strings.HasPrefix(m.Replace.Path, "./") {
-			label += " (patched copy in " + strings.TrimPrefix(m.Replace.Path, "./") + ", changes listed in its NOTICE.BackupZit)"
+		if m.Replace != nil {
+			if strings.HasPrefix(m.Replace.Path, "./") {
+				label += " (patched copy in " + strings.TrimPrefix(m.Replace.Path, "./") + ", changes listed in its NOTICE.BackupZit)"
+			} else {
+				label += " (the fork at " + m.Replace.Path + " " + m.Replace.Version + ", changes listed in its NOTICE.BackupZit)"
+			}
 		}
 		fmt.Fprintf(&b, "%s\n%s %s — %s\n%s\n\n%s\n\n", strings.Repeat("=", 78), m.Path, m.Version, label, strings.Repeat("=", 78), strings.TrimSpace(text))
 		// Apache License 2.0, 4(d): its NOTICE file ships too.
