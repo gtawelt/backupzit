@@ -25,10 +25,11 @@ type updateBanner struct {
 	NotesURL  string
 }
 
-// releaseNotesURL is the public page of a release. Every release the console
-// accepts carries the BackupZit signature, so it is published there.
+// releaseNotesURL is the public page of a release: it is published in the
+// repository this build's source is in (SourceRepo), whose releases the
+// console updates from.
 func releaseNotesURL(version string) string {
-	return "https://github.com/Max-Zit/backupzit/releases/tag/v" + version
+	return SourceRepo + "/releases/tag/v" + version
 }
 
 // showUpdateBanner decides whether a release is shown to a user who hid
