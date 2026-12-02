@@ -180,10 +180,12 @@ func decodeVMs(out []byte) ([]vmInfo, error) {
 
 // GetInventory lists the VMs of this host in the shape the console uses
 // for hypervisors.
-<<<<<<< HEAD
-func GetInventory(ctx context.Context) (*hypinv.Inventory, error) {
-=======
 // hostEnvScript answers the independent host queries of the inventory in
+// ONE PowerShell call: each would cost its own process start of half a
+// second to two seconds otherwise, and the inventory runs after every poll
+// that asks for it. Every section catches its own error, so one broken
+// query does not take the others with it; a section that answers nothing
+// reads as empty, exactly as the separate calls did on error.
 // ONE PowerShell call: each would cost its own process start of half a
 // second to two seconds otherwise, and the inventory runs after every poll
 // that asks for it. Every section catches its own error, so one broken
@@ -234,25 +236,16 @@ func hostEnv(ctx context.Context) (version, cluster string, folders []string) {
 	return version, cluster, folders
 }
 
-func GetInventory(ctx context.Context) (*pve.Inventory, error) {
->>>>>>> 9d1acd9c (hyperv: the inventory's host queries in one PowerShell call)
+func GetInventory(ctx context.Context) (*hypinv.Inventory, error) {
 	vms, err := listVMs(ctx)
 	if err != nil {
 		return nil, err
 	}
 	host, _ := os.Hostname()
-<<<<<<< HEAD
 	inv := &hypinv.Inventory{Platform: "hyperv", Node: host, Guests: []hypinv.Guest{}}
-	if v, err := ps(ctx, `"Hyper-V on $((Get-CimInstance Win32_OperatingSystem).Caption)"`); err == nil {
-		inv.Version = strings.TrimSpace(string(v))
-	}
-	inv.ClusterName = clusterName(ctx)
-=======
-	inv := &pve.Inventory{Platform: "hyperv", Node: host, Guests: []pve.Guest{}}
 	version, cluster, folders := hostEnv(ctx)
 	inv.Version = version
 	inv.ClusterName = cluster
->>>>>>> 9d1acd9c (hyperv: the inventory's host queries in one PowerShell call)
 	for _, vm := range vms {
 		status := "stopped"
 		switch vm.State {

@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/max-zit/backupzit/internal/agentcap"
 )
 
 // Old agent packages and copies made before updates (#112). Every console
@@ -54,7 +55,7 @@ var manifestVersionRe = regexp.MustCompile(`^agent-manifest-(\d+)\.(\d+)\.(\d+)\
 
 // distVersion returns the agent version a file of dist/ belongs to; ok is
 // false for files without one (they are never removed).
-func distVersion(name string) (v [3]int, ok bool) {
+func distVersion(name string) (v agentcap.Version, ok bool) {
 	n := strings.ToLower(name)
 	m := pkgVersionRe.FindStringSubmatch(n)
 	if m == nil || !deployName.MatchString(name) {
@@ -63,10 +64,10 @@ func distVersion(name string) (v [3]int, ok bool) {
 	if m == nil {
 		return v, false
 	}
-	return parseVersion(m[1] + "." + m[2] + "." + m[3])
+	return agentcap.Parse(m[1] + "." + m[2] + "." + m[3])
 }
 
-func versionText(v [3]int) string { return fmt.Sprintf("%d.%d.%d", v[0], v[1], v[2]) }
+func versionText(v agentcap.Version) string { return v.String() }
 
 // distUsage is what dist/ holds: all files, and the files of agent versions
 // that a cleanup would remove now.
@@ -84,7 +85,7 @@ func planDist(dir string, keep int, protect map[string]bool) (distUsage, []strin
 	if err != nil {
 		return u, nil
 	}
-	byVersion := map[[3]int][]os.DirEntry{}
+	byVersion := map[agentcap.Version][]os.DirEntry{}
 	size := map[string]int64{}
 	for _, e := range entries {
 		if !e.Type().IsRegular() {
@@ -100,11 +101,11 @@ func planDist(dir string, keep int, protect map[string]bool) (distUsage, []strin
 			byVersion[v] = append(byVersion[v], e)
 		}
 	}
-	var versions [][3]int
+	var versions []agentcap.Version
 	for v := range byVersion {
 		versions = append(versions, v)
 	}
-	sort.Slice(versions, func(i, j int) bool { return versionLess(versions[j], versions[i]) })
+	sort.Slice(versions, func(i, j int) bool { return versions[j].Less(versions[i]) })
 	var remove []string
 	for i, v := range versions {
 		t := versionText(v)
@@ -126,7 +127,7 @@ func planDist(dir string, keep int, protect map[string]bool) (distUsage, []strin
 // console's, and those agent updates waiting or running now install.
 func (s *Server) protectedVersions(ctx context.Context) map[string]bool {
 	p := map[string]bool{}
-	if v, ok := parseVersion(s.Version); ok {
+	if v, ok := agentcap.Parse(s.Version); ok {
 		p[versionText(v)] = true
 	}
 	rows, err := s.store.db.Query(ctx, `SELECT paths FROM runs WHERE kind='agent-update' AND status IN ('queued','running')`)
