@@ -180,17 +180,79 @@ func decodeVMs(out []byte) ([]vmInfo, error) {
 
 // GetInventory lists the VMs of this host in the shape the console uses
 // for hypervisors.
+<<<<<<< HEAD
 func GetInventory(ctx context.Context) (*hypinv.Inventory, error) {
+=======
+// hostEnvScript answers the independent host queries of the inventory in
+// ONE PowerShell call: each would cost its own process start of half a
+// second to two seconds otherwise, and the inventory runs after every poll
+// that asks for it. Every section catches its own error, so one broken
+// query does not take the others with it; a section that answers nothing
+// reads as empty, exactly as the separate calls did on error.
+const hostEnvScript = `
+Write-Output '###version'
+try { "Hyper-V on $((Get-CimInstance Win32_OperatingSystem).Caption)" } catch { }
+Write-Output '###cluster'
+try { if (Get-Command Get-Cluster -ErrorAction SilentlyContinue) { (Get-Cluster -ErrorAction Stop).Name } } catch { }
+Write-Output '###hostpath'
+try { (Get-VMHost).VirtualHardDiskPath } catch { }
+Write-Output '###csv'
+try { if (Get-Command Get-ClusterSharedVolume -ErrorAction SilentlyContinue) { Get-ClusterSharedVolume -ErrorAction Stop | ForEach-Object { $_.SharedVolumeInfo.FriendlyVolumeName } } } catch { }
+Write-Output '###end'
+`
+
+// hostEnv parses hostEnvScript's output into the three answers.
+func hostEnv(ctx context.Context) (version, cluster string, folders []string) {
+	out, err := ps(ctx, hostEnvScript)
+	if err != nil {
+		return "", "", nil
+	}
+	section := ""
+	sec := map[string][]string{}
+	for _, line := range strings.Split(string(out), "\n") {
+		line = strings.TrimRight(line, "\r")
+		switch strings.TrimSpace(line) {
+		case "###version", "###cluster", "###hostpath", "###csv":
+			section = strings.TrimPrefix(strings.TrimSpace(line), "###")
+			continue
+		case "###end":
+			section = ""
+			continue
+		}
+		if section == "" {
+			continue
+		}
+		if line == "" && (section == "hostpath" || section == "csv") {
+			continue // a section's empty lines are not paths
+		}
+		sec[section] = append(sec[section], line)
+	}
+	version = strings.TrimSpace(strings.Join(sec["version"], "\n"))
+	cluster = strings.TrimSpace(strings.Join(sec["cluster"], "\n"))
+	folders = append(folders, sec["hostpath"]...)
+	folders = append(folders, sec["csv"]...)
+	return version, cluster, folders
+}
+
+func GetInventory(ctx context.Context) (*pve.Inventory, error) {
+>>>>>>> 9d1acd9c (hyperv: the inventory's host queries in one PowerShell call)
 	vms, err := listVMs(ctx)
 	if err != nil {
 		return nil, err
 	}
 	host, _ := os.Hostname()
+<<<<<<< HEAD
 	inv := &hypinv.Inventory{Platform: "hyperv", Node: host, Guests: []hypinv.Guest{}}
 	if v, err := ps(ctx, `"Hyper-V on $((Get-CimInstance Win32_OperatingSystem).Caption)"`); err == nil {
 		inv.Version = strings.TrimSpace(string(v))
 	}
 	inv.ClusterName = clusterName(ctx)
+=======
+	inv := &pve.Inventory{Platform: "hyperv", Node: host, Guests: []pve.Guest{}}
+	version, cluster, folders := hostEnv(ctx)
+	inv.Version = version
+	inv.ClusterName = cluster
+>>>>>>> 9d1acd9c (hyperv: the inventory's host queries in one PowerShell call)
 	for _, vm := range vms {
 		status := "stopped"
 		switch vm.State {
@@ -203,13 +265,14 @@ func GetInventory(ctx context.Context) (*hypinv.Inventory, error) {
 			Status: status, MaxDisk: vm.DiskSize, MaxMem: vm.Memory, Clustered: vm.Clustered})
 	}
 	sort.Slice(inv.Guests, func(i, j int) bool { return strings.ToLower(inv.Guests[i].Name) < strings.ToLower(inv.Guests[j].Name) })
-	inv.Storage = storageFolders(ctx, vms)
+	inv.Storage = storageFolders(vms, folders)
 	return inv, nil
 }
 
 // storageFolders are the folders offered for restored disks: the host's
-// default virtual hard disk folder and the folders of existing VM disks.
-func storageFolders(ctx context.Context, vms []vmInfo) []string {
+// default virtual hard disk folder, the Cluster Shared Volumes and the
+// folders of existing VM disks.
+func storageFolders(vms []vmInfo, fromHost []string) []string {
 	seen := map[string]bool{}
 	var out []string
 	add := func(p string) {
@@ -219,14 +282,8 @@ func storageFolders(ctx context.Context, vms []vmInfo) []string {
 			out = append(out, p)
 		}
 	}
-	if v, err := ps(ctx, `(Get-VMHost).VirtualHardDiskPath`); err == nil {
-		add(string(v))
-	}
-	// Cluster Shared Volumes, where VMs of a failover cluster keep their disks.
-	if v, err := ps(ctx, `if (Get-Command Get-ClusterSharedVolume -ErrorAction SilentlyContinue) { Get-ClusterSharedVolume -ErrorAction SilentlyContinue | ForEach-Object { $_.SharedVolumeInfo.FriendlyVolumeName } }`); err == nil {
-		for _, p := range strings.Split(string(v), "\n") {
-			add(p)
-		}
+	for _, p := range fromHost {
+		add(p)
 	}
 	for _, vm := range vms {
 		for _, d := range vm.Disks {
@@ -237,12 +294,3 @@ func storageFolders(ctx context.Context, vms []vmInfo) []string {
 }
 
 var errNoDisks = errors.New("the VM has no virtual hard disks")
-
-// clusterName is the failover cluster this host is a node of, or "".
-func clusterName(ctx context.Context) string {
-	v, err := ps(ctx, `if (Get-Command Get-Cluster -ErrorAction SilentlyContinue) { try { (Get-Cluster -ErrorAction Stop).Name } catch { "" } }`)
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(v))
-}
