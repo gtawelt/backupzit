@@ -253,6 +253,17 @@ func sessionSetup(ctx context.Context, conn *conn, i Initiator) (*session, error
 
 	s.sessionFlags = r.SessionFlags()
 
+	// A non-guest session always signs TREE_CONNECT, and a server may demand
+	// encryption; a dialect or negotiation that left the key unset must fail
+	// here rather than in the send path, where the encrypted/signed request
+	// would reach for a nil cipher or hash.
+	if s.sessionFlags&(smb2.SMB2_SESSION_FLAG_IS_GUEST|smb2.SMB2_SESSION_FLAG_IS_NULL) == 0 && s.signer == nil {
+		return nil, &InvalidResponseError{"no signing key for the negotiated dialect"}
+	}
+	if s.sessionFlags&smb2.SMB2_SESSION_FLAG_ENCRYPT_DATA != 0 && (s.encrypter == nil || s.decrypter == nil) {
+		return nil, &InvalidResponseError{"server requires encryption but no cipher was negotiated"}
+	}
+
 	// now, allow access from receiver
 	s.useSession.Store(true)
 

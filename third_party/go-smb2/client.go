@@ -1384,7 +1384,7 @@ func (f *File) readAt(b []byte, off int64) (n int, err error) {
 		if err, ok := err.(*ResponseError); ok && erref.NtStatus(err.Code) == erref.STATUS_END_OF_FILE && n != 0 {
 			return n, nil
 		}
-		return 0, err
+		return n, err
 	}
 	return n, nil
 }
@@ -1395,6 +1395,11 @@ func (f *File) sendReadChunk(n int, off int64) (rr *requestResponse, m int, err 
 	creditCharge, m, err := f.fs.borrowCredits(n)
 	if err != nil {
 		return nil, 0, err
+	}
+	if m <= 0 {
+		// readAt would loop without progress on a zero-length request.
+		f.fs.refundCredits(creditCharge)
+		return nil, 0, &InternalError{fmt.Sprintf("read chunk size %d", m)}
 	}
 
 	req := &smb2.ReadRequest{
@@ -1992,7 +1997,7 @@ func (f *File) writeAt(b []byte, off int64) (n int, err error) {
 	}
 
 	if err != nil {
-		return 0, err
+		return n, err
 	}
 	return n, nil
 }
@@ -2003,6 +2008,10 @@ func (f *File) sendWriteChunk(b []byte, off int64) (rr *requestResponse, m int, 
 	creditCharge, m, err := f.fs.borrowCredits(len(b))
 	if err != nil {
 		return nil, 0, err
+	}
+	if m <= 0 {
+		f.fs.refundCredits(creditCharge)
+		return nil, 0, &InternalError{fmt.Sprintf("write chunk size %d", m)}
 	}
 
 	req := &smb2.WriteRequest{

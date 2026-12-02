@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"syscall"
 )
 
 const (
@@ -22,6 +23,7 @@ type directTCP struct {
 	sb   [4]byte
 	rb   [4]byte
 	conn net.Conn
+	bufs net.Buffers // reused scatter/gather list for Write
 }
 
 func direct(tcpConn net.Conn) transport {
@@ -33,12 +35,28 @@ func (t *directTCP) Write(p []byte) (n int, err error) {
 		return 0, errors.New("max transport size exceeds")
 	}
 
-	bs := t.sb[:]
+	be.PutUint32(t.sb[:], uint32(len(p)))
 
-	be.PutUint32(bs, uint32(len(p)))
+	// On a real socket, scatter/gather the length prefix and the payload into
+	// one write: two writes put a four-byte segment ahead of every request on
+	// the wire. net.Buffers uses writev/WSASend where the kernel supports it.
+	// Other transports are written sequentially, because net.Buffers would
+	// first join the two slices into a fresh buffer, copying the payload.
+	if _, ok := t.conn.(syscall.Conn); ok {
+		t.bufs = append(t.bufs[:0], t.sb[:], p)
 
-	_, err = t.conn.Write(bs)
-	if err != nil {
+		written, err := t.bufs.WriteTo(t.conn)
+		if err != nil {
+			return int(written), err
+		}
+		if want := int64(len(p) + 4); written != want {
+			return int(written), io.ErrShortWrite
+		}
+
+		return int(written), nil
+	}
+
+	if _, err := t.conn.Write(t.sb[:]); err != nil {
 		return 0, err
 	}
 
