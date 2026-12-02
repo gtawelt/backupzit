@@ -46,7 +46,7 @@ func TestUpdateBanner(t *testing.T) {
 	e.srv.SetAvailableUpdate("0.52.0")
 	_, _, body := admin.do("GET", "/jobs", nil)
 	for _, want := range []string{hide, "BackupZit 0.52.0 is available (installed: 0.51.0).", `href="/settings/updates"`,
-		`href="https://github.com/Max-Zit/backupzit/releases/tag/v0.52.0"`} {
+		`href="` + server.SourceRepo + `/releases/tag/v0.52.0"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("banner lacks %q", want)
 		}
