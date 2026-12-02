@@ -31,7 +31,7 @@ import (
 // TrustedKeys are the public release keys (base64). A release must be
 // signed by one of them.
 var TrustedKeys = []string{
-	"+ad/LUTVtGXwVv4qyca7QgmSErAbXTFmje1iWyFlmGo=", // 2026-10-04, release.key kept offline by the maintainer
+	"UBBD3wqZ1SLIV5X98BSGZbHXBhT1Q66i9CEUvK7FtgM=", // 2026-12-02, release.key of gtawelt (kept offline)
 }
 
 // Manifest describes one release.

@@ -16,7 +16,7 @@ func TestUpdateSettingsPage(t *testing.T) {
 	admin.login("admin", "admin-pass-123")
 	_, _, body := admin.do("GET", "/settings/updates", nil)
 	if !strings.Contains(body, `name="notify" checked`) || !strings.Contains(body, `name="auto_agents" checked`) ||
-		!strings.Contains(body, `placeholder="https://github.com/Max-Zit/backupzit/releases/latest/download"`) {
+		!strings.Contains(body, `placeholder="https://github.com/gtawelt/backupzit/releases/latest/download"`) {
 		t.Error("defaults not shown")
 	}
 	src := t.TempDir()
