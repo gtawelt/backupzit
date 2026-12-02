@@ -324,7 +324,7 @@ func (s *Server) registerAPI(mux *http.ServeMux) {
 		// that count as missing, each by its own threshold (#84).
 		agents, err := s.store.ListAgents(r.Context())
 		missing := missingAgents(agents, s.clock())
-		return map[string]any{"version": s.Version, "agents": sum.Agents, "agents_online": sum.AgentsOnline, "agents_missing": missing, "jobs": sum.Jobs,
+		return map[string]any{"version": s.Version, "source_url": SourceURLFor(s.Version), "agents": sum.Agents, "agents_online": sum.AgentsOnline, "agents_missing": missing, "jobs": sum.Jobs,
 			"storage_targets": sum.Targets, "runs_24h": sum.Runs24h, "failed_24h": sum.Failed24h, "warnings_24h": sum.Warning24h,
 			"active_runs": sum.Running, "suspicious_unreviewed": sum.Suspicious,
 			"ok": sum.Failed24h == 0 && sum.Suspicious == 0 && missing == 0}, err
