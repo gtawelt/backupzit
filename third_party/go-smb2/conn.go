@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha512"
 	"fmt"
+	"math"
 	"os"
 	"sync"
 	"sync/atomic"
@@ -103,6 +104,8 @@ func (n *Negotiator) negotiate(ctx context.Context, t transport, a *account) (*c
 	go conn.runSender()
 	go conn.runReceiver()
 
+	retries := 0
+
 retry:
 	req, err := n.makeRequest()
 	if err != nil {
@@ -132,22 +135,43 @@ retry:
 	}
 
 	if r.DialectRevision() == smb2.SMB2 {
+		// The wildcard means "I did not understand anything newer"; retry once
+		// with SMB 2.1. Repeating it is a broken server, not a directive, and
+		// would otherwise loop for as long as the peer keeps answering.
+		if retries >= maxWildcardRetries {
+			return nil, &InvalidResponseError{"dialect wildcard repeated"}
+		}
+		retries++
+
 		n.SpecifiedDialect = smb2.SMB210
 
 		goto retry
 	}
 
-	if n.SpecifiedDialect != smb2.UnknownSMB && n.SpecifiedDialect != r.DialectRevision() {
-		return nil, &InvalidResponseError{"unexpected dialect returned"}
+	// Accept only a dialect the client actually offered. A server that picks
+	// an arbitrary one (SMB 2.0, say) would otherwise leave the session
+	// without a signing key and crash the first signed request.
+	if !offeredDialect(n.SpecifiedDialect, r.DialectRevision()) {
+		return nil, &InvalidResponseError{fmt.Sprintf("unexpected dialect %#x returned", r.DialectRevision())}
+	}
+
+	// MS-SMB2 gives all three sizes a floor of 64 KiB; a zero or tiny value
+	// would produce empty read and write chunks (an endless loop in readAt).
+	// Cap them too: they are uint32 on the wire, but the client converts them
+	// to int and derives credit charges and buffer sizes from them.
+	if r.MaxTransactSize() == 0 || r.MaxReadSize() == 0 || r.MaxWriteSize() == 0 {
+		return nil, &InvalidResponseError{"server reported a zero maximum size"}
 	}
 
 	conn.requireSigning = n.RequireMessageSigning || r.SecurityMode()&smb2.SMB2_NEGOTIATE_SIGNING_REQUIRED != 0
 	conn.capabilities = clientCapabilities & r.Capabilities()
 	conn.dialect = r.DialectRevision()
-	conn.maxTransactSize = r.MaxTransactSize()
-	conn.maxReadSize = r.MaxReadSize()
-	conn.maxWriteSize = r.MaxWriteSize()
-	conn.sequenceWindow = 1
+	conn.maxTransactSize = negotiatedSize(r.MaxTransactSize())
+	conn.maxReadSize = negotiatedSize(r.MaxReadSize())
+	conn.maxWriteSize = negotiatedSize(r.MaxWriteSize())
+	// sequenceWindow already holds the next unused message id: the negotiate
+	// request lent its id, and a wildcard retry lent a second one. Resetting it
+	// would reuse an id the server has already seen.
 
 	// conn.gssNegotiateToken = r.SecurityBuffer()
 	// conn.clientGuid = n.ClientGuid
@@ -159,6 +183,7 @@ retry:
 
 	// handle context for SMB311
 	list := r.NegotiateContextList()
+	var hasHash, hasCipher bool
 	for count := r.NegotiateContextCount(); count > 0; count-- {
 		ctx := smb2.NegotiateContextDecoder(list)
 		if ctx.IsInvalid() {
@@ -177,6 +202,11 @@ retry:
 			if len(algs) != 1 {
 				return nil, &InvalidResponseError{"multiple hash algorithms"}
 			}
+
+			if hasHash {
+				return nil, &InvalidResponseError{"duplicate preauth integrity context"}
+			}
+			hasHash = true
 
 			conn.preauthIntegrityHashId = algs[0]
 
@@ -206,6 +236,11 @@ retry:
 				return nil, &InvalidResponseError{"multiple cipher algorithms"}
 			}
 
+			if hasCipher {
+				return nil, &InvalidResponseError{"duplicate encryption context"}
+			}
+			hasCipher = true
+
 			conn.cipherId = ciphs[0]
 
 			switch conn.cipherId {
@@ -225,6 +260,13 @@ retry:
 		} else {
 			list = list[off:]
 		}
+	}
+
+	// SMB 3.1.1 always negotiates both contexts; without them the session would
+	// have no signing key or no cipher, and the first request that needs one
+	// would fail with a nil dereference inside the receiver.
+	if !hasHash || !hasCipher {
+		return nil, &InvalidResponseError{"SMB 3.1.1 response without preauth integrity or encryption context"}
 	}
 
 	return conn, nil
@@ -300,6 +342,12 @@ func (r *outstandingRequests) set(msgId uint64, rr *requestResponse) {
 }
 
 func (r *outstandingRequests) shutdown(err error) {
+	if err == nil {
+		// A shutdown with no error (logoff) still leaves every waiter without
+		// a response; report the close instead of a nil packet with no error.
+		err = ErrConnectionClosed
+	}
+
 	r.m.Lock()
 	defer r.m.Unlock()
 
@@ -335,6 +383,16 @@ type conn struct {
 	encodeBuf     []byte    // retained request encoding buffer; reused under conn.m
 	compoundSizes []int     // retained sizes buffer for compound requests; reused under conn.m
 
+	// pendingWrites counts packets handed to runSender whose Write has not
+	// returned yet because the sending call gave up when its context ended.
+	// runSender still reads the packet from the shared encode buffer, and its
+	// completion value is still queued in werr; the next send must consume
+	// both before encoding its own request. Guarded by m.
+	pendingWrites int
+	// transportErr is the first write error reported by a settled pending
+	// write. The connection cannot carry requests after it. Guarded by m.
+	transportErr error
+
 	m sync.Mutex
 
 	err error
@@ -347,10 +405,16 @@ type conn struct {
 }
 
 func (conn *conn) borrowCredits(ctx context.Context, payloadSize int) (creditCharge uint16, grantedPayloadSize int, err error) {
-	if conn.capabilities&smb2.SMB2_GLOBAL_CAP_LARGE_MTU == 0 {
-		creditCharge = 1
-	} else {
-		creditCharge = uint16((payloadSize-1)/(64*1024) + 1)
+	if payloadSize < 0 {
+		return 0, 0, &InternalError{"negative payload size"}
+	}
+
+	creditCharge = 1
+	if conn.capabilities&smb2.SMB2_GLOBAL_CAP_LARGE_MTU != 0 {
+		// A charge that wraps the uint16 to zero would borrow one credit and
+		// settle none, draining the account for the life of the connection.
+		charge := (payloadSize-1)/(64*1024) + 1
+		creditCharge = uint16(min(charge, math.MaxUint16))
 	}
 
 	creditCharge, isComplete, err := conn.account.borrow(ctx, creditCharge)
@@ -366,6 +430,33 @@ func (conn *conn) borrowCredits(ctx context.Context, payloadSize int) (creditCha
 
 func (conn *conn) refundCredits(creditCharge uint16) {
 	conn.account.settle(creditCharge, creditCharge)
+}
+
+// settleWrites waits for writes abandoned by earlier sends to finish before the
+// shared encode buffer may be reused. A send that returns on context end after
+// handing its packet to runSender leaves that packet being written from
+// conn.encodeBuf (or session.encryptBuf) and one completion value queued in
+// conn.werr; encoding the next request into the buffer while the writer is
+// still in it is a data race, and reading the leftover value as the next
+// send's result reports success before its own packet was written. Must be
+// called with conn.m held.
+func (conn *conn) settleWrites(ctx context.Context) error {
+	for conn.pendingWrites > 0 {
+		select {
+		case err := <-conn.werr:
+			conn.pendingWrites--
+			if err != nil && conn.transportErr == nil {
+				conn.transportErr = err
+			}
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+
+	if conn.transportErr != nil {
+		return &TransportError{conn.transportErr}
+	}
+	return nil
 }
 
 /*
@@ -433,6 +524,11 @@ func (conn *conn) sendWith(ctx context.Context, req smb2.Packet, tc *treeConn, b
 		// do nothing
 	}
 
+	if err = conn.settleWrites(ctx); err != nil {
+		conn.refundCredits(borrowed)
+		return nil, err
+	}
+
 	rr, err = conn.makeRequestResponse(ctx, req, tc, borrowed)
 	if err != nil {
 		conn.refundCredits(borrowed)
@@ -454,6 +550,10 @@ func (conn *conn) sendWith(ctx context.Context, req smb2.Packet, tc *treeConn, b
 			if _, ok := conn.outstandingRequests.pop(rr.msgId); ok {
 				conn.refundCredits(rr.claimLoan())
 			}
+			// The packet may already be with the writer, which still reads
+			// rr.pkt from the shared encode buffer. The next send waits for
+			// the write to finish and takes its completion value.
+			conn.pendingWrites++
 
 			return nil, ctx.Err()
 		}
@@ -510,6 +610,11 @@ func (conn *conn) sendCompound(ctx context.Context, entries []compoundEntry) ([]
 		conn.refundCredits(totalBorrowed)
 		return nil, ctx.Err()
 	default:
+	}
+
+	if err := conn.settleWrites(ctx); err != nil {
+		conn.refundCredits(totalBorrowed)
+		return nil, err
 	}
 
 	n := len(entries)
@@ -603,6 +708,11 @@ func (conn *conn) sendCompound(ctx context.Context, entries []compoundEntry) ([]
 		}
 
 		if encrypt {
+			if s.encrypter == nil {
+				conn.sequenceWindow -= uint64(totalCreditCharge)
+				conn.refundCredits(totalBorrowed)
+				return nil, &InternalError{"encryption required but no cipher was negotiated"}
+			}
 			// Encrypt the entire compound as one unit using s.encryptBuf.
 			needed := 52 + len(compound) + 16
 			if cap(s.encryptBuf) < needed {
@@ -622,6 +732,11 @@ func (conn *conn) sendCompound(ctx context.Context, entries []compoundEntry) ([]
 				return nil, &InternalError{err.Error()}
 			}
 		} else if conn.mustSignAny(s.sessionFlags, entries) {
+			if s.signer == nil {
+				conn.sequenceWindow -= uint64(totalCreditCharge)
+				conn.refundCredits(totalBorrowed)
+				return nil, &InternalError{"signing required but no signing key was negotiated"}
+			}
 			// Sign each packet individually in-place.
 			// Per MS-SMB2 3.3.5.2.4, the server uses the NextCommand value as the
 			// message length for signature verification (8-byte aligned size), so
@@ -670,6 +785,8 @@ func (conn *conn) sendCompound(ctx context.Context, entries []compoundEntry) ([]
 			}
 		case <-ctx.Done():
 			conn.refundCompound(rrs)
+			// See sendWith: the writer may still be reading wirePkt.
+			conn.pendingWrites++
 			return nil, ctx.Err()
 		}
 	case <-ctx.Done():
@@ -739,6 +856,12 @@ func (conn *conn) makeRequestResponse(ctx context.Context, req smb2.Packet, tc *
 	if s != nil {
 		if _, ok := req.(*smb2.SessionSetupRequest); !ok {
 			if s.sessionFlags&smb2.SMB2_SESSION_FLAG_ENCRYPT_DATA != 0 || (tc != nil && tc.shareFlags&smb2.SMB2_SHAREFLAG_ENCRYPT_DATA != 0) {
+				if s.encrypter == nil {
+					if _, ok := req.(*smb2.CancelRequest); !ok {
+						conn.sequenceWindow -= uint64(hdr.CreditCharge)
+					}
+					return nil, &InternalError{"encryption required but no cipher was negotiated"}
+				}
 				needed := 52 + len(pkt) + AES_AUTH_TAG_LEN
 				if cap(s.encryptBuf) < needed {
 					s.encryptBuf = make([]byte, needed)
@@ -758,6 +881,12 @@ func (conn *conn) makeRequestResponse(ctx context.Context, req smb2.Packet, tc *
 				}
 			} else {
 				if conn.mustSign(s.sessionFlags, req) {
+					if s.signer == nil {
+						if _, ok := req.(*smb2.CancelRequest); !ok {
+							conn.sequenceWindow -= uint64(hdr.CreditCharge)
+						}
+						return nil, &InternalError{"signing required but no signing key was negotiated"}
+					}
 					pkt = s.sign(pkt)
 				}
 			}
@@ -788,6 +917,15 @@ func (conn *conn) recv(rr *requestResponse) ([]byte, error) {
 			// tryHandle instead, and claiming again here yields zero.)
 			conn.refundCredits(rr.claimLoan())
 			return nil, rr.err
+		}
+		if pkt == nil {
+			// No packet and no error: the response channel was closed by a
+			// shutdown that did not register an error. Never hand callers a
+			// nil packet to parse.
+			if _, ok := conn.outstandingRequests.pop(rr.msgId); ok {
+				conn.refundCredits(rr.claimLoan())
+			}
+			return nil, ErrConnectionClosed
 		}
 		return pkt, nil
 	case <-rr.ctx.Done():
@@ -835,6 +973,16 @@ func (conn *conn) runReceiver() {
 		n, e := conn.t.ReadSize()
 		if e != nil {
 			err = &TransportError{e}
+
+			goto exit
+		}
+
+		// The framing length comes from the peer. A header is 64 bytes, and
+		// the protocol caps a message at the 24-bit transport length, so
+		// anything outside that range is a broken or hostile stream: reject it
+		// before allocating a buffer of the claimed size.
+		if n < 64 || n > maxDirectTCPSize {
+			err = &InvalidResponseError{fmt.Sprintf("response size %d out of range", n)}
 
 			goto exit
 		}
@@ -952,7 +1100,9 @@ func (conn *conn) runReceiver() {
 exit:
 	select {
 	case <-conn.rdone:
-		err = nil
+		// logoff() asked for the transport to be closed; the connection is
+		// still unusable afterwards, so waiters must not see a nil error.
+		err = ErrConnectionClosed
 	default:
 		logger.Println("error:", err)
 	}
@@ -1067,6 +1217,10 @@ func (conn *conn) tryDecrypt(pkt []byte) ([]byte, *recvBuf, error, bool) {
 			return nil, nil, &InvalidResponseError{"unknown session id returned"}, false
 		}
 
+		if s.decrypter == nil {
+			return nil, nil, &InvalidResponseError{"encrypted packet without a negotiated cipher"}, false
+		}
+
 		// Get a pooled buffer for the decrypt work-buffer (ciphertext + tag).
 		cLen := len(t.EncryptedData()) + AES_AUTH_TAG_LEN
 		pRb, ok := conn.recvPool.Get().(*recvBuf)
@@ -1079,6 +1233,13 @@ func (conn *conn) tryDecrypt(pkt []byte) ([]byte, *recvBuf, error, bool) {
 		if err != nil {
 			conn.freePoolBuf(pRb)
 			return nil, nil, &InvalidResponseError{err.Error()}, false
+		}
+
+		// MS-SMB2 3.2.5.1.1: discard the message when the decrypted size does
+		// not match the size the transform header announced.
+		if len(pkt) != int(t.OriginalMessageSize()) {
+			conn.freePoolBuf(pRb)
+			return nil, nil, &InvalidResponseError{fmt.Sprintf("decrypted size %d, expected %d", len(pkt), t.OriginalMessageSize())}, false
 		}
 
 		return pkt, pRb, nil, true
@@ -1122,6 +1283,9 @@ func (conn *conn) tryVerify(pkt []byte, isEncrypted bool) error {
 
 	// verify if 1) the connection requires signing or 2) if the message itself is signed
 	if conn.requireSigning || p.Flags()&smb2.SMB2_FLAGS_SIGNED != 0 {
+		if s.verifier == nil {
+			return &InvalidResponseError{"signed packet without a negotiated signing key"}
+		}
 		if !s.verify(pkt) {
 			return &InvalidResponseError{"packet failed signature verification"}
 		}
@@ -1180,4 +1344,34 @@ func (conn *conn) freePoolBuf(rb *recvBuf) {
 	if rb != nil {
 		conn.recvPool.Put(rb)
 	}
+}
+
+// maxWildcardRetries bounds how often a server may answer negotiation with the
+// SMB 2 dialect wildcard before the client treats it as a broken server.
+const maxWildcardRetries = 1
+
+// offeredDialect reports whether dialect was one the client offered: the single
+// specified dialect, or one from the default list.
+func offeredDialect(specified, dialect uint16) bool {
+	if specified != smb2.UnknownSMB {
+		return dialect == specified
+	}
+	for _, d := range clientDialects {
+		if d == dialect {
+			return true
+		}
+	}
+	return false
+}
+
+// Bounds for the sizes a server reports at negotiation. Below the minimum read
+// and write chunks would be empty; above the maximum the client's int
+// conversions and single allocations leave the range the protocol allows.
+const (
+	minNegotiatedSize = 64 * 1024
+	maxNegotiatedSize = 8 * 1024 * 1024
+)
+
+func negotiatedSize(v uint32) uint32 {
+	return min(max(v, minNegotiatedSize), maxNegotiatedSize)
 }

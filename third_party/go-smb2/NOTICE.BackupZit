@@ -1,11 +1,13 @@
 This is a copy of github.com/cloudsoda/go-smb2 at
-v0.0.0-20261105190815-95be04a983b8 with the BackupZit performance work of
-the gtawelt fork (merge 1f9e744901253ceceef2a1cd29562d266e2ec44d, BSD
-3-Clause license, see LICENSE), used by BackupZit through a replace
-directive in its go.mod.
+v0.0.0-20261105190815-95be04a983b8 with the work of the gtawelt fork
+(merge 1f9e744901253ceceef2a1cd29562d266e2ec44d and the two commits on top,
+3194dc407ddb73ea489d4423450880fe93fda85f and
+ebc8501f0f1bf95291c93059c944445f09b99804, BSD 3-Clause license, see
+LICENSE), used by BackupZit through a replace directive in its go.mod.
 
-Changes by BackupZit that upstream does not have (2.12.2026, backupzit
-issue #71, SMB throughput):
+Changes by the fork that upstream does not have (2.12.2026):
+
+BackupZit issue #71 (SMB throughput):
 
 - internal/crypto/cmac: AES-CMAC computes a block at a time with
   subtle.XORBytes instead of byte by byte (fork commit e601d4ba; the
@@ -16,6 +18,25 @@ issue #71, SMB throughput):
   fd41174b). A 1 MiB block then costs one round trip instead of two,
   and a 16 MiB pack sixteen WRITEs that overlap instead of running one
   after another. Tests in pipeline_test.go.
+- transport.go: the length prefix and the payload go out in one writev
+  (WSASend on Windows) instead of two writes (fork commit ebc8501; a
+  1 KiB message takes 10.1 µs over loopback instead of 17.4 µs).
+
+Hardening of the connection layer (fork commit 3194dc4, the finding of
+cloudsoda/go-smb2#83 among others, tests in harden_test.go):
+
+- a send that was abandoned (context done) no longer races on the shared
+  encode/encrypt buffers and no longer takes the previous result for its
+  own; its pending result is settled before the next send.
+- a nil packet after logoff returns an error instead of hanging, and the
+  session is closed.
+- received message sizes are checked against the negotiated maximum.
+- a server that does not offer the dialect no longer panics on the first
+  signed request; an endless wildcard in a compound response ends.
+- SMB 3.1.1 pre-authentication contexts are sent with the requests that
+  need them; OriginalMessageSize is checked; the credit charge no longer
+  wraps at uint16; a read error no longer loses the progress of the part
+  that was read.
 
 Drop this copy when upstream CloudSoda/go-smb2 takes the equivalent
 changes (asked as cloudsoda/go-smb2#81 and #82) or otherwise answers the

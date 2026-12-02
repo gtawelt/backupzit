@@ -13,6 +13,12 @@ import (
 // ErrRequestNotAccepted happens when the host cannot accept more connections.
 var ErrRequestNotAccepted = errors.New(erref.STATUS_REQUEST_NOT_ACCEPTED.Error())
 
+// ErrConnectionClosed is returned for requests still outstanding, and for new
+// sends, after the connection was shut down. Without it a caller waiting for a
+// response that will never arrive would get a nil packet and nil error, and a
+// caller sending after logoff would wait forever on a writer that has exited.
+var ErrConnectionClosed = errors.New("connection closed")
+
 // TransportError represents a error come from net.Conn layer.
 type TransportError struct {
 	Err error
