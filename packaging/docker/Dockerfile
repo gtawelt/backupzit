@@ -19,7 +19,7 @@ FROM gcr.io/distroless/static-debian13:nonroot@sha256:aafe993665bf6200db38a02c11
 ARG VERSION
 LABEL org.opencontainers.image.title="BackupZit" \
       org.opencontainers.image.description="BackupZit console: self-hosted backup for Windows, Linux, Proxmox, VMware, Hyper-V, databases, NAS and Microsoft 365" \
-      org.opencontainers.image.source="https://github.com/Max-Zit/backupzit" \
+      org.opencontainers.image.source="https://github.com/gtawelt/backupzit" \
       org.opencontainers.image.url="https://backupzit.com/" \
       org.opencontainers.image.vendor="MaxZit" \
       org.opencontainers.image.licenses="AGPL-3.0-only" \

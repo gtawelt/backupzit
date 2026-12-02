@@ -27,7 +27,7 @@ services:
       retries: 30
 
   backupzit:
-    image: ghcr.io/max-zit/backupzit:${BACKUPZIT_TAG:-latest}
+    image: ghcr.io/gtawelt/backupzit:${BACKUPZIT_TAG:-latest}
     restart: unless-stopped
     depends_on:
       db:

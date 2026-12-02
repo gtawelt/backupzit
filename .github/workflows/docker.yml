@@ -1,7 +1,7 @@
 name: Container image
 
 # Builds the console's container image from the signed server package of a
-# release and publishes it to ghcr.io/max-zit/backupzit:
+# release and publishes it to ghcr.io/gtawelt/backupzit:
 #   release candidate (pre-release)  -> :<version> and :testing
 #   official release                 -> :<version> and :latest
 # When a candidate is promoted, the same image is tagged :latest (no rebuild).
@@ -32,7 +32,7 @@ jobs:
       contents: read
       packages: write
     env:
-      IMAGE: ghcr.io/max-zit/backupzit
+      IMAGE: ghcr.io/gtawelt/backupzit
       GH_TOKEN: ${{ github.token }}
     steps:
       - name: Sign in to ghcr.io
