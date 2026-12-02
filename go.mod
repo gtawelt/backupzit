@@ -85,7 +85,6 @@ require (
 	github.com/kr/fs v0.1.0 // indirect
 	github.com/letsencrypt/challtestsrv v1.4.2 // indirect
 	github.com/lib/pq v1.10.9 // indirect
-	github.com/lunixbochs/struc v0.0.0-20200707160740-784aaebc1d40 // indirect
 	github.com/masterzen/simplexml v0.0.0-20190410153822-31eea3082786 // indirect
 	github.com/miekg/dns v1.1.62 // indirect
 	github.com/minio/crc64nvme v1.1.1 // indirect
@@ -116,10 +115,10 @@ require (
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
 
-// Patched copy: plausibility checks of the superblock and the extent tree
-// for crafted images; see third_party/go-ext4-filesystem/NOTICE.BackupZit.
-replace github.com/masahiro331/go-ext4-filesystem => ./third_party/go-ext4-filesystem
+// The fork: plausibility checks of the superblock and the extent tree for
+// crafted images; see its NOTICE.BackupZit.
+replace github.com/masahiro331/go-ext4-filesystem => github.com/gtawelt/go-ext4-filesystem v0.0.0-20261202233308-e6396a6ff8ad
 
-// Patched copy: blockwise AES-CMAC and pipelined ReadAt/WriteAt for SMB
-// throughput (#71); see third_party/go-smb2/NOTICE.BackupZit.
-replace github.com/cloudsoda/go-smb2 => ./third_party/go-smb2
+// The fork: blockwise AES-CMAC, pipelined ReadAt/WriteAt (#71) and the
+// hardened connection layer; see its NOTICE.BackupZit.
+replace github.com/cloudsoda/go-smb2 => github.com/gtawelt/go-smb2 v0.0.0-20261202233209-d14920a31216
