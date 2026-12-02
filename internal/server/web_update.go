@@ -57,9 +57,10 @@ var (
 // status (it runs apt-get update or dnf check-update): once a day.
 const osStatusEvery = 24 * time.Hour
 
-// DefaultUpdateSource is where official releases are published: the assets
-// of the newest GitHub release (manifest.json, its signature, the packages).
-const DefaultUpdateSource = "https://github.com/Max-Zit/backupzit/releases/latest/download"
+// DefaultUpdateSource is where releases of this fork are published: the
+// assets of the newest GitHub release (manifest.json, its signature, the
+// packages).
+const DefaultUpdateSource = "https://github.com/gtawelt/backupzit/releases/latest/download"
 
 // UpdateSettings are configured under Settings → Updates.
 type UpdateSettings struct {
