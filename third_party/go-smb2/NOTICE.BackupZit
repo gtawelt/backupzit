@@ -1,0 +1,22 @@
+This is a copy of github.com/cloudsoda/go-smb2 at
+v0.0.0-20261105190815-95be04a983b8 with the BackupZit performance work of
+the gtawelt fork (merge 1f9e744901253ceceef2a1cd29562d266e2ec44d, BSD
+3-Clause license, see LICENSE), used by BackupZit through a replace
+directive in its go.mod.
+
+Changes by BackupZit that upstream does not have (2.12.2026, backupzit
+issue #71, SMB throughput):
+
+- internal/crypto/cmac: AES-CMAC computes a block at a time with
+  subtle.XORBytes instead of byte by byte (fork commit e601d4ba; the
+  CMAC of 1 MiB drops from 2360 µs to 914 µs, RFC 4493 test vectors
+  included in rfc4493_test.go).
+- client.go: ReadAt keeps up to four READ requests of one call in
+  flight, WriteAt up to four WRITEs (fork commits c073e96b and
+  fd41174b). A 1 MiB block then costs one round trip instead of two,
+  and a 16 MiB pack sixteen WRITEs that overlap instead of running one
+  after another. Tests in pipeline_test.go.
+
+Drop this copy when upstream CloudSoda/go-smb2 takes the equivalent
+changes (asked as cloudsoda/go-smb2#81 and #82) or otherwise answers the
+same need; the replace directive in the go.mod goes with it.
