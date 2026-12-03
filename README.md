@@ -1,23 +1,22 @@
 # BackupZit — open-source, self-hosted backup software
 
-[![Latest release](https://img.shields.io/github/v/release/Max-Zit/backupzit?label=release)](https://github.com/Max-Zit/backupzit/releases/latest)
+[![Latest release](https://img.shields.io/github/v/release/gtawelt/backupzit?label=release)](https://github.com/gtawelt/backupzit/releases/latest)
 [![License: AGPL v3](https://img.shields.io/badge/license-AGPLv3-blue)](LICENSE)
-[![Downloads](https://img.shields.io/github/downloads/Max-Zit/backupzit/total)](https://github.com/Max-Zit/backupzit/releases)
+[![Downloads](https://img.shields.io/github/downloads/gtawelt/backupzit/total)](https://github.com/gtawelt/backupzit/releases)
 [![Website](https://img.shields.io/badge/website-backupzit.com-4f46e5)](https://backupzit.com/)
-[![CI](https://github.com/Max-Zit/backupzit/actions/workflows/ci.yml/badge.svg)](https://github.com/Max-Zit/backupzit/actions/workflows/ci.yml)
-[![Security scan](https://github.com/Max-Zit/backupzit/actions/workflows/security.yml/badge.svg)](https://github.com/Max-Zit/backupzit/actions/workflows/security.yml)
-[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Max-Zit/backupzit/badge)](https://scorecard.dev/viewer/?uri=github.com/Max-Zit/backupzit)
-[![Go Report Card](https://goreportcard.com/badge/github.com/max-zit/backupzit)](https://goreportcard.com/report/github.com/max-zit/backupzit)
+[![CI](https://github.com/gtawelt/backupzit/actions/workflows/ci.yml/badge.svg)](https://github.com/gtawelt/backupzit/actions/workflows/ci.yml)
+[![Security scan](https://github.com/gtawelt/backupzit/actions/workflows/security.yml/badge.svg)](https://github.com/gtawelt/backupzit/actions/workflows/security.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/gtawelt/backupzit/badge)](https://scorecard.dev/viewer/?uri=github.com/gtawelt/backupzit)
 
 **Self-hosted backup for servers, workstations, virtual machines, databases and Microsoft 365, managed from one web console.** A free, open-source alternative to commercial backup products such as Veeam Backup & Replication or NAKIVO for Windows, Linux, macOS, Proxmox VE, VMware ESXi and Hyper-V.
 
 BackupZit backs up Windows, Linux and macOS machines (files, or whole disks and systems on Windows and Linux), Proxmox VE, Hyper-V and VMware ESXi virtual machines, SQL Server, PostgreSQL and MySQL/MariaDB databases, NAS shares and Microsoft 365. It stores the backups deduplicated, compressed and encrypted on storage you choose, and restores anything from a single file to a whole machine on new hardware.
 
 - **Your own server, your own network.** Every organization runs its own console. There is no cloud service and nothing has to be exposed to the internet.
-- **Free and open source** under the AGPLv3. [MaxZit](https://github.com/Max-Zit) offers commercial support.
+- **Free and open source** under the AGPLv3. This fork of [BackupZit by MaxZit](https://github.com/Max-Zit/backupzit) is maintained by [gtawelt](https://github.com/gtawelt) and ships its own signed update channel.
 - The console is available in 14 languages: English, German, French, Spanish, Italian, Portuguese, Dutch, Polish, Czech, Serbian, Turkish, Russian, Chinese and Japanese.
 
-**Download:** [latest release](https://github.com/Max-Zit/backupzit/releases/latest) · **Install:** [quick start](#quick-start) · **Website:** [backupzit.com](https://backupzit.com/) (14 languages) · **Step-by-step guides:** [backupzit.com/guides](https://backupzit.com/guides/) · **Questions:** [Discussions](https://github.com/Max-Zit/backupzit/discussions)
+**Download:** [latest release](https://github.com/gtawelt/backupzit/releases/latest) · **Install:** [quick start](#quick-start) · **Website:** [backupzit.com](https://backupzit.com/) (14 languages) · **Step-by-step guides:** [backupzit.com/guides](https://backupzit.com/guides/) · **Questions:** [Discussions](https://github.com/gtawelt/backupzit/discussions)
 
 [![A backup job in the BackupZit console](.github/readme/2-backup-job.jpg)](.github/readme/2-backup-job.jpg)
 
@@ -30,10 +29,10 @@ BackupZit backs up Windows, Linux and macOS machines (files, or whole disks and 
 
 The console runs on a small Linux VM (2 vCPU, 2–4 GB RAM, 20 GB disk). The fastest ways:
 
-- **VM image:** import [backupzit-appliance.ova](https://github.com/Max-Zit/backupzit/releases/latest/download/backupzit-appliance.ova) (VMware), [.qcow2](https://github.com/Max-Zit/backupzit/releases/latest/download/backupzit-appliance.qcow2) (Proxmox/KVM) or [.vhdx](https://github.com/Max-Zit/backupzit/releases/latest/download/backupzit-appliance-vhdx.zip) (Hyper-V) and start it; its screen shows the address and the initial password.
+- **VM image:** import [backupzit-appliance.ova](https://github.com/gtawelt/backupzit/releases/latest/download/backupzit-appliance.ova) (VMware), [.qcow2](https://github.com/gtawelt/backupzit/releases/latest/download/backupzit-appliance.qcow2) (Proxmox/KVM) or [.vhdx](https://github.com/gtawelt/backupzit/releases/latest/download/backupzit-appliance-vhdx.zip) (Hyper-V) and start it; its screen shows the address and the initial password.
 - **Existing Linux server** (Debian 12+, Ubuntu 22.04+, AlmaLinux/Rocky 9+), as root:
   ```
-  curl -fsSL https://github.com/Max-Zit/backupzit/releases/latest/download/install.sh | sudo sh
+  curl -fsSL https://github.com/gtawelt/backupzit/releases/latest/download/install.sh | sudo sh
   ```
 - **Docker:** see [Docker](#5-docker).
 
@@ -146,14 +145,14 @@ These links always point to the newest release:
 
 | File | What |
 |---|---|
-| [backupzit-appliance.ova](https://github.com/Max-Zit/backupzit/releases/latest/download/backupzit-appliance.ova) | VM image for VMware ESXi, Workstation, VirtualBox |
-| [backupzit-appliance.qcow2](https://github.com/Max-Zit/backupzit/releases/latest/download/backupzit-appliance.qcow2) | VM image for Proxmox VE and KVM |
-| [backupzit-appliance-vhdx.zip](https://github.com/Max-Zit/backupzit/releases/latest/download/backupzit-appliance-vhdx.zip) | VM image for Hyper-V (generation 1) |
-| [backupzit-appliance.iso](https://github.com/Max-Zit/backupzit/releases/latest/download/backupzit-appliance.iso) | appliance installer ISO |
-| [install.sh](https://github.com/Max-Zit/backupzit/releases/latest/download/install.sh) | install script for an existing Linux server |
-| [SHA256SUMS](https://github.com/Max-Zit/backupzit/releases/latest/download/SHA256SUMS) | checksums of the images and the ISO |
+| [backupzit-appliance.ova](https://github.com/gtawelt/backupzit/releases/latest/download/backupzit-appliance.ova) | VM image for VMware ESXi, Workstation, VirtualBox |
+| [backupzit-appliance.qcow2](https://github.com/gtawelt/backupzit/releases/latest/download/backupzit-appliance.qcow2) | VM image for Proxmox VE and KVM |
+| [backupzit-appliance-vhdx.zip](https://github.com/gtawelt/backupzit/releases/latest/download/backupzit-appliance-vhdx.zip) | VM image for Hyper-V (generation 1) |
+| [backupzit-appliance.iso](https://github.com/gtawelt/backupzit/releases/latest/download/backupzit-appliance.iso) | appliance installer ISO |
+| [install.sh](https://github.com/gtawelt/backupzit/releases/latest/download/install.sh) | install script for an existing Linux server |
+| [SHA256SUMS](https://github.com/gtawelt/backupzit/releases/latest/download/SHA256SUMS) | checksums of the images and the ISO |
 
-The agent installers (MSI, deb, rpm), the server packages and the Linux recovery ISO are listed on the [release page](https://github.com/Max-Zit/backupzit/releases/latest).
+The agent installers (MSI, deb, rpm), the server packages and the Linux recovery ISO are listed on the [release page](https://github.com/gtawelt/backupzit/releases/latest).
 
 ### 1. Ready-made VM image
 
@@ -190,7 +189,7 @@ The appliance is Debian with BackupZit and PostgreSQL, hardened SSH (no root sig
 On Debian 12+, Ubuntu 22.04+, AlmaLinux or Rocky Linux 9+ (x86-64), as root:
 
 ```
-curl -fsSL https://github.com/Max-Zit/backupzit/releases/latest/download/install.sh | sudo sh
+curl -fsSL https://github.com/gtawelt/backupzit/releases/latest/download/install.sh | sudo sh
 ```
 
 The script:
@@ -206,7 +205,7 @@ Options go after `sh -s --`:
 | Option | Effect |
 |---|---|
 | `--version 0.50.0` | install this release instead of the newest |
-| `--source URL` | download from a mirror laid out like `https://github.com/Max-Zit/backupzit/releases` (the default), or from a local folder with the release files |
+| `--source URL` | download from a mirror laid out like `https://github.com/gtawelt/backupzit/releases` (the default), or from a local folder with the release files |
 | `--db postgres://user:pw@host:5432/db` | use an existing PostgreSQL database |
 | `--hosts backup.example.local,10.0.0.10` | names and addresses for the console's certificate |
 | `--no-auto-updates` | leave automatic security updates as they are |
@@ -271,7 +270,7 @@ backupzit-server --dev-embedded-db --data-dir ./bzdata --dev-http 127.0.0.1:8080
 
 ### 5. Docker
 
-The console is also published as a container image, `ghcr.io/max-zit/backupzit`, built from the same signed server package. Put [docker-compose.yml and .env.example](packaging/docker) into a folder, copy `.env.example` to `.env`, set the database password and the console's address, then:
+The console is also published as a container image, `ghcr.io/gtawelt/backupzit`, built from the same signed server package. Put [docker-compose.yml and .env.example](packaging/docker) into a folder, copy `.env.example` to `.env`, set the database password and the console's address, then:
 
 ```
 docker compose up -d
@@ -540,7 +539,7 @@ The complete reference is the guide built into the console (*Documentation*).
 
 ## Project status and limits
 
-BackupZit is a young project: the first public release was 4 October 2026, and new versions come out often. Every release is tested in a lab with Proxmox VE, VMware ESXi, Hyper-V, Windows and Linux machines (the macOS agent by its contributor on Macs and in our build pipeline on macOS) before it is published; release candidates are offered on a separate *testing* update channel first. Please [report](https://github.com/Max-Zit/backupzit/issues/new/choose) anything that does not work for you.
+BackupZit is a young project: the first public release was 4 October 2026, and new versions come out often. Every release is tested in a lab with Proxmox VE, VMware ESXi, Hyper-V, Windows and Linux machines (the macOS agent by its contributor on Macs and in our build pipeline on macOS) before it is published; release candidates are offered on a separate *testing* update channel first. Please [report](https://github.com/gtawelt/backupzit/issues/new/choose) anything that does not work for you.
 
 Not supported yet (see *Not yet included* in each chapter of the built-in guide):
 - macOS: the agent is new. NAS share jobs are not available on a Mac yet (use a Windows or Linux agent), PostgreSQL and MySQL jobs have not been validated on macOS, and packages signed with an Apple Developer ID (which keep Full Disk Access across updates) have not been tested in the field yet; unsigned builds lose Full Disk Access with each update.
@@ -552,7 +551,7 @@ Not supported yet (see *Not yet included* in each chapter of the built-in guide)
 ## FAQ
 
 **Is BackupZit free?**
-Yes. It is free and open source under the GNU AGPLv3, with no limits on machines, VMs or storage. [MaxZit](https://github.com/Max-Zit) offers optional commercial support.
+Yes. It is free and open source under the GNU AGPLv3, with no limits on machines, VMs or storage. There is no commercial edition of this fork.
 
 **How do I back up Proxmox VE virtual machines?**
 Install the agent on a Proxmox node and create a *Proxmox VE* job: VMs and containers are backed up agentless with changed blocks only, can be restored as new guests and started directly from the backup (instant recovery).
@@ -577,11 +576,10 @@ No. The console runs on your own server in your own network; nothing has to be e
 
 ## Community and support
 
-- **Questions and ideas:** [GitHub Discussions](https://github.com/Max-Zit/backupzit/discussions).
-- **Bugs:** [open an issue](https://github.com/Max-Zit/backupzit/issues/new/choose) — the console's *Report a bug* link fills in the version for you.
+- **Questions and ideas:** [GitHub Discussions](https://github.com/gtawelt/backupzit/discussions).
+- **Bugs:** [open an issue](https://github.com/gtawelt/backupzit/issues/new/choose) — the console's *Report a bug* link fills in the version for you.
 - **Security problems:** report them privately, see [SECURITY.md](SECURITY.md).
 - **Contributing:** see [CONTRIBUTING.md](CONTRIBUTING.md).
-- **Commercial support** (in English): [plans on the MaxZit portal](https://portal.maxzit.com/plans).
 
 If BackupZit is useful to you, a ⭐ on GitHub helps other administrators find it.
 
@@ -614,7 +612,7 @@ without it no update can be published to existing consoles.
 
 ## License
 
-GNU Affero General Public License v3.0 — see [LICENSE](LICENSE). BackupZit is free to install and use; MaxZit offers commercial support.
+GNU Affero General Public License v3.0 — see [LICENSE](LICENSE). BackupZit is free to install and use. The project originates from [Max-Zit/backupzit](https://github.com/Max-Zit/backupzit); this fork keeps its license.
 
 Third-party components keep their own licenses (MIT, BSD, Apache 2.0, ISC, MPL 2.0, zlib, public domain — all compatible with the AGPL). Their texts are in [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt), which every package installs; regenerate it with `go run ./tools/licenses > THIRD_PARTY_LICENSES.txt` (it fails on a license that is not known to be compatible). `internal/vss/vss_windows.go` is adapted from restic under the BSD 2-Clause License; its header keeps the original copyright.
 

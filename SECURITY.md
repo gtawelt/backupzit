@@ -8,7 +8,7 @@ Security fixes are released for the newest BackupZit version. Consoles check for
 
 Please report security problems privately, not in a public issue:
 
-1. Open the [Security tab](https://github.com/Max-Zit/backupzit/security) of this repository.
+1. Open the [Security tab](https://github.com/gtawelt/backupzit/security) of this repository.
 2. Click **Report a vulnerability** and describe the problem, the affected version and how to reproduce it.
 
 We confirm reports within a few working days, fix confirmed problems in a new release and credit the reporter in the release notes unless they prefer otherwise.
@@ -27,11 +27,11 @@ We confirm reports within a few working days, fix confirmed problems in a new re
 
 ## How BackupZit is tested
 
-**On every change (GitHub Actions, results in the [Security tab](https://github.com/Max-Zit/backupzit/security)):**
+**On every change (GitHub Actions, results in the [Security tab](https://github.com/gtawelt/backupzit/security)):**
 
 | Check | What it finds |
 |---|---|
-| [CI](https://github.com/Max-Zit/backupzit/actions/workflows/ci.yml): `go vet` and the full test suite on Linux, build for Windows | regressions; the tests run the console against an embedded PostgreSQL and in-process SFTP, S3 and vSphere simulators |
+| [CI](https://github.com/gtawelt/backupzit/actions/workflows/ci.yml): `go vet` and the full test suite on Linux, build for Windows | regressions; the tests run the console against an embedded PostgreSQL and in-process SFTP, S3 and vSphere simulators |
 | The whole test suite again with the Go **race detector** | data races between backups, schedules and web requests |
 | **Fuzzing** of every parser that reads untrusted input: repository pack headers, index files and compressed blobs, VMX files and datastore paths, VMFS/LVM metadata, update manifests and signatures, enrollment codes, snapshot paths, network files, hardened-repository object names and access-key files, schedules, redirect targets, SSO state, MFA tokens, SAML metadata and responses, and uploaded certificates | crashes, memory exhaustion and checks that can be bypassed |
 | [gosec](https://github.com/securego/gosec) for Linux and Windows | insecure Go patterns: command execution, file permissions, weak cryptography; every accepted finding carries a written reason in the code |
@@ -40,7 +40,7 @@ We confirm reports within a few working days, fix confirmed problems in a new re
 | [CodeQL](https://codeql.github.com/) (Go, JavaScript, workflows) | injection, path traversal, unsafe redirects and other data-flow bugs |
 | [Dependabot](https://docs.github.com/code-security/dependabot) | vulnerable or outdated Go modules and actions |
 | Secret scanning with push protection | credentials committed by mistake |
-| [OpenSSF Scorecard](https://scorecard.dev/viewer/?uri=github.com/Max-Zit/backupzit) | supply-chain practices of the repository |
+| [OpenSSF Scorecard](https://scorecard.dev/viewer/?uri=github.com/gtawelt/backupzit) | supply-chain practices of the repository |
 
 The release branch accepts only commits that pass the build, tests, race detector, fuzzing, gosec, staticcheck and govulncheck.
 
