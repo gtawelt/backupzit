@@ -20,15 +20,15 @@
 </table>
 
 <h2>Preuzimanja</h2>
-<p>Sva izdanja su na <a href="https://github.com/Max-Zit/backupzit/releases" target="_blank" rel="noopener">github.com/Max-Zit/backupzit/releases</a>. Ovi linkovi uvek vode do najnovijeg izdanja:</p>
+<p>Sva izdanja su na <a href="https://github.com/gtawelt/backupzit/releases" target="_blank" rel="noopener">github.com/gtawelt/backupzit/releases</a>. Ovi linkovi uvek vode do najnovijeg izdanja:</p>
 <table>
   <tr><th>Fajl</th><th>Šta je</th></tr>
-  <tr><td><a href="https://github.com/Max-Zit/backupzit/releases/latest/download/backupzit-appliance.ova">backupzit-appliance.ova</a></td><td>slika VM-a za VMware ESXi, Workstation, VirtualBox</td></tr>
-  <tr><td><a href="https://github.com/Max-Zit/backupzit/releases/latest/download/backupzit-appliance.qcow2">backupzit-appliance.qcow2</a></td><td>slika VM-a za Proxmox VE i KVM</td></tr>
-  <tr><td><a href="https://github.com/Max-Zit/backupzit/releases/latest/download/backupzit-appliance-vhdx.zip">backupzit-appliance-vhdx.zip</a></td><td>slika VM-a za Hyper-V (raspakujte; generacija 1)</td></tr>
-  <tr><td><a href="https://github.com/Max-Zit/backupzit/releases/latest/download/backupzit-appliance.iso">backupzit-appliance.iso</a></td><td>ISO za instalaciju uređaja</td></tr>
-  <tr><td><a href="https://github.com/Max-Zit/backupzit/releases/latest/download/install.sh">install.sh</a></td><td>instalacioni skript za postojeći Linux server</td></tr>
-  <tr><td><a href="https://github.com/Max-Zit/backupzit/releases/latest/download/SHA256SUMS">SHA256SUMS</a></td><td>kontrolni zbirovi slika i ISO-a</td></tr>
+  <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/backupzit-appliance.ova">backupzit-appliance.ova</a></td><td>slika VM-a za VMware ESXi, Workstation, VirtualBox</td></tr>
+  <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/backupzit-appliance.qcow2">backupzit-appliance.qcow2</a></td><td>slika VM-a za Proxmox VE i KVM</td></tr>
+  <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/backupzit-appliance-vhdx.zip">backupzit-appliance-vhdx.zip</a></td><td>slika VM-a za Hyper-V (raspakujte; generacija 1)</td></tr>
+  <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/backupzit-appliance.iso">backupzit-appliance.iso</a></td><td>ISO za instalaciju uređaja</td></tr>
+  <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/install.sh">install.sh</a></td><td>instalacioni skript za postojeći Linux server</td></tr>
+  <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/SHA256SUMS">SHA256SUMS</a></td><td>kontrolni zbirovi slika i ISO-a</td></tr>
 </table>
 <p>Paketi (<code>backupzit-server_X_amd64.deb</code>, <code>backupzit-server-X.x86_64.rpm</code>, agenti) su navedeni na stranici izdanja. Svaka slika ima oko 1,5 GB. Preuzimanje proverite sa <code>sha256sum -c SHA256SUMS --ignore-missing</code> (Linux) ili <code>Get-FileHash fajl -Algorithm SHA256</code> (Windows).</p>
 <p>Da biste proverili da sami kontrolni zbirovi potiču od BackupZit-a, prvo proverite potpis <code>SHA256SUMS.sig</code> ključem izdanja (OpenSSL 3); <code>release-files.sha256</code> i <code>release-files.sha256.sig</code> čine isto za <code>install.sh</code>, <code>build-winpe.ps1</code> i ISO za oporavak.</p>
@@ -80,12 +80,12 @@ sha256sum -c SHA256SUMS --ignore-missing</pre>
 
 <h2>3. Instalacioni skript</h2>
 <p>Na postojećem serveru sa <b>Debian 12+, Ubuntu 22.04+, AlmaLinux ili Rocky Linux 9+</b> (x86-64), kao root:</p>
-<pre>curl -fsSL https://github.com/Max-Zit/backupzit/releases/latest/download/install.sh | sudo sh</pre>
+<pre>curl -fsSL https://github.com/gtawelt/backupzit/releases/latest/download/install.sh | sudo sh</pre>
 <p>Skript instalira PostgreSQL, preuzima najnovije izdanje, <b>proverava njegov potpis</b> BackupZit ključem za izdanja i kontrolni zbir paketa, instalira konzolu, pravi bazu sa nasumičnom lozinkom, piše <code>/etc/backupzit/server.env</code>, uključuje automatska bezbednosna ažuriranja, otvara port 8443 u firewalld-u ili ufw-u ako su aktivni, pokreće konzolu i ispisuje njenu adresu i početnu lozinku korisnika admin. Opcije (posle <code>sh -s --</code>):</p>
 <table>
   <tr><th>Opcija</th><th>Dejstvo</th></tr>
   <tr><td><code>--version 0.32.0</code></td><td>instalira ovo izdanje umesto najnovijeg</td></tr>
-  <tr><td><code>--source URL</code></td><td>preuzima sa mirora organizovanog kao <code>https://github.com/Max-Zit/backupzit/releases</code> (podrazumevano) ili iz lokalnog foldera sa fajlovima izdanja</td></tr>
+  <tr><td><code>--source URL</code></td><td>preuzima sa mirora organizovanog kao <code>https://github.com/gtawelt/backupzit/releases</code> (podrazumevano) ili iz lokalnog foldera sa fajlovima izdanja</td></tr>
   <tr><td><code>--db postgres://user:pw@host:5432/db</code></td><td>koristi postojeću PostgreSQL bazu umesto lokalne</td></tr>
   <tr><td><code>--hosts backup.example.local,10.0.0.10</code></td><td>imena i adrese za sertifikat konzole (podrazumevano: adresa i ime servera)</td></tr>
   <tr><td><code>--no-auto-updates</code></td><td>ostavlja automatska bezbednosna ažuriranja kakva jesu</td></tr>
@@ -111,7 +111,7 @@ BACKUPZIT_TLS_HOSTS=backup.example.local,10.0.0.10</pre>
 <pre>systemctl start backupzit-server</pre>
 
 <h2 id="docker">5. Docker</h2>
-<p>Konzola postoji i kao container image, <code>ghcr.io/max-zit/backupzit</code>, napravljen od istog potpisanog serverskog paketa kao ostali načini, a pokreće se zajedno sa PostgreSQL-om preko Docker Compose-a. Preuzmite <a href="https://github.com/Max-Zit/backupzit/tree/main/packaging/docker">docker-compose.yml i .env.example</a> u jedan folder, kopirajte <code>.env.example</code> u <code>.env</code>, upišite lozinku baze (slova i cifre) i adresu konzole, pa:</p>
+<p>Konzola postoji i kao container image, <code>ghcr.io/max-zit/backupzit</code>, napravljen od istog potpisanog serverskog paketa kao ostali načini, a pokreće se zajedno sa PostgreSQL-om preko Docker Compose-a. Preuzmite <a href="https://github.com/gtawelt/backupzit/tree/main/packaging/docker">docker-compose.yml i .env.example</a> u jedan folder, kopirajte <code>.env.example</code> u <code>.env</code>, upišite lozinku baze (slova i cifre) i adresu konzole, pa:</p>
 <pre>docker compose up -d
 docker compose exec backupzit backupzit-server --initial-password</pre>
 <p>Otvorite <code>https://&lt;host&gt;:8443</code> i prijavite se kao <code>admin</code> tom lozinkom. Baza i podaci konzole (ključ za tajne, sertifikat, instalacije agenata) su u volumenima <code>db</code> i <code>data</code>; pravite backup oba ili koristite <a href="#console-backup">backup konzole</a>. Agenti se instaliraju na računare kao i obično i povezuju na port 8443 hosta. Konzola prikazuje vremena i pokreće rasporede u vremenskoj zoni <code>TZ</code> iz <code>.env</code> (podrazumevano UTC): Podešavanja → Mreža se uređuju samo na uređaju. Za pouzdan sertifikat pod Podešavanja → Sertifikat objavite i portove 80 i 443: uklonite komentar ispred <code>80:80</code> i <code>443:443</code> u <code>docker-compose.yml</code>. Skladišta <i>Lokalna / montirana putanja</i> su folderi na mašini agenta; kontejneru konzole pristup njima nije potreban.</p>
@@ -166,8 +166,8 @@ backupzit-server --set-admin-password 'NOVA-LOZINKA'</pre>
 <p>Konzola se i sama povezuje na skladište da bi ga testirala, pronašla bekape na njemu i da biste mogli da pregledate fajlove u slikama diskova i bekapima VM-ova (i da ih preuzmete), pa joj treba isti pristup skladištu kao agentima. Skladište do kog dolaze samo agenti, na primer NAS u mreži klijenta dok konzola radi negde drugde, može da se označi kao <a href="/docs/storage#agents-only">dostupno samo agentima</a>: tada ga testiraju i pretražuju agenti, a konzola se nikad ne povezuje na njega.</p>
 
 <h2>Ažuriranje BackupZit-a</h2>
-<p>Podrazumevano konzola uzima ažuriranja iz zvaničnih BackupZit izdanja na GitHub-u (<code>https://github.com/Max-Zit/backupzit/releases</code>). U <a href="/settings/updates">Podešavanja → Ažuriranja</a> možete umesto toga uneti drugi <b>izvor ažuriranja</b> — svoj HTTPS mirror ili folder na serveru. Bez obzira na izvor, svako izdanje mora da ima ispravan BackupZit potpis. Konzola na svakih 6 sati proverava ima li novih izdanja i o svakoj novoj verziji jednom šalje email administratorima. Za instalaciju kliknite <b>Instaliraj</b>:</p>
-<p><b>Kandidati za izdanje:</b> svaka verzija se prvo objavljuje kao <i>pre-release</i> i testira; tek onda postaje zvanično izdanje, sa istim fajlovima. Izvor ažuriranja <code>https://github.com/Max-Zit/backupzit/releases/download/testing</code> uvek sadrži najnovijeg kandidata — koristite ga samo na test konzoli, jer kandidata još može da zameni ispravljeni. Konzole sa podrazumevanim izvorom dobijaju samo odobrena izdanja. Od verzije 0.60 <b>Instaliraj</b> prvo ponovo pita izvor: ako on u međuvremenu nudi drugu verziju (noviji candidate), prikazuje se ta verzija sa svojim notes-ima umesto da preuzimanje ne uspe.</p>
+<p>Podrazumevano konzola uzima ažuriranja iz zvaničnih BackupZit izdanja na GitHub-u (<code>https://github.com/gtawelt/backupzit/releases</code>). U <a href="/settings/updates">Podešavanja → Ažuriranja</a> možete umesto toga uneti drugi <b>izvor ažuriranja</b> — svoj HTTPS mirror ili folder na serveru. Bez obzira na izvor, svako izdanje mora da ima ispravan BackupZit potpis. Konzola na svakih 6 sati proverava ima li novih izdanja i o svakoj novoj verziji jednom šalje email administratorima. Za instalaciju kliknite <b>Instaliraj</b>:</p>
+<p><b>Kandidati za izdanje:</b> svaka verzija se prvo objavljuje kao <i>pre-release</i> i testira; tek onda postaje zvanično izdanje, sa istim fajlovima. Izvor ažuriranja <code>https://github.com/gtawelt/backupzit/releases/download/testing</code> uvek sadrži najnovijeg kandidata — koristite ga samo na test konzoli, jer kandidata još može da zameni ispravljeni. Konzole sa podrazumevanim izvorom dobijaju samo odobrena izdanja. Od verzije 0.60 <b>Instaliraj</b> prvo ponovo pita izvor: ako on u međuvremenu nudi drugu verziju (noviji candidate), prikazuje se ta verzija sa svojim notes-ima umesto da preuzimanje ne uspe.</p>
 <ol>
   <li>Konzola proverava potpis izdanja i kontrolni zbir paketa, i odbija da pokrene ažuriranje dok se izvršava bekap ili vraćanje; instalirajte ga kada se završe.</li>
   <li>Sistemski servis (<code>backupzit-update</code>, radi kao root) ponovo proverava potpis ključevima za izdanja ugrađenim u BackupZit. Ni kompromitovana konzola ne može da instalira neki drugi paket.</li>

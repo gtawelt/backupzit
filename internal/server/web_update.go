@@ -230,7 +230,7 @@ func (s *Server) checkUpdates(ctx context.Context) error {
 	m, raw, sig, err := update.Source{Base: cfg.Source}.Latest(cctx)
 	if err != nil && strings.Contains(err.Error(), "404") {
 		if strings.TrimRight(cfg.Source, "/") == DefaultUpdateSource {
-			err = errors.New("no BackupZit release is available from GitHub yet (github.com/Max-Zit/backupzit has no public release); try again later or install an update from files")
+			err = fmt.Errorf("no BackupZit release is available from GitHub yet (%s has no public release); try again later or install an update from files", strings.TrimPrefix(SourceRepo, "https://github.com/"))
 		} else {
 			err = fmt.Errorf("the update source has no manifest.json (%s): check the address", strings.TrimRight(cfg.Source, "/")+"/manifest.json")
 		}
