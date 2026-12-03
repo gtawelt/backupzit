@@ -74,6 +74,12 @@ jobs:
     name: Build and test (macOS)
     runs-on: macos-latest
     timeout-minutes: 45
+    # GitHub has an arm64 runner for this repository only now and then: the
+    # job then waits in the queue and is cancelled after about 15 minutes,
+    # which painted the whole run red although nothing was wrong. It no
+    # longer blocks the run; a failure inside the job stays visible on the
+    # job. macos-intel.yml runs the same tests natively on an Intel runner.
+    continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
