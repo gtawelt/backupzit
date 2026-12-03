@@ -1,8 +1,11 @@
 name: CI
 
+# The full run is for develop (where the work happens) and for pull requests.
+# main only receives commits that passed it: release-gate.yml checks that
+# instead of running everything a second time on the same commit.
 on:
   push:
-    branches: [main, develop]
+    branches: [develop]
   pull_request:
     branches: [main, develop]
 

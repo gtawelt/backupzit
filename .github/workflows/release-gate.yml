@@ -1,0 +1,36 @@
+name: Release gate
+
+# main carries the releases and only ever receives commits that were
+# developed on develop. The full CI runs there (ci.yml, on develop and on pull
+# requests); this short check stops a commit from reaching main or getting a
+# release tag unless the CI of that very commit succeeded.
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  gate:
+    name: CI of this commit succeeded
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Look up the CI run of this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          ok=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&status=completed&per_page=20" \
+            --jq '[.workflow_runs[] | select(.conclusion == "success")] | length')
+          if [ "$ok" = "0" ]; then
+            echo "::error::No successful CI run for $SHA. Wait for the CI of develop to finish green, then push main or the tag again (or run this workflow)."
+            exit 1
+          fi
+          echo "CI succeeded for $SHA"

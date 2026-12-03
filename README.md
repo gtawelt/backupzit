@@ -4,7 +4,7 @@
 [![License: AGPL v3](https://img.shields.io/badge/license-AGPLv3-blue)](LICENSE)
 [![Downloads](https://img.shields.io/github/downloads/gtawelt/backupzit/total)](https://github.com/gtawelt/backupzit/releases)
 [![Website](https://img.shields.io/badge/website-backupzit.com-4f46e5)](https://backupzit.com/)
-[![CI](https://github.com/gtawelt/backupzit/actions/workflows/ci.yml/badge.svg)](https://github.com/gtawelt/backupzit/actions/workflows/ci.yml)
+[![CI](https://github.com/gtawelt/backupzit/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/gtawelt/backupzit/actions/workflows/ci.yml?query=branch%3Adevelop)
 [![Security scan](https://github.com/gtawelt/backupzit/actions/workflows/security.yml/badge.svg)](https://github.com/gtawelt/backupzit/actions/workflows/security.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/gtawelt/backupzit/badge)](https://scorecard.dev/viewer/?uri=github.com/gtawelt/backupzit)
 
