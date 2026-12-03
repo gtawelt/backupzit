@@ -20,15 +20,15 @@
 </table>
 
 <h2>ダウンロード</h2>
-<p>すべてのリリースは <a href="https://github.com/Max-Zit/backupzit/releases" target="_blank" rel="noopener">github.com/Max-Zit/backupzit/releases</a> にあります。次のリンクは常に最新のリリースを指します:</p>
+<p>すべてのリリースは <a href="https://github.com/gtawelt/backupzit/releases" target="_blank" rel="noopener">github.com/gtawelt/backupzit/releases</a> にあります。次のリンクは常に最新のリリースを指します:</p>
 <table>
   <tr><th>ファイル</th><th>内容</th></tr>
-  <tr><td><a href="https://github.com/Max-Zit/backupzit/releases/latest/download/backupzit-appliance.ova">backupzit-appliance.ova</a></td><td>VMware ESXi、Workstation、VirtualBox 用の VM イメージ</td></tr>
-  <tr><td><a href="https://github.com/Max-Zit/backupzit/releases/latest/download/backupzit-appliance.qcow2">backupzit-appliance.qcow2</a></td><td>Proxmox VE と KVM 用の VM イメージ</td></tr>
-  <tr><td><a href="https://github.com/Max-Zit/backupzit/releases/latest/download/backupzit-appliance-vhdx.zip">backupzit-appliance-vhdx.zip</a></td><td>Hyper-V 用の VM イメージ（展開して使用。第 1 世代）</td></tr>
-  <tr><td><a href="https://github.com/Max-Zit/backupzit/releases/latest/download/backupzit-appliance.iso">backupzit-appliance.iso</a></td><td>アプライアンスのインストール ISO</td></tr>
-  <tr><td><a href="https://github.com/Max-Zit/backupzit/releases/latest/download/install.sh">install.sh</a></td><td>既存の Linux サーバー用のインストール スクリプト</td></tr>
-  <tr><td><a href="https://github.com/Max-Zit/backupzit/releases/latest/download/SHA256SUMS">SHA256SUMS</a></td><td>イメージと ISO のチェックサム</td></tr>
+  <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/backupzit-appliance.ova">backupzit-appliance.ova</a></td><td>VMware ESXi、Workstation、VirtualBox 用の VM イメージ</td></tr>
+  <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/backupzit-appliance.qcow2">backupzit-appliance.qcow2</a></td><td>Proxmox VE と KVM 用の VM イメージ</td></tr>
+  <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/backupzit-appliance-vhdx.zip">backupzit-appliance-vhdx.zip</a></td><td>Hyper-V 用の VM イメージ（展開して使用。第 1 世代）</td></tr>
+  <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/backupzit-appliance.iso">backupzit-appliance.iso</a></td><td>アプライアンスのインストール ISO</td></tr>
+  <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/install.sh">install.sh</a></td><td>既存の Linux サーバー用のインストール スクリプト</td></tr>
+  <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/SHA256SUMS">SHA256SUMS</a></td><td>イメージと ISO のチェックサム</td></tr>
 </table>
 <p>パッケージ（<code>backupzit-server_X_amd64.deb</code>、<code>backupzit-server-X.x86_64.rpm</code>、エージェント）はリリース ページに掲載されています。イメージはそれぞれ約 1.5 GB です。ダウンロードは <code>sha256sum -c SHA256SUMS --ignore-missing</code>（Linux）または <code>Get-FileHash file -Algorithm SHA256</code>（Windows）で確認してください。</p>
 <p>チェックサム自体が BackupZit のものであることを確認するには、まず署名 <code>SHA256SUMS.sig</code> をリリース キーで検証します（OpenSSL 3）。<code>release-files.sha256</code> と <code>release-files.sha256.sig</code> は、<code>install.sh</code>、<code>build-winpe.ps1</code>、復旧 ISO について同じ役割を果たします。</p>
@@ -80,12 +80,12 @@ sha256sum -c SHA256SUMS --ignore-missing</pre>
 
 <h2>3. インストール スクリプト</h2>
 <p><b>Debian 12 以降、Ubuntu 22.04 以降、AlmaLinux または Rocky Linux 9 以降</b>（x86-64）の既存サーバーで、root として:</p>
-<pre>curl -fsSL https://github.com/Max-Zit/backupzit/releases/latest/download/install.sh | sudo sh</pre>
+<pre>curl -fsSL https://github.com/gtawelt/backupzit/releases/latest/download/install.sh | sudo sh</pre>
 <p>スクリプトは PostgreSQL をインストールし、最新リリースをダウンロードして、BackupZit のリリース キーで<b>署名を確認</b>し、パッケージのチェックサムも確認します。さらにコンソールをインストールし、ランダムなパスワードでデータベースを作成し、<code>/etc/backupzit/server.env</code> を書き込み、自動セキュリティ更新をオンにし、firewalld または ufw が有効ならポート 8443 を開き、コンソールを起動して、アドレスと初期 admin パスワードを表示します。オプション（<code>sh -s --</code> の後）:</p>
 <table>
   <tr><th>オプション</th><th>効果</th></tr>
   <tr><td><code>--version 0.32.0</code></td><td>最新ではなくこのリリースをインストール</td></tr>
-  <tr><td><code>--source URL</code></td><td><code>https://github.com/Max-Zit/backupzit/releases</code>（既定）と同じ構成のミラー、またはリリース ファイルを置いたローカル フォルダーからダウンロード</td></tr>
+  <tr><td><code>--source URL</code></td><td><code>https://github.com/gtawelt/backupzit/releases</code>（既定）と同じ構成のミラー、またはリリース ファイルを置いたローカル フォルダーからダウンロード</td></tr>
   <tr><td><code>--db postgres://user:pw@host:5432/db</code></td><td>ローカルではなく既存の PostgreSQL データベースを使用</td></tr>
   <tr><td><code>--hosts backup.example.local,10.0.0.10</code></td><td>コンソールの証明書に使う名前とアドレス（既定: サーバーのアドレスと名前）</td></tr>
   <tr><td><code>--no-auto-updates</code></td><td>自動セキュリティ更新の設定を変更しない</td></tr>
@@ -111,7 +111,7 @@ BACKUPZIT_TLS_HOSTS=backup.example.local,10.0.0.10</pre>
 <pre>systemctl start backupzit-server</pre>
 
 <h2 id="docker">5. Docker</h2>
-<p>コンソールはコンテナー イメージ <code>ghcr.io/max-zit/backupzit</code> としても提供されます。ほかの方法と同じ署名済みサーバー パッケージから作られ、Docker Compose で PostgreSQL と一緒に動かします。<a href="https://github.com/Max-Zit/backupzit/tree/main/packaging/docker">docker-compose.yml と .env.example</a> をフォルダーにダウンロードし、<code>.env.example</code> を <code>.env</code> にコピーして、データベースのパスワード（英数字）とコンソールのアドレスを設定してから:</p>
+<p>コンソールはコンテナー イメージ <code>ghcr.io/max-zit/backupzit</code> としても提供されます。ほかの方法と同じ署名済みサーバー パッケージから作られ、Docker Compose で PostgreSQL と一緒に動かします。<a href="https://github.com/gtawelt/backupzit/tree/main/packaging/docker">docker-compose.yml と .env.example</a> をフォルダーにダウンロードし、<code>.env.example</code> を <code>.env</code> にコピーして、データベースのパスワード（英数字）とコンソールのアドレスを設定してから:</p>
 <pre>docker compose up -d
 docker compose exec backupzit backupzit-server --initial-password</pre>
 <p><code>https://&lt;ホスト&gt;:8443</code> を開き、そのパスワードで <code>admin</code> としてサインインします。データベースとコンソールのデータ（シークレット キー、証明書、エージェントのインストーラー）はボリューム <code>db</code> と <code>data</code> にあります。両方をバックアップするか、<a href="#console-backup">コンソールのバックアップ</a>を使ってください。エージェントはいつもどおりコンピューターにインストールし、ホストのポート 8443 に接続します。コンソールは、タイムゾーン <code>TZ</code>（<code>.env</code> で設定、既定は UTC）で時刻を表示し、スケジュールを実行します。設定 → ネットワークはアプライアンスでのみ管理できます。設定 → 証明書で信頼された証明書を使う場合は、ポート 80 と 443 も公開してください。<code>80:80</code> と <code>443:443</code> のコメントを <code>docker-compose.yml</code> で外します。<i>ローカル / マウント済みパス</i> のバックアップ先はエージェントのマシン上のフォルダーで、コンソールのコンテナーからアクセスする必要はありません。</p>
@@ -166,8 +166,8 @@ backupzit-server --set-admin-password 'NEW-PASSWORD'</pre>
 <p>コンソールは、ストレージのテスト、ストレージ上のバックアップの検索、ディスク イメージや VM バックアップ内のファイルの参照（およびダウンロード）のために、自らもストレージに接続します。そのため、エージェントと同じストレージ アクセスが必要です。エージェントだけが到達できるストレージ（コンソールが別の場所で動作しているときの、顧客のネットワーク上の NAS など）は、<a href="/docs/storage#agents-only">エージェントのみ到達可能</a>に設定できます。その場合、エージェントがテストと検索を行い、コンソールが接続することはありません。</p>
 
 <h2>BackupZit の更新</h2>
-<p>既定では、コンソールは GitHub 上の BackupZit 公式リリース（<code>https://github.com/Max-Zit/backupzit/releases</code>）から更新を取得します。<a href="/settings/updates">設定 → 更新</a>で、代わりに別の<b>更新ソース</b>（独自の HTTPS ミラーまたはサーバー上のフォルダー）を指定できます。ソースが何であれ、すべてのリリースには有効な BackupZit 署名が必要です。コンソールは 6 時間ごとに新しいリリースを確認し、新しいバージョンごとに一度だけ管理者にメールを送ります。インストールするには<b>インストール</b>をクリックします:</p>
-<p><b>リリース候補:</b> 各バージョンはまず<i>プレリリース</i>として公開され、テストされます。その後に初めて、同じファイルのまま正式リリースになります。更新元 <code>https://github.com/Max-Zit/backupzit/releases/download/testing</code> には常に最新の候補が入っています。候補は修正版に置き換えられることがあるため、テスト用コンソールでのみ使用してください。既定の更新元を使うコンソールには承認済みのリリースのみが届きます。0.60 以降、<b>インストール</b>はまずソースにもう一度問い合わせます。その間に別のバージョン (より新しい候補) が提供されていれば、ダウンロードが失敗する代わりに、そのバージョンがリリース ノートとともに表示されます。</p>
+<p>既定では、コンソールは GitHub 上の BackupZit 公式リリース（<code>https://github.com/gtawelt/backupzit/releases</code>）から更新を取得します。<a href="/settings/updates">設定 → 更新</a>で、代わりに別の<b>更新ソース</b>（独自の HTTPS ミラーまたはサーバー上のフォルダー）を指定できます。ソースが何であれ、すべてのリリースには有効な BackupZit 署名が必要です。コンソールは 6 時間ごとに新しいリリースを確認し、新しいバージョンごとに一度だけ管理者にメールを送ります。インストールするには<b>インストール</b>をクリックします:</p>
+<p><b>リリース候補:</b> 各バージョンはまず<i>プレリリース</i>として公開され、テストされます。その後に初めて、同じファイルのまま正式リリースになります。更新元 <code>https://github.com/gtawelt/backupzit/releases/download/testing</code> には常に最新の候補が入っています。候補は修正版に置き換えられることがあるため、テスト用コンソールでのみ使用してください。既定の更新元を使うコンソールには承認済みのリリースのみが届きます。0.60 以降、<b>インストール</b>はまずソースにもう一度問い合わせます。その間に別のバージョン (より新しい候補) が提供されていれば、ダウンロードが失敗する代わりに、そのバージョンがリリース ノートとともに表示されます。</p>
 <ol>
   <li>コンソールはリリースの署名とパッケージのチェックサムを確認します。バックアップや復元の実行中は更新の開始を拒否するため、それらが終わってからインストールしてください。</li>
   <li>システム サービス（<code>backupzit-update</code>、root として実行）が、BackupZit に組み込まれたリリース キーで署名を再確認します。コンソールが侵害されても、他のパッケージをインストールさせることはできません。</li>

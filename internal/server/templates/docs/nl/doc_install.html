@@ -20,15 +20,15 @@
 </table>
 
 <h2>Downloads</h2>
-<p>Elke versie staat op <a href="https://github.com/Max-Zit/backupzit/releases" target="_blank" rel="noopener">github.com/Max-Zit/backupzit/releases</a>. Deze links wijzen altijd naar de nieuwste versie:</p>
+<p>Elke versie staat op <a href="https://github.com/gtawelt/backupzit/releases" target="_blank" rel="noopener">github.com/gtawelt/backupzit/releases</a>. Deze links wijzen altijd naar de nieuwste versie:</p>
 <table>
   <tr><th>Bestand</th><th>Wat</th></tr>
-  <tr><td><a href="https://github.com/Max-Zit/backupzit/releases/latest/download/backupzit-appliance.ova">backupzit-appliance.ova</a></td><td>VM-image voor VMware ESXi, Workstation, VirtualBox</td></tr>
-  <tr><td><a href="https://github.com/Max-Zit/backupzit/releases/latest/download/backupzit-appliance.qcow2">backupzit-appliance.qcow2</a></td><td>VM-image voor Proxmox VE en KVM</td></tr>
-  <tr><td><a href="https://github.com/Max-Zit/backupzit/releases/latest/download/backupzit-appliance-vhdx.zip">backupzit-appliance-vhdx.zip</a></td><td>VM-image voor Hyper-V (uitpakken; generatie 1)</td></tr>
-  <tr><td><a href="https://github.com/Max-Zit/backupzit/releases/latest/download/backupzit-appliance.iso">backupzit-appliance.iso</a></td><td>installatie-ISO van de appliance</td></tr>
-  <tr><td><a href="https://github.com/Max-Zit/backupzit/releases/latest/download/install.sh">install.sh</a></td><td>installatiescript voor een bestaande Linux-server</td></tr>
-  <tr><td><a href="https://github.com/Max-Zit/backupzit/releases/latest/download/SHA256SUMS">SHA256SUMS</a></td><td>controlesommen van de images en de ISO</td></tr>
+  <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/backupzit-appliance.ova">backupzit-appliance.ova</a></td><td>VM-image voor VMware ESXi, Workstation, VirtualBox</td></tr>
+  <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/backupzit-appliance.qcow2">backupzit-appliance.qcow2</a></td><td>VM-image voor Proxmox VE en KVM</td></tr>
+  <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/backupzit-appliance-vhdx.zip">backupzit-appliance-vhdx.zip</a></td><td>VM-image voor Hyper-V (uitpakken; generatie 1)</td></tr>
+  <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/backupzit-appliance.iso">backupzit-appliance.iso</a></td><td>installatie-ISO van de appliance</td></tr>
+  <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/install.sh">install.sh</a></td><td>installatiescript voor een bestaande Linux-server</td></tr>
+  <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/SHA256SUMS">SHA256SUMS</a></td><td>controlesommen van de images en de ISO</td></tr>
 </table>
 <p>De pakketten (<code>backupzit-server_X_amd64.deb</code>, <code>backupzit-server-X.x86_64.rpm</code>, agents) staan op de versiepagina. De images zijn elk ongeveer 1,5 GB. Controleer een download met <code>sha256sum -c SHA256SUMS --ignore-missing</code> (Linux) of <code>Get-FileHash file -Algorithm SHA256</code> (Windows).</p>
 <p>Om te controleren dat de controlesommen zelf van BackupZit komen, verifieert u eerst de handtekening <code>SHA256SUMS.sig</code> met de releasesleutel (OpenSSL 3); <code>release-files.sha256</code> en <code>release-files.sha256.sig</code> doen hetzelfde voor <code>install.sh</code>, <code>build-winpe.ps1</code> en de herstel-ISO.</p>
@@ -80,12 +80,12 @@ sha256sum -c SHA256SUMS --ignore-missing</pre>
 
 <h2>3. Installatiescript</h2>
 <p>Op een bestaande server met <b>Debian 12+, Ubuntu 22.04+, AlmaLinux of Rocky Linux 9+</b> (x86-64), als root:</p>
-<pre>curl -fsSL https://github.com/Max-Zit/backupzit/releases/latest/download/install.sh | sudo sh</pre>
+<pre>curl -fsSL https://github.com/gtawelt/backupzit/releases/latest/download/install.sh | sudo sh</pre>
 <p>Het script installeert PostgreSQL, downloadt de nieuwste versie, <b>controleert de handtekening</b> met de BackupZit-releasesleutel en de controlesom van het pakket, installeert de console, maakt de database met een willekeurig wachtwoord, schrijft <code>/etc/backupzit/server.env</code>, schakelt automatische beveiligingsupdates in, opent poort 8443 in firewalld of ufw als die actief zijn, start de console en toont het adres en het initiële admin-wachtwoord. Opties (na <code>sh -s --</code>):</p>
 <table>
   <tr><th>Optie</th><th>Effect</th></tr>
   <tr><td><code>--version 0.32.0</code></td><td>deze versie installeren in plaats van de nieuwste</td></tr>
-  <tr><td><code>--source URL</code></td><td>downloaden van een mirror die is ingedeeld als <code>https://github.com/Max-Zit/backupzit/releases</code> (standaard), of uit een lokale map met de releasebestanden</td></tr>
+  <tr><td><code>--source URL</code></td><td>downloaden van een mirror die is ingedeeld als <code>https://github.com/gtawelt/backupzit/releases</code> (standaard), of uit een lokale map met de releasebestanden</td></tr>
   <tr><td><code>--db postgres://user:pw@host:5432/db</code></td><td>een bestaande PostgreSQL-database gebruiken in plaats van een lokale</td></tr>
   <tr><td><code>--hosts backup.example.local,10.0.0.10</code></td><td>namen en adressen voor het certificaat van de console (standaard: adres en naam van de server)</td></tr>
   <tr><td><code>--no-auto-updates</code></td><td>automatische beveiligingsupdates laten zoals ze zijn</td></tr>
@@ -111,7 +111,7 @@ BACKUPZIT_TLS_HOSTS=backup.example.local,10.0.0.10</pre>
 <pre>systemctl start backupzit-server</pre>
 
 <h2 id="docker">5. Docker</h2>
-<p>De console is ook beschikbaar als containerimage, <code>ghcr.io/max-zit/backupzit</code>, gebouwd uit hetzelfde ondertekende serverpakket als de andere manieren en samen met PostgreSQL gedraaid via Docker Compose. Download <a href="https://github.com/Max-Zit/backupzit/tree/main/packaging/docker">docker-compose.yml en .env.example</a> naar een map, kopieer <code>.env.example</code> naar <code>.env</code>, stel een databasewachtwoord (letters en cijfers) en het adres van de console in, en dan:</p>
+<p>De console is ook beschikbaar als containerimage, <code>ghcr.io/max-zit/backupzit</code>, gebouwd uit hetzelfde ondertekende serverpakket als de andere manieren en samen met PostgreSQL gedraaid via Docker Compose. Download <a href="https://github.com/gtawelt/backupzit/tree/main/packaging/docker">docker-compose.yml en .env.example</a> naar een map, kopieer <code>.env.example</code> naar <code>.env</code>, stel een databasewachtwoord (letters en cijfers) en het adres van de console in, en dan:</p>
 <pre>docker compose up -d
 docker compose exec backupzit backupzit-server --initial-password</pre>
 <p>Open <code>https://&lt;host&gt;:8443</code> en meld u aan als <code>admin</code> met dat wachtwoord. De database en de gegevens van de console (geheimensleutel, certificaat, agentinstallers) staan in de volumes <code>db</code> en <code>data</code>; maak van beide een back-up of gebruik <a href="#console-backup">de back-up van de console</a>. Agents installeert u zoals gewoonlijk op de computers; ze verbinden met poort 8443 van de host. De console toont tijden en voert schema's uit in de tijdzone <code>TZ</code> uit <code>.env</code> (standaard UTC): Instellingen → Netwerk wordt alleen op de appliance beheerd. Voor een vertrouwd certificaat onder Instellingen → Certificaat publiceert u ook de poorten 80 en 443: haal het commentaarteken weg voor <code>80:80</code> en <code>443:443</code> in <code>docker-compose.yml</code>. Doelen <i>Lokaal / gekoppeld pad</i> zijn mappen op de agentmachine; de consolecontainer heeft er geen toegang toe nodig.</p>
@@ -166,8 +166,8 @@ backupzit-server --set-admin-password 'NEW-PASSWORD'</pre>
 <p>De console maakt ook zelf verbinding met de opslag, om die te testen, om er back-ups op te vinden en zodat u bestanden in schijfimages en VM-back-ups kunt doorbladeren (en downloaden); ze heeft dus dezelfde opslagtoegang nodig als de agents. Opslag die alleen de agents bereiken, bijvoorbeeld een NAS op het netwerk van een klant terwijl de console elders draait, kan als <a href="/docs/storage#agents-only">alleen bereikbaar voor agents</a> worden gemarkeerd: de agents testen en doorzoeken die dan, en de console maakt er nooit verbinding mee.</p>
 
 <h2>BackupZit bijwerken</h2>
-<p>Standaard haalt de console updates uit de officiële BackupZit-versies op GitHub (<code>https://github.com/Max-Zit/backupzit/releases</code>). Onder <a href="/settings/updates">Instellingen → Updates</a> kunt u in plaats daarvan een andere <b>updatebron</b> invoeren — uw eigen HTTPS-mirror of een map op de server. Welke bron ook, elke versie moet een geldige BackupZit-handtekening dragen. De console controleert elke 6 uur op nieuwe versies en mailt de beheerders één keer over elke nieuwe versie. Klik op <b>Installeren</b> om hem te installeren:</p>
-<p><b>Releasekandidaten:</b> elke versie wordt eerst als <i>pre-release</i> gepubliceerd en getest; pas daarna wordt ze de officiële release, met dezelfde bestanden. De updatebron <code>https://github.com/Max-Zit/backupzit/releases/download/testing</code> bevat altijd de nieuwste kandidaat — gebruik die alleen op een testconsole, want een kandidaat kan nog door een verbeterde worden vervangen. Consoles met de standaardbron krijgen alleen goedgekeurde releases. Sinds 0.60 vraagt <b>Installeren</b> eerst opnieuw bij de bron: biedt die inmiddels een andere versie aan (een nieuwere kandidaat), dan wordt die versie met haar notities getoond in plaats van dat de download mislukt.</p>
+<p>Standaard haalt de console updates uit de officiële BackupZit-versies op GitHub (<code>https://github.com/gtawelt/backupzit/releases</code>). Onder <a href="/settings/updates">Instellingen → Updates</a> kunt u in plaats daarvan een andere <b>updatebron</b> invoeren — uw eigen HTTPS-mirror of een map op de server. Welke bron ook, elke versie moet een geldige BackupZit-handtekening dragen. De console controleert elke 6 uur op nieuwe versies en mailt de beheerders één keer over elke nieuwe versie. Klik op <b>Installeren</b> om hem te installeren:</p>
+<p><b>Releasekandidaten:</b> elke versie wordt eerst als <i>pre-release</i> gepubliceerd en getest; pas daarna wordt ze de officiële release, met dezelfde bestanden. De updatebron <code>https://github.com/gtawelt/backupzit/releases/download/testing</code> bevat altijd de nieuwste kandidaat — gebruik die alleen op een testconsole, want een kandidaat kan nog door een verbeterde worden vervangen. Consoles met de standaardbron krijgen alleen goedgekeurde releases. Sinds 0.60 vraagt <b>Installeren</b> eerst opnieuw bij de bron: biedt die inmiddels een andere versie aan (een nieuwere kandidaat), dan wordt die versie met haar notities getoond in plaats van dat de download mislukt.</p>
 <ol>
   <li>De console controleert de handtekening van de versie en de controlesom van het pakket, en weigert de update te starten zolang er een back-up of herstel loopt; installeer hem wanneer die klaar zijn.</li>
   <li>Een systeemservice (<code>backupzit-update</code>, draait als root) controleert de handtekening opnieuw met de releasesleutels die in BackupZit zijn ingebouwd. Zelfs een gecompromitteerde console kan zo geen ander pakket laten installeren.</li>

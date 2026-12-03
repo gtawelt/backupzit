@@ -20,15 +20,15 @@
 </table>
 
 <h2>Ke stažení</h2>
-<p>Všechna vydání jsou na <a href="https://github.com/Max-Zit/backupzit/releases" target="_blank" rel="noopener">github.com/Max-Zit/backupzit/releases</a>. Tyto odkazy vždy vedou na nejnovější vydání:</p>
+<p>Všechna vydání jsou na <a href="https://github.com/gtawelt/backupzit/releases" target="_blank" rel="noopener">github.com/gtawelt/backupzit/releases</a>. Tyto odkazy vždy vedou na nejnovější vydání:</p>
 <table>
   <tr><th>Soubor</th><th>Co to je</th></tr>
-  <tr><td><a href="https://github.com/Max-Zit/backupzit/releases/latest/download/backupzit-appliance.ova">backupzit-appliance.ova</a></td><td>obraz VM pro VMware ESXi, Workstation, VirtualBox</td></tr>
-  <tr><td><a href="https://github.com/Max-Zit/backupzit/releases/latest/download/backupzit-appliance.qcow2">backupzit-appliance.qcow2</a></td><td>obraz VM pro Proxmox VE a KVM</td></tr>
-  <tr><td><a href="https://github.com/Max-Zit/backupzit/releases/latest/download/backupzit-appliance-vhdx.zip">backupzit-appliance-vhdx.zip</a></td><td>obraz VM pro Hyper-V (rozbalit; generace 1)</td></tr>
-  <tr><td><a href="https://github.com/Max-Zit/backupzit/releases/latest/download/backupzit-appliance.iso">backupzit-appliance.iso</a></td><td>instalační ISO appliance</td></tr>
-  <tr><td><a href="https://github.com/Max-Zit/backupzit/releases/latest/download/install.sh">install.sh</a></td><td>instalační skript pro existující linuxový server</td></tr>
-  <tr><td><a href="https://github.com/Max-Zit/backupzit/releases/latest/download/SHA256SUMS">SHA256SUMS</a></td><td>kontrolní součty obrazů a ISO</td></tr>
+  <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/backupzit-appliance.ova">backupzit-appliance.ova</a></td><td>obraz VM pro VMware ESXi, Workstation, VirtualBox</td></tr>
+  <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/backupzit-appliance.qcow2">backupzit-appliance.qcow2</a></td><td>obraz VM pro Proxmox VE a KVM</td></tr>
+  <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/backupzit-appliance-vhdx.zip">backupzit-appliance-vhdx.zip</a></td><td>obraz VM pro Hyper-V (rozbalit; generace 1)</td></tr>
+  <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/backupzit-appliance.iso">backupzit-appliance.iso</a></td><td>instalační ISO appliance</td></tr>
+  <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/install.sh">install.sh</a></td><td>instalační skript pro existující linuxový server</td></tr>
+  <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/SHA256SUMS">SHA256SUMS</a></td><td>kontrolní součty obrazů a ISO</td></tr>
 </table>
 <p>Balíčky (<code>backupzit-server_X_amd64.deb</code>, <code>backupzit-server-X.x86_64.rpm</code>, agenti) jsou uvedeny na stránce vydání. Obrazy mají každý zhruba 1,5 GB. Stažený soubor ověřte příkazem <code>sha256sum -c SHA256SUMS --ignore-missing</code> (Linux) nebo <code>Get-FileHash file -Algorithm SHA256</code> (Windows).</p>
 <p>Chcete-li ověřit, že samotné kontrolní součty pocházejí od BackupZit, ověřte nejprve podpis <code>SHA256SUMS.sig</code> klíčem vydání (OpenSSL 3); <code>release-files.sha256</code> a <code>release-files.sha256.sig</code> slouží ke stejnému účelu pro <code>install.sh</code>, <code>build-winpe.ps1</code> a ISO pro obnovu.</p>
@@ -80,12 +80,12 @@ sha256sum -c SHA256SUMS --ignore-missing</pre>
 
 <h2>3. Instalační skript</h2>
 <p>Na existujícím serveru s <b>Debianem 12+, Ubuntu 22.04+, AlmaLinuxem nebo Rocky Linuxem 9+</b> (x86-64), jako root:</p>
-<pre>curl -fsSL https://github.com/Max-Zit/backupzit/releases/latest/download/install.sh | sudo sh</pre>
+<pre>curl -fsSL https://github.com/gtawelt/backupzit/releases/latest/download/install.sh | sudo sh</pre>
 <p>Skript nainstaluje PostgreSQL, stáhne nejnovější vydání, <b>ověří jeho podpis</b> klíčem vydání BackupZit a kontrolní součet balíčku, nainstaluje konzoli, vytvoří databázi s náhodným heslem, zapíše <code>/etc/backupzit/server.env</code>, zapne automatické bezpečnostní aktualizace, otevře port 8443 ve firewalld nebo ufw, pokud jsou aktivní, spustí konzoli a vypíše její adresu a počáteční heslo admina. Volby (za <code>sh -s --</code>):</p>
 <table>
   <tr><th>Volba</th><th>Účinek</th></tr>
   <tr><td><code>--version 0.32.0</code></td><td>nainstaluje toto vydání místo nejnovějšího</td></tr>
-  <tr><td><code>--source URL</code></td><td>stahuje ze zrcadla se stejnou strukturou jako <code>https://github.com/Max-Zit/backupzit/releases</code> (výchozí), nebo z místní složky se soubory vydání</td></tr>
+  <tr><td><code>--source URL</code></td><td>stahuje ze zrcadla se stejnou strukturou jako <code>https://github.com/gtawelt/backupzit/releases</code> (výchozí), nebo z místní složky se soubory vydání</td></tr>
   <tr><td><code>--db postgres://user:pw@host:5432/db</code></td><td>použije existující databázi PostgreSQL místo místní</td></tr>
   <tr><td><code>--hosts backup.example.local,10.0.0.10</code></td><td>názvy a adresy pro certifikát konzole (výchozí: adresa a název serveru)</td></tr>
   <tr><td><code>--no-auto-updates</code></td><td>ponechá automatické bezpečnostní aktualizace beze změny</td></tr>
@@ -111,7 +111,7 @@ BACKUPZIT_TLS_HOSTS=backup.example.local,10.0.0.10</pre>
 <pre>systemctl start backupzit-server</pre>
 
 <h2 id="docker">5. Docker</h2>
-<p>Konzole je k dispozici i jako obraz kontejneru, <code>ghcr.io/max-zit/backupzit</code>, sestavený ze stejného podepsaného serverového balíčku jako ostatní způsoby a spouštěný spolu s PostgreSQL přes Docker Compose. Stáhněte <a href="https://github.com/Max-Zit/backupzit/tree/main/packaging/docker">docker-compose.yml a .env.example</a> do složky, zkopírujte <code>.env.example</code> do <code>.env</code>, nastavte heslo databáze (písmena a číslice) a adresu konzole a pak:</p>
+<p>Konzole je k dispozici i jako obraz kontejneru, <code>ghcr.io/max-zit/backupzit</code>, sestavený ze stejného podepsaného serverového balíčku jako ostatní způsoby a spouštěný spolu s PostgreSQL přes Docker Compose. Stáhněte <a href="https://github.com/gtawelt/backupzit/tree/main/packaging/docker">docker-compose.yml a .env.example</a> do složky, zkopírujte <code>.env.example</code> do <code>.env</code>, nastavte heslo databáze (písmena a číslice) a adresu konzole a pak:</p>
 <pre>docker compose up -d
 docker compose exec backupzit backupzit-server --initial-password</pre>
 <p>Otevřete <code>https://&lt;host&gt;:8443</code> a přihlaste se jako <code>admin</code> tímto heslem. Databáze a data konzole (klíč tajemství, certifikát, instalátory agentů) jsou ve svazcích <code>db</code> a <code>data</code>; zálohujte oba, nebo použijte <a href="#console-backup">zálohu konzole</a>. Agenty instalujete na počítače jako obvykle; připojují se k portu 8443 hostitele. Konzole zobrazuje časy a spouští plány v časovém pásmu <code>TZ</code> ze souboru <code>.env</code> (výchozí UTC): Nastavení → Síť se spravuje jen na appliance. Pro důvěryhodný certifikát v Nastavení → Certifikát zveřejněte také porty 80 a 443: odkomentujte <code>80:80</code> a <code>443:443</code> v <code>docker-compose.yml</code>. Cíle <i>Místní / připojená cesta</i> jsou složky na počítači agenta; kontejner konzole k nim nepotřebuje přístup.</p>
@@ -166,8 +166,8 @@ backupzit-server --set-admin-password 'NEW-PASSWORD'</pre>
 <p>Konzole se k úložišti připojuje i sama, aby ho otestovala, našla na něm zálohy a abyste mohli procházet soubory v obrazech disků a zálohách VM (a stahovat je), takže potřebuje stejný přístup k úložišti jako agenti. Úložiště, na které dosáhnou jen agenti, například NAS v síti zákazníka, zatímco konzole běží jinde, lze označit jako <a href="/docs/storage#agents-only">dostupné jen agentům</a>: agenti ho pak testují a prohledávají a konzole se k němu nikdy nepřipojuje.</p>
 
 <h2>Aktualizace BackupZit</h2>
-<p>Ve výchozím stavu konzole stahuje aktualizace z oficiálních vydání BackupZit na GitHubu (<code>https://github.com/Max-Zit/backupzit/releases</code>). V <a href="/settings/updates">Nastavení → Aktualizace</a> můžete místo toho zadat jiný <b>zdroj aktualizací</b> — vlastní zrcadlo HTTPS nebo složku na serveru. Ať je zdroj jakýkoli, každé vydání musí mít platný podpis BackupZit. Konzole kontroluje nová vydání každých 6 hodin a o každé nové verzi pošle správcům e-mail jen jednou. Pro instalaci klikněte na <b>Instalovat</b>:</p>
-<p><b>Kandidáti na vydání:</b> každá verze se nejprve zveřejní jako <i>předběžné vydání</i> a otestuje; teprve potom se stane oficiálním vydáním se stejnými soubory. Zdroj aktualizací <code>https://github.com/Max-Zit/backupzit/releases/download/testing</code> obsahuje vždy nejnovějšího kandidáta — používejte jej jen na testovací konzoli, protože kandidáta může ještě nahradit opravený. Konzole s výchozím zdrojem dostávají jen schválená vydání. Od verze 0.60 se <b>Instalovat</b> nejdřív znovu zeptá zdroje: pokud mezitím nabízí jinou verzi (novějšího kandidáta), zobrazí se tato verze s poznámkami, místo aby stažení selhalo.</p>
+<p>Ve výchozím stavu konzole stahuje aktualizace z oficiálních vydání BackupZit na GitHubu (<code>https://github.com/gtawelt/backupzit/releases</code>). V <a href="/settings/updates">Nastavení → Aktualizace</a> můžete místo toho zadat jiný <b>zdroj aktualizací</b> — vlastní zrcadlo HTTPS nebo složku na serveru. Ať je zdroj jakýkoli, každé vydání musí mít platný podpis BackupZit. Konzole kontroluje nová vydání každých 6 hodin a o každé nové verzi pošle správcům e-mail jen jednou. Pro instalaci klikněte na <b>Instalovat</b>:</p>
+<p><b>Kandidáti na vydání:</b> každá verze se nejprve zveřejní jako <i>předběžné vydání</i> a otestuje; teprve potom se stane oficiálním vydáním se stejnými soubory. Zdroj aktualizací <code>https://github.com/gtawelt/backupzit/releases/download/testing</code> obsahuje vždy nejnovějšího kandidáta — používejte jej jen na testovací konzoli, protože kandidáta může ještě nahradit opravený. Konzole s výchozím zdrojem dostávají jen schválená vydání. Od verze 0.60 se <b>Instalovat</b> nejdřív znovu zeptá zdroje: pokud mezitím nabízí jinou verzi (novějšího kandidáta), zobrazí se tato verze s poznámkami, místo aby stažení selhalo.</p>
 <ol>
   <li>Konzole ověří podpis vydání a kontrolní součet balíčku a odmítne aktualizaci spustit, dokud běží záloha nebo obnova; nainstalujte ji, až skončí.</li>
   <li>Systémová služba (<code>backupzit-update</code>, běží jako root) ověří podpis znovu pomocí klíčů vydání zabudovaných v BackupZit. Ani kompromitovaná konzole tak nemůže nechat nainstalovat jiný balíček.</li>

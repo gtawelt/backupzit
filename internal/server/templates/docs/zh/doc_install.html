@@ -20,15 +20,15 @@
 </table>
 
 <h2>下载</h2>
-<p>所有版本都在 <a href="https://github.com/Max-Zit/backupzit/releases" target="_blank" rel="noopener">github.com/Max-Zit/backupzit/releases</a>。以下链接始终指向最新版本：</p>
+<p>所有版本都在 <a href="https://github.com/gtawelt/backupzit/releases" target="_blank" rel="noopener">github.com/gtawelt/backupzit/releases</a>。以下链接始终指向最新版本：</p>
 <table>
   <tr><th>文件</th><th>内容</th></tr>
-  <tr><td><a href="https://github.com/Max-Zit/backupzit/releases/latest/download/backupzit-appliance.ova">backupzit-appliance.ova</a></td><td>适用于 VMware ESXi、Workstation、VirtualBox 的虚拟机映像</td></tr>
-  <tr><td><a href="https://github.com/Max-Zit/backupzit/releases/latest/download/backupzit-appliance.qcow2">backupzit-appliance.qcow2</a></td><td>适用于 Proxmox VE 和 KVM 的虚拟机映像</td></tr>
-  <tr><td><a href="https://github.com/Max-Zit/backupzit/releases/latest/download/backupzit-appliance-vhdx.zip">backupzit-appliance-vhdx.zip</a></td><td>适用于 Hyper-V 的虚拟机映像（解压；第 1 代）</td></tr>
-  <tr><td><a href="https://github.com/Max-Zit/backupzit/releases/latest/download/backupzit-appliance.iso">backupzit-appliance.iso</a></td><td>设备安装 ISO</td></tr>
-  <tr><td><a href="https://github.com/Max-Zit/backupzit/releases/latest/download/install.sh">install.sh</a></td><td>用于现有 Linux 服务器的安装脚本</td></tr>
-  <tr><td><a href="https://github.com/Max-Zit/backupzit/releases/latest/download/SHA256SUMS">SHA256SUMS</a></td><td>映像和 ISO 的校验和</td></tr>
+  <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/backupzit-appliance.ova">backupzit-appliance.ova</a></td><td>适用于 VMware ESXi、Workstation、VirtualBox 的虚拟机映像</td></tr>
+  <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/backupzit-appliance.qcow2">backupzit-appliance.qcow2</a></td><td>适用于 Proxmox VE 和 KVM 的虚拟机映像</td></tr>
+  <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/backupzit-appliance-vhdx.zip">backupzit-appliance-vhdx.zip</a></td><td>适用于 Hyper-V 的虚拟机映像（解压；第 1 代）</td></tr>
+  <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/backupzit-appliance.iso">backupzit-appliance.iso</a></td><td>设备安装 ISO</td></tr>
+  <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/install.sh">install.sh</a></td><td>用于现有 Linux 服务器的安装脚本</td></tr>
+  <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/SHA256SUMS">SHA256SUMS</a></td><td>映像和 ISO 的校验和</td></tr>
 </table>
 <p>软件包（<code>backupzit-server_X_amd64.deb</code>、<code>backupzit-server-X.x86_64.rpm</code>、代理）列在发布页面上。每个映像约 1.5 GB。使用 <code>sha256sum -c SHA256SUMS --ignore-missing</code>（Linux）或 <code>Get-FileHash file -Algorithm SHA256</code>（Windows）校验下载文件。</p>
 <p>要确认校验和本身来自 BackupZit，请先用发布密钥验证签名 <code>SHA256SUMS.sig</code>（OpenSSL 3）；<code>release-files.sha256</code> 和 <code>release-files.sha256.sig</code> 对 <code>install.sh</code>、<code>build-winpe.ps1</code> 和恢复 ISO 起同样的作用。</p>
@@ -80,12 +80,12 @@ sha256sum -c SHA256SUMS --ignore-missing</pre>
 
 <h2>3. 安装脚本</h2>
 <p>在运行 <b>Debian 12+、Ubuntu 22.04+、AlmaLinux 或 Rocky Linux 9+</b>（x86-64）的现有服务器上，以 root 身份运行：</p>
-<pre>curl -fsSL https://github.com/Max-Zit/backupzit/releases/latest/download/install.sh | sudo sh</pre>
+<pre>curl -fsSL https://github.com/gtawelt/backupzit/releases/latest/download/install.sh | sudo sh</pre>
 <p>脚本会安装 PostgreSQL，下载最新版本，使用 BackupZit 发布密钥<b>检查其签名</b>以及软件包校验和，安装控制台，使用随机密码创建数据库，写入 <code>/etc/backupzit/server.env</code>，开启自动安全更新，如果 firewalld 或 ufw 处于活动状态则在其中开放 8443 端口，启动控制台并打印其地址和初始 admin 密码。选项（位于 <code>sh -s --</code> 之后）：</p>
 <table>
   <tr><th>选项</th><th>效果</th></tr>
   <tr><td><code>--version 0.32.0</code></td><td>安装此版本而非最新版本</td></tr>
-  <tr><td><code>--source URL</code></td><td>从与 <code>https://github.com/Max-Zit/backupzit/releases</code>（默认）结构相同的镜像，或从包含发布文件的本地文件夹下载</td></tr>
+  <tr><td><code>--source URL</code></td><td>从与 <code>https://github.com/gtawelt/backupzit/releases</code>（默认）结构相同的镜像，或从包含发布文件的本地文件夹下载</td></tr>
   <tr><td><code>--db postgres://user:pw@host:5432/db</code></td><td>使用现有 PostgreSQL 数据库而非本地数据库</td></tr>
   <tr><td><code>--hosts backup.example.local,10.0.0.10</code></td><td>控制台证书使用的名称和地址（默认：服务器的地址和名称）</td></tr>
   <tr><td><code>--no-auto-updates</code></td><td>保持自动安全更新的现状</td></tr>
@@ -111,7 +111,7 @@ BACKUPZIT_TLS_HOSTS=backup.example.local,10.0.0.10</pre>
 <pre>systemctl start backupzit-server</pre>
 
 <h2 id="docker">5. Docker</h2>
-<p>控制台也提供容器镜像 <code>ghcr.io/max-zit/backupzit</code>，由与其他方式相同的已签名服务器软件包构建，并通过 Docker Compose 与 PostgreSQL 一起运行。将 <a href="https://github.com/Max-Zit/backupzit/tree/main/packaging/docker">docker-compose.yml 和 .env.example</a> 下载到一个文件夹，把 <code>.env.example</code> 复制为 <code>.env</code>，设置数据库密码（字母和数字）和控制台地址，然后：</p>
+<p>控制台也提供容器镜像 <code>ghcr.io/max-zit/backupzit</code>，由与其他方式相同的已签名服务器软件包构建，并通过 Docker Compose 与 PostgreSQL 一起运行。将 <a href="https://github.com/gtawelt/backupzit/tree/main/packaging/docker">docker-compose.yml 和 .env.example</a> 下载到一个文件夹，把 <code>.env.example</code> 复制为 <code>.env</code>，设置数据库密码（字母和数字）和控制台地址，然后：</p>
 <pre>docker compose up -d
 docker compose exec backupzit backupzit-server --initial-password</pre>
 <p>打开 <code>https://&lt;主机&gt;:8443</code>，使用该密码以 <code>admin</code> 登录。数据库和控制台数据（密钥、证书、代理安装程序）位于卷 <code>db</code> 和 <code>data</code> 中；请备份两者，或使用 <a href="#console-backup">控制台备份</a>。代理照常安装在计算机上，并连接到主机的 8443 端口。控制台按 <code>TZ</code> 时区（在 <code>.env</code> 中设置，默认 UTC）显示时间并运行计划：设置 → 网络只在设备上管理。若要在设置 → 证书下使用受信任的证书，还需发布 80 和 443 端口：取消注释 <code>80:80</code> 和 <code>443:443</code>（在 <code>docker-compose.yml</code> 中）。<i>本地 / 挂载路径</i> 类型的存储目标是 agent 机器上的文件夹，控制台容器无需访问它们。</p>
@@ -166,8 +166,8 @@ backupzit-server --set-admin-password 'NEW-PASSWORD'</pre>
 <p>控制台还会自行连接存储，以便测试存储、在其中查找备份，以及让您浏览磁盘映像和虚拟机备份中的文件（并下载），因此它需要与代理相同的存储访问权限。只有代理能访问的存储（例如控制台运行在别处时客户网络中的 NAS）可以标记为<a href="/docs/storage#agents-only">仅代理可访问</a>：此时由代理测试和搜索它，控制台从不连接它。</p>
 
 <h2>更新 BackupZit</h2>
-<p>默认情况下，控制台从 GitHub 上的 BackupZit 官方发布获取更新（<code>https://github.com/Max-Zit/backupzit/releases</code>）。在 <a href="/settings/updates">设置 → 更新</a> 下，您可以改为输入另一个<b>更新源</b>——您自己的 HTTPS 镜像或服务器上的文件夹。无论来源如何，每个版本都必须带有有效的 BackupZit 签名。控制台每 6 小时检查一次新版本，每个新版本只向管理员发送一次电子邮件。要安装它，请点击<b>安装</b>：</p>
-<p><b>候选版本：</b>每个版本都会先作为<i>预发布版</i>发布并测试，之后才以相同的文件成为正式版本。更新源 <code>https://github.com/Max-Zit/backupzit/releases/download/testing</code> 始终包含最新的候选版本——请仅在测试控制台上使用，因为候选版本仍可能被修正后的版本替换。使用默认更新源的控制台只会获得已批准的版本。从 0.60 起，<b>安装</b>会先再次询问更新源：如果它此时提供了另一个版本（更新的候选版本），会显示该版本及其说明，而不是下载失败。</p>
+<p>默认情况下，控制台从 GitHub 上的 BackupZit 官方发布获取更新（<code>https://github.com/gtawelt/backupzit/releases</code>）。在 <a href="/settings/updates">设置 → 更新</a> 下，您可以改为输入另一个<b>更新源</b>——您自己的 HTTPS 镜像或服务器上的文件夹。无论来源如何，每个版本都必须带有有效的 BackupZit 签名。控制台每 6 小时检查一次新版本，每个新版本只向管理员发送一次电子邮件。要安装它，请点击<b>安装</b>：</p>
+<p><b>候选版本：</b>每个版本都会先作为<i>预发布版</i>发布并测试，之后才以相同的文件成为正式版本。更新源 <code>https://github.com/gtawelt/backupzit/releases/download/testing</code> 始终包含最新的候选版本——请仅在测试控制台上使用，因为候选版本仍可能被修正后的版本替换。使用默认更新源的控制台只会获得已批准的版本。从 0.60 起，<b>安装</b>会先再次询问更新源：如果它此时提供了另一个版本（更新的候选版本），会显示该版本及其说明，而不是下载失败。</p>
 <ol>
   <li>控制台检查版本签名和软件包校验和；有备份或还原正在运行时，控制台会拒绝开始更新，请在它们完成后再安装。</li>
   <li>系统服务（<code>backupzit-update</code>，以 root 身份运行）使用 BackupZit 内置的发布密钥再次检查签名。即使控制台被入侵，也无法让其他软件包被安装。</li>
