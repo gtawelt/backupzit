@@ -32,6 +32,7 @@ import (
 // signed by one of them.
 var TrustedKeys = []string{
 	"UBBD3wqZ1SLIV5X98BSGZbHXBhT1Q66i9CEUvK7FtgM=", // 2026-12-02, release.key of gtawelt (kept offline)
+	"5NrnPx1vbGhhL9mwwHqVbc/n0DCVRGpUGgHO+XITWeM=", // 2026-12-03, emergency key of gtawelt (offline only; signs a release only when release.key is lost or compromised)
 }
 
 // Manifest describes one release.
