@@ -11,7 +11,7 @@
 #
 # Needs the GitHub CLI (gh), logged in with rights to the repository.
 set -eu
-REPO=Max-Zit/backupzit
+REPO=${REPO:-gtawelt/backupzit}
 KEEP=${KEEP:-8}
 IMAGES='backupzit-appliance.iso backupzit-appliance.ova backupzit-appliance.qcow2 backupzit-appliance-vhdx.zip'
 freed=0

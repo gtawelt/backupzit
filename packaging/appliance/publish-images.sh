@@ -1,7 +1,7 @@
 #!/bin/sh
 # Uploads the appliance ISO and VM images of VERSION to the GitHub release
 # vVERSION under fixed names, so the documentation can link to
-#   https://github.com/Max-Zit/backupzit/releases/latest/download/<name>
+#   https://github.com/gtawelt/backupzit/releases/latest/download/<name>
 #
 #   KEY=/path/to/release.key ./publish-images.sh 0.32.0 /root/appliance/out
 #
@@ -25,6 +25,7 @@
 set -eu
 VERSION=${1:?usage: publish-images.sh <version> <directory with the build output>}
 DIR=$(readlink -f "${2:?directory}")
+REPO=${REPO:-gtawelt/backupzit}
 SRC="backupzit-appliance-$VERSION"
 if [ -n "${KEY:-}" ]; then
     KEY=$(readlink -f "$KEY")
@@ -36,7 +37,7 @@ elif [ -z "${PREPARE:-}" ]; then
     exit 1
 fi
 # PREPARE=dir only prepares the files there (upload them elsewhere with
-#   gh release upload vVERSION --repo Max-Zit/backupzit dir/*).
+#   gh release upload vVERSION --repo gtawelt/backupzit dir/*).
 if [ -n "${PREPARE:-}" ]; then
     mkdir -p "$PREPARE"
     WORK=$(readlink -f "$PREPARE")
@@ -66,10 +67,10 @@ if [ -n "${PREPARE:-}" ]; then
     echo "prepared the images of $VERSION in $WORK"
     exit 0
 fi
-gh release upload "v$VERSION" --repo Max-Zit/backupzit --clobber "$WORK"/*
+gh release upload "v$VERSION" --repo "$REPO" --clobber "$WORK"/*
 # The asset list shows a label: the VHDX is for generation 1 VMs.
-id=$(gh api "repos/Max-Zit/backupzit/releases/tags/v$VERSION" --jq '.assets[] | select(.name == "backupzit-appliance-vhdx.zip") | .id')
-[ -n "$id" ] && gh api -X PATCH "repos/Max-Zit/backupzit/releases/assets/$id" -f name=backupzit-appliance-vhdx.zip \
+id=$(gh api "repos/$REPO/releases/tags/v$VERSION" --jq '.assets[] | select(.name == "backupzit-appliance-vhdx.zip") | .id')
+[ -n "$id" ] && gh api -X PATCH "repos/$REPO/releases/assets/$id" -f name=backupzit-appliance-vhdx.zip \
     -f "label=backupzit-appliance-vhdx.zip (Hyper-V, generation 1)" >/dev/null
 echo "uploaded the images of $VERSION"
 # Keep the images only in the newest releases (KEEP, default 8): about 5 GB

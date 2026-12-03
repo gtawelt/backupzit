@@ -1,6 +1,6 @@
 [Unit]
 Description=BackupZit Hardened Repository
-Documentation=https://github.com/Max-Zit/backupzit
+Documentation=https://github.com/gtawelt/backupzit
 Wants=network-online.target
 After=network-online.target local-fs.target
 

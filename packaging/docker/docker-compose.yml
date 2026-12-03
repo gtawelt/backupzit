@@ -6,7 +6,7 @@
 #      docker compose exec backupzit backupzit-server --initial-password
 #
 # Update: docker compose pull && docker compose up -d
-# Guide: https://github.com/Max-Zit/backupzit (Documentation → Installation → Docker)
+# Guide: https://github.com/gtawelt/backupzit (Documentation → Installation → Docker)
 services:
   db:
     # Pinned by digest (the multi-platform index of postgres:17 on
