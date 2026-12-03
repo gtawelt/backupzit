@@ -346,7 +346,15 @@ func TestRestoreCancelStopsReadsAhead(t *testing.T) {
 	target := t.TempDir()
 	before := runtime.NumGoroutine()
 	st, err := restorer.Run(ctx, r, &repo.Snapshot{Tree: sf.root}, restorer.Options{Target: target})
-	if n := runtime.NumGoroutine(); n > before {
+	// A goroutine that has returned may still be counted for a moment (it
+	// is on its way out of the scheduler): wait for the count to settle
+	// before calling it a leak.
+	n := runtime.NumGoroutine()
+	for deadline := time.Now().Add(2 * time.Second); n > before && time.Now().Before(deadline); {
+		time.Sleep(5 * time.Millisecond)
+		n = runtime.NumGoroutine()
+	}
+	if n > before {
 		t.Errorf("%d goroutines after the restore, %d before", n, before)
 	}
 	if !errors.Is(err, context.Canceled) {
