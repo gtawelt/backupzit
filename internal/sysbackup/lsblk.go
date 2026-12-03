@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 )
 
 type lsblkDev struct {
@@ -23,6 +24,7 @@ type lsblkDev struct {
 	PTType      string     `json:"pttype"`
 	PTUUID      string     `json:"ptuuid"`
 	MountPoints []*string  `json:"mountpoints"`
+	MountPoint  *string    `json:"mountpoint"` // util-linux before 2.37 (one mount point)
 	LogSec      uint32     `json:"log-sec"`
 	Model       string     `json:"model"`
 	FSUsed      uint64     `json:"fsused"`
@@ -92,10 +94,53 @@ func parseLsblk(out []byte) ([]lsblkDev, error) {
 }
 func (d lsblkDev) mounts() []string {
 	var out []string
-	for _, m := range d.MountPoints {
+	for _, m := range append(d.MountPoints[:len(d.MountPoints):len(d.MountPoints)], d.MountPoint) {
 		if m != nil && *m != "" {
 			out = append(out, *m)
 		}
 	}
 	return out
+}
+
+// lsblkWanted are the columns the capture asks lsblk for. The older the
+// util-linux, the fewer it knows: FSVER needs 2.36, MOUNTPOINTS 2.37 (older
+// versions have MOUNTPOINT, one mount point), and lsblk refuses the whole
+// list for one unknown column (Ubuntu 20.04 has 2.34, Debian 11 2.36, #123).
+var lsblkWanted = []string{"NAME", "PATH", "TYPE", "SIZE", "FSTYPE", "FSVER", "UUID", "PARTUUID", "LABEL", "PARTLABEL",
+	"PARTTYPE", "PARTFLAGS", "PTTYPE", "PTUUID", "MOUNTPOINTS", "LOG-SEC", "MODEL", "FSUSED"}
+
+// lsblkColumns picks, from lsblkWanted, the columns the local lsblk
+// supports, read from its --help ("Available output columns:" and one
+// column per line). MOUNTPOINTS becomes MOUNTPOINT where only that exists.
+// Without a readable list (the help failed or looks different) it returns
+// all wanted columns, as before. hasUsed says whether the used size of a
+// file system is among the columns.
+func lsblkColumns(help string) (cols string, hasUsed bool) {
+	have := map[string]bool{}
+	in := false
+	for _, line := range strings.Split(help, "\n") {
+		switch {
+		case strings.Contains(line, "Available output columns"):
+			in = true
+		case in && strings.TrimSpace(line) == "":
+			in = false
+		case in:
+			if f := strings.Fields(line); len(f) > 0 {
+				have[f[0]] = true
+			}
+		}
+	}
+	if !have["NAME"] || !have["TYPE"] || !have["SIZE"] {
+		return strings.Join(lsblkWanted, ","), true
+	}
+	var out []string
+	for _, c := range lsblkWanted {
+		switch {
+		case have[c]:
+			out = append(out, c)
+		case c == "MOUNTPOINTS" && have["MOUNTPOINT"]:
+			out = append(out, "MOUNTPOINT")
+		}
+	}
+	return strings.Join(out, ","), have["FSUSED"]
 }

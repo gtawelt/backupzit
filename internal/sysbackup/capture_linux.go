@@ -19,6 +19,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/max-zit/backupzit/internal/repo"
 )
@@ -44,14 +45,18 @@ var command = func(ctx context.Context, name string, args ...string) ([]byte, er
 // Capture records the layout of the disks that hold the mounted local file
 // systems and returns the mount points to back up (in order).
 func Capture(ctx context.Context, r *repo.Repository) (*repo.SystemLayout, []string, error) {
-	out, err := command(ctx, "lsblk", "-J", "-b", "-o",
-		"NAME,PATH,TYPE,SIZE,FSTYPE,FSVER,UUID,PARTUUID,LABEL,PARTLABEL,PARTTYPE,PARTFLAGS,PTTYPE,PTUUID,MOUNTPOINTS,LOG-SEC,MODEL,FSUSED")
+	help, _ := command(ctx, "lsblk", "--help")
+	cols, hasUsed := lsblkColumns(string(help))
+	out, err := command(ctx, "lsblk", "-J", "-b", "-o", cols)
 	if err != nil {
 		return nil, nil, err
 	}
 	devices, err := parseLsblk(out)
 	if err != nil {
 		return nil, nil, err
+	}
+	if !hasUsed {
+		fillUsed(devices)
 	}
 	host, _ := os.Hostname()
 	lay := &repo.SystemLayout{OS: osName(), Hostname: host, Arch: runtime.GOARCH}
@@ -326,4 +331,19 @@ func osName() string {
 		}
 	}
 	return "Linux"
+}
+
+// fillUsed sets the used size of the mounted file systems from statfs where
+// lsblk cannot tell it (util-linux before 2.33 has no FSUSED column): a restore
+// sizes the new file systems by it.
+func fillUsed(devs []lsblkDev) {
+	for i := range devs {
+		if m := devs[i].mounts(); len(m) > 0 && devs[i].FSUsed == 0 {
+			var st syscall.Statfs_t
+			if syscall.Statfs(m[0], &st) == nil {
+				devs[i].FSUsed = (st.Blocks - st.Bfree) * uint64(st.Bsize) // #nosec G115 -- block size is positive
+			}
+		}
+		fillUsed(devs[i].Children)
+	}
 }
