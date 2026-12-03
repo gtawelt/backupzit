@@ -25,7 +25,7 @@ DB_URL=""
 HOSTS=""
 AUTO_UPDATES=1
 # Release signing keys (base64 Ed25519), as in internal/update.TrustedKeys.
-KEYS="UBBD3wqZ1SLIV5X98BSGZbHXBhT1Q66i9CEUvK7FtgM="
+KEYS="UBBD3wqZ1SLIV5X98BSGZbHXBhT1Q66i9CEUvK7FtgM= 5NrnPx1vbGhhL9mwwHqVbc/n0DCVRGpUGgHO+XITWeM="
 
 say() { printf '\033[1m==> %s\033[0m\n' "$*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }

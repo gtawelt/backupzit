@@ -167,3 +167,31 @@ func TestApply(t *testing.T) {
 		t.Errorf("without request: %v %v", res, err)
 	}
 }
+
+// The built-in keys include an emergency key besides the release key: both
+// are valid Ed25519 keys, they differ, and a release signed by the second
+// of two trusted keys is accepted (rotation after the first key is lost).
+func TestTrustedKeysHaveAnEmergencyKey(t *testing.T) {
+	if len(TrustedKeys) < 2 {
+		t.Fatalf("%d trusted keys, want the release key and an emergency key", len(TrustedKeys))
+	}
+	seen := map[string]bool{}
+	for _, k := range TrustedKeys {
+		raw, err := base64.StdEncoding.DecodeString(k)
+		if err != nil || len(raw) != ed25519.PublicKeySize {
+			t.Fatalf("trusted key %q is not an Ed25519 public key", k)
+		}
+		if seen[k] {
+			t.Fatalf("trusted key %q twice", k)
+		}
+		seen[k] = true
+	}
+	r := newRelease(t, "0.28.0")
+	keys := []string{TrustedKeys[0], r.keys[0]}
+	if _, err := Verify(r.raw, r.sig, keys); err != nil {
+		t.Fatalf("a release signed with the second trusted key: %v", err)
+	}
+	if _, err := Verify(r.raw, r.sig, TrustedKeys); err == nil {
+		t.Fatal("a release signed with an unknown key accepted")
+	}
+}
