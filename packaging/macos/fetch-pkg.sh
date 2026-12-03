@@ -9,7 +9,7 @@ set -eu
 VERSION=${1:?usage: fetch-pkg.sh <version>}
 case $VERSION in *[!0-9A-Za-z.-]*) echo "bad version: $VERSION" >&2; exit 1 ;; esac
 cd "$(dirname "$0")/../.."
-REPO=${REPO:-Max-Zit/backupzit}
+REPO=${REPO:-gtawelt/backupzit}
 PKG=backupzit-agent_${VERSION}_darwin_universal.pkg
 
 # The newest run of the workflow for the tag.

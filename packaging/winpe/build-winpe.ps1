@@ -395,7 +395,7 @@ BackupZit
 BackupZit is free software under the GNU Affero General Public License v3
 ($licenseRef). Its complete source code, for every release, is at
 
-    https://github.com/Max-Zit/backupzit   (tag $tag)
+    https://github.com/gtawelt/backupzit   (tag $tag)
 
 The version is also shown in the title of the recovery program and by
 "backupzit-agent version". The licenses of the libraries built into
