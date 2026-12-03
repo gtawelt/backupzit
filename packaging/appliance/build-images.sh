@@ -1,11 +1,15 @@
 #!/bin/sh
-# Builds the BackupZit appliance as ready-made VM images on a Proxmox VE host:
-# installs the appliance ISO (IMAGE=1) into a temporary VM and converts its disk to
+# Builds the BackupZit appliance as ready-made VM images: installs the
+# appliance ISO (IMAGE=1) into a temporary VM and converts its disk to
 #   backupzit-appliance-X.ova    VMware ESXi/Workstation, VirtualBox
 #   backupzit-appliance-X.qcow2  Proxmox VE, KVM
 #   backupzit-appliance-X.vhdx   Hyper-V (generation 1)
 #   ./build-images.sh backupzit-server_X_amd64.deb
-# Environment: VMID (default 9400), STORAGE (local-lvm), BRIDGE (vmbr0), OUTDIR (.).
+# HYPERVISOR=proxmox (default) drives qm and pvesm on a Proxmox VE host;
+# HYPERVISOR=qemu only needs qemu-system-x86_64 with KVM, qemu-img and the
+# scripts of this folder (a Debian/Ubuntu machine or WSL2 does).
+# Environment: VMID (default 9400), STORAGE (local-lvm), BRIDGE (vmbr0),
+# OUTDIR (.), HYPERVISOR (proxmox), QEMU (qemu-system-x86_64), DISK_GB (16).
 set -eu
 DEB=$(readlink -f "${1:?usage: build-images.sh backupzit-server_X_amd64.deb}")
 VERSION=$(basename "$DEB" | sed -n 's/^backupzit-server_\([^_]*\)_.*/\1/p')
@@ -14,43 +18,84 @@ VMID=${VMID:-9400}
 STORAGE=${STORAGE:-local-lvm}
 BRIDGE=${BRIDGE:-vmbr0}
 OUTDIR=$(readlink -f "${OUTDIR:-.}")
+HYPERVISOR=${HYPERVISOR:-proxmox}
 NAME=backupzit-appliance-$VERSION
-ISO=/var/lib/vz/template/iso/backupzit-image-installer-$VERSION.iso
-DISK_GB=16
+DISK_GB=${DISK_GB:-16}
 
-cleanup() {
-    qm stop "$VMID" >/dev/null 2>&1 || true
-    qm destroy "$VMID" --purge >/dev/null 2>&1 || true
-    rm -f "$ISO"
-}
+case "$HYPERVISOR" in
+proxmox)
+    ISO=/var/lib/vz/template/iso/backupzit-image-installer-$VERSION.iso
+    cleanup() {
+        qm stop "$VMID" >/dev/null 2>&1 || true
+        qm destroy "$VMID" --purge >/dev/null 2>&1 || true
+        rm -f "$ISO"
+    }
+    ;;
+qemu)
+    ISO=$OUTDIR/backupzit-image-installer-$VERSION.iso
+    BUILD_DISK=$OUTDIR/backupzit-image-build-$VERSION.qcow2
+    cleanup() {
+        rm -f "$ISO" "$BUILD_DISK"
+    }
+    ;;
+*)
+    echo "HYPERVISOR must be proxmox or qemu, not $HYPERVISOR" >&2
+    exit 1
+    ;;
+esac
 trap cleanup EXIT
 
 IMAGE=1 OUT="$ISO" "$HERE/build-iso.sh" "$DEB" >/dev/null
-qm create "$VMID" --name "bz-image-build" --memory 2048 --cores 2 --net0 "virtio,bridge=$BRIDGE" \
-    --scsihw virtio-scsi-pci --scsi0 "$STORAGE:$DISK_GB" --ide2 "local:iso/$(basename "$ISO"),media=cdrom" \
-    --boot 'order=scsi0;ide2' --ostype l26 >/dev/null
-qm start "$VMID"
-echo "installing into VM $VMID (the installer powers off when done)..."
-i=0
-while [ "$(qm status "$VMID" | awk '{print $2}')" != stopped ]; do
-    i=$((i + 1))
-    [ $i -lt 720 ] || { echo "installation did not finish within an hour" >&2; exit 1; }
-    sleep 5
-done
-VOL=$(qm config "$VMID" | sed -n 's/^scsi0: \([^,]*\).*/\1/p')
-SRC=$(pvesm path "$VOL")
+if [ "$HYPERVISOR" = proxmox ]; then
+    qm create "$VMID" --name "bz-image-build" --memory 2048 --cores 2 --net0 "virtio,bridge=$BRIDGE" \
+        --scsihw virtio-scsi-pci --scsi0 "$STORAGE:$DISK_GB" --ide2 "local:iso/$(basename "$ISO"),media=cdrom" \
+        --boot 'order=scsi0;ide2' --ostype l26 >/dev/null
+    qm start "$VMID"
+    echo "installing into VM $VMID (the installer powers off when done)..."
+    i=0
+    while [ "$(qm status "$VMID" | awk '{print $2}')" != stopped ]; do
+        i=$((i + 1))
+        [ $i -lt 720 ] || { echo "installation did not finish within an hour" >&2; exit 1; }
+        sleep 5
+    done
+    VOL=$(qm config "$VMID" | sed -n 's/^scsi0: \([^,]*\).*/\1/p')
+    SRC=$(pvesm path "$VOL")
+else
+    rm -f "$BUILD_DISK"
+    qemu-img create -q -f qcow2 "$BUILD_DISK" "${DISK_GB}G"
+    echo "installing into $BUILD_DISK (the installer powers off when done)..."
+    # User-mode networking gives the installer its Debian mirror; -no-reboot
+    # ends qemu when the installer powers the machine off.
+    "${QEMU:-qemu-system-x86_64}" -machine q35 -enable-kvm -cpu host -m 2048 -smp 2 \
+        -drive "file=$BUILD_DISK,if=virtio,format=qcow2,cache=writeback" \
+        -drive "file=$ISO,media=cdrom,readonly=on" \
+        -boot order=d,menu=off -display none -no-reboot \
+        -netdev user,id=n0 -device virtio-net-pci,netdev=n0 \
+        -serial "file:$OUTDIR/backupzit-image-install-$VERSION.log"
+    SRC=$BUILD_DISK
+    [ -s "$SRC" ] || { echo "the installer left no disk at $SRC" >&2; exit 1; }
+fi
 cd "$OUTDIR"
 echo "converting $SRC..."
 qemu-img convert -c -O qcow2 "$SRC" "$NAME.qcow2"
 qemu-img convert -O vhdx -o subformat=dynamic "$SRC" "$NAME.vhdx"
+# vmdkstream reads a raw disk; the copy is sparse and goes afterwards.
+FMT=$(qemu-img info --output=json "$SRC" | sed -n 's/.*"format": "\([^"]*\)".*/\1/p')
+if [ "$FMT" = raw ]; then
+    RAW=$SRC
+else
+    RAW=$OUTDIR/$NAME-raw.img
+    qemu-img convert -O raw "$SRC" "$RAW"
+fi
 # Not qemu-img: its stream-optimized VMDKs lack the trailing grain tables,
 # directory and footer, and VMware Workstation rejects them ("SHA digest
 # ... does not match manifest"). vmdkstream is built from tools/vmdkstream
 # (GOOS=linux go build -o packaging/appliance/vmdkstream ./tools/vmdkstream)
 # and checks its result like VMware reads it.
-"$HERE/vmdkstream" -adapter lsilogic "$SRC" "$NAME-disk1.vmdk"
-[ "$("$HERE/vmdkstream" -verify "$NAME-disk1.vmdk")" = "$(sha256sum < "$SRC" | cut -d' ' -f1)" ] ||
+"$HERE/vmdkstream" -adapter lsilogic "$RAW" "$NAME-disk1.vmdk"
+[ "$("$HERE/vmdkstream" -verify "$NAME-disk1.vmdk")" = "$(sha256sum < "$RAW" | cut -d' ' -f1)" ] ||
     { echo "the VMDK does not hold the same disk" >&2; exit 1; }
+[ "$RAW" = "$SRC" ] || rm -f "$RAW"
 
 CAP=$((DISK_GB * 1024 * 1024 * 1024))
 SIZE=$(stat -c %s "$NAME-disk1.vmdk")
