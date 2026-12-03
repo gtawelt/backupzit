@@ -1005,11 +1005,13 @@ func (s *Server) agentsPage(w http.ResponseWriter, r *http.Request, user string,
 	removed, _ := s.store.listRemovedAgents(r.Context())
 	// A computer enrolled again while its old agent is offline (#110): the
 	// old entry can be removed with its backups kept and connected here.
-	enrolledBefore := map[int64]Agent{}
+	// A pointer: the template's "with" treats a missing entry (nil) as empty,
+	// but a zero Agent struct as present (#121).
+	enrolledBefore := map[int64]*Agent{}
 	for _, n := range allAgents {
 		for _, o := range allAgents {
 			if o.ID != n.ID && strings.EqualFold(o.Hostname, n.Hostname) && n.Online() && !o.Online() && o.EnrolledAt.Before(n.EnrolledAt) && !o.Recovery && !n.Recovery {
-				enrolledBefore[n.ID] = o
+				enrolledBefore[n.ID] = &o
 			}
 		}
 	}
