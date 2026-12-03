@@ -155,3 +155,20 @@ func TestParseLsblkOldUtilLinux(t *testing.T) {
 		t.Errorf("used %d, disk mounts %v", p.FSUsed, devs[0].mounts())
 	}
 }
+
+// util-linux 2.41: --help does not list the columns, --list-columns does.
+func TestLsblkColumnsNewUtilLinux(t *testing.T) {
+	list := strings.Join([]string{
+		"   ALIGNMENT <integer>       alignment offset",
+		"        NAME <string>        device name",
+		"        TYPE <string>        device type",
+		"        SIZE <string>        size of the device",
+		"       FSVER <string>        filesystem version",
+		" MOUNTPOINTS <string>        all locations where device is mounted",
+	}, "\n")
+	help := "Usage:\n -H, --list-columns   list the available columns\n"
+	cols, _ := lsblkColumns(help, list)
+	if cols != "NAME,TYPE,SIZE,FSVER,MOUNTPOINTS" {
+		t.Errorf("columns %s", cols)
+	}
+}

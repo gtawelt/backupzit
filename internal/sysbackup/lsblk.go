@@ -110,23 +110,28 @@ var lsblkWanted = []string{"NAME", "PATH", "TYPE", "SIZE", "FSTYPE", "FSVER", "U
 	"PARTTYPE", "PARTFLAGS", "PTTYPE", "PTUUID", "MOUNTPOINTS", "LOG-SEC", "MODEL", "FSUSED"}
 
 // lsblkColumns picks, from lsblkWanted, the columns the local lsblk
-// supports, read from its --help ("Available output columns:" and one
-// column per line). MOUNTPOINTS becomes MOUNTPOINT where only that exists.
-// Without a readable list (the help failed or looks different) it returns
-// all wanted columns, as before. hasUsed says whether the used size of a
-// file system is among the columns.
-func lsblkColumns(help string) (cols string, hasUsed bool) {
+// supports. The texts are the output of "lsblk --help" (util-linux before
+// 2.37 lists the columns there, under "Available output columns:") and of
+// "lsblk --list-columns" (newer versions, one column per line, the name
+// first). MOUNTPOINTS becomes MOUNTPOINT where only that exists. Without a
+// readable list (both commands failed or look different) it returns all
+// wanted columns, as before. hasUsed says whether the used size of a file
+// system is among the columns.
+func lsblkColumns(texts ...string) (cols string, hasUsed bool) {
 	have := map[string]bool{}
-	in := false
-	for _, line := range strings.Split(help, "\n") {
-		switch {
-		case strings.Contains(line, "Available output columns"):
-			in = true
-		case in && strings.TrimSpace(line) == "":
-			in = false
-		case in:
-			if f := strings.Fields(line); len(f) > 0 {
-				have[f[0]] = true
+	for _, text := range texts {
+		section := strings.Contains(text, "Available output columns")
+		in := !section // a plain list: every line
+		for _, line := range strings.Split(text, "\n") {
+			switch {
+			case strings.Contains(line, "Available output columns"):
+				in = true
+			case section && in && strings.TrimSpace(line) == "":
+				in = false
+			case in:
+				if f := strings.Fields(line); len(f) > 1 && columnName(f[0]) {
+					have[f[0]] = true
+				}
 			}
 		}
 	}
@@ -143,4 +148,14 @@ func lsblkColumns(help string) (cols string, hasUsed bool) {
 		}
 	}
 	return strings.Join(out, ","), have["FSUSED"]
+}
+
+// columnName says whether s looks like the name of an lsblk column.
+func columnName(s string) bool {
+	for _, r := range s {
+		if !(r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == ':' || r == '_') {
+			return false
+		}
+	}
+	return s != ""
 }

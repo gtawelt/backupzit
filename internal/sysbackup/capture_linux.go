@@ -46,7 +46,8 @@ var command = func(ctx context.Context, name string, args ...string) ([]byte, er
 // systems and returns the mount points to back up (in order).
 func Capture(ctx context.Context, r *repo.Repository) (*repo.SystemLayout, []string, error) {
 	help, _ := command(ctx, "lsblk", "--help")
-	cols, hasUsed := lsblkColumns(string(help))
+	list, _ := command(ctx, "lsblk", "--list-columns") // newer versions list the columns here, not in --help
+	cols, hasUsed := lsblkColumns(string(help), string(list))
 	out, err := command(ctx, "lsblk", "-J", "-b", "-o", cols)
 	if err != nil {
 		return nil, nil, err
