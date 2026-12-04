@@ -45,6 +45,10 @@ type S3 struct {
 
 	asOf     time.Time
 	versions map[string]s3Version // key -> version current at asOf
+
+	// versioned: the bucket keeps versions without Object Lock (#126).
+	versioningOnce sync.Once
+	versioned      bool
 }
 
 type s3Version struct {
@@ -194,7 +198,7 @@ func (s *S3) Save(ctx context.Context, name string, data []byte) error {
 		opts.Mode = minio.Compliance
 		opts.RetainUntilDate = until
 	}
-	if err := retryS3(ctx, func() error {
+	if err := retryS3(ctx, "save "+name, func() error {
 		if _, err := s.client.PutObject(ctx, s.bucket, s.key(name), bytes.NewReader(data), int64(len(data)), opts); err != nil {
 			return err
 		}
@@ -226,7 +230,7 @@ func (s *S3) Save(ctx context.Context, name string, data []byte) error {
 
 func (s *S3) Load(ctx context.Context, name string) ([]byte, error) {
 	var b []byte
-	err := retryS3(ctx, func() (err error) {
+	err := retryS3(ctx, "load "+name, func() (err error) {
 		b, err = s.loadOnce(ctx, name)
 		return err
 	})
@@ -255,7 +259,7 @@ func (s *S3) loadOnce(ctx context.Context, name string) ([]byte, error) {
 // shorter on the storage (damaged), and the message says so.
 func (s *S3) LoadRange(ctx context.Context, name string, offset int64, length int) ([]byte, error) {
 	var b []byte
-	err := retryS3(ctx, func() (err error) {
+	err := retryS3(ctx, "load part of "+name, func() (err error) {
 		b, err = s.loadRangeOnce(ctx, name, offset, length)
 		return err
 	})
@@ -303,7 +307,7 @@ func (s *S3) Size(ctx context.Context, name string) (int64, error) {
 		return v.size, nil
 	}
 	var size int64
-	err := retryS3(ctx, func() error {
+	err := retryS3(ctx, "size of "+name, func() error {
 		st, err := s.client.StatObject(ctx, s.bucket, s.key(name), minio.StatObjectOptions{})
 		if err != nil {
 			return s3NotFound(name, err)
@@ -332,7 +336,7 @@ func (s *S3) List(ctx context.Context, dir string) ([]string, error) {
 		sort.Strings(out)
 		return out, nil
 	}
-	err := retryS3(ctx, func() error {
+	err := retryS3(ctx, "list "+dir, func() error {
 		out = out[:0]
 		for obj := range s.client.ListObjects(ctx, s.bucket, minio.ListObjectsOptions{Prefix: prefix, Recursive: true}) {
 			if obj.Err != nil {
@@ -359,9 +363,61 @@ func (s *S3) Remove(ctx context.Context, name string) error {
 	if _, err := s.Size(ctx, name); err != nil {
 		return err
 	}
-	return retryS3(ctx, func() error {
+	if s.lockDays == 0 && s.keepsVersions(ctx) {
+		return s.removeAllVersions(ctx, name)
+	}
+	return retryS3(ctx, "remove "+name, func() error {
 		return s.client.RemoveObject(ctx, s.bucket, s.key(name), minio.RemoveObjectOptions{})
 	})
+}
+
+// keepsVersions reports whether deletes in the bucket only add a delete
+// marker and keep the data (versioning on, as Backblaze B2 always has it)
+// while no Object Lock protects the versions (#126). It is asked once per
+// backend; a provider that cannot answer counts as not versioned.
+func (s *S3) keepsVersions(ctx context.Context) bool {
+	s.versioningOnce.Do(func() {
+		cfg, err := s.client.GetBucketVersioning(ctx, s.bucket)
+		if err != nil || !cfg.Enabled() && !cfg.Suspended() {
+			return
+		}
+		if enabled, _, _, _, err := s.client.GetObjectLockConfig(ctx, s.bucket); err == nil && enabled == "Enabled" {
+			return // the lock decides what may go; keep today's delete markers
+		}
+		s.versioned = true
+	})
+	return s.versioned
+}
+
+// removeAllVersions deletes every version of the object and its delete
+// markers, so the space is really freed on a versioned bucket (#126).
+func (s *S3) removeAllVersions(ctx context.Context, name string) error {
+	key := s.key(name)
+	var ids []string
+	err := retryS3(ctx, "list versions of "+name, func() error {
+		ids = ids[:0]
+		for obj := range s.client.ListObjects(ctx, s.bucket, minio.ListObjectsOptions{Prefix: key, WithVersions: true}) {
+			if obj.Err != nil {
+				return obj.Err
+			}
+			if obj.Key == key {
+				ids = append(ids, obj.VersionID)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		err := retryS3(ctx, "remove "+name, func() error {
+			return s.client.RemoveObject(ctx, s.bucket, key, minio.RemoveObjectOptions{VersionID: id})
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *S3) Close() error { return nil }
@@ -514,7 +570,7 @@ func extendLocks(ctx context.Context, names []string, period time.Duration, cach
 	one := func(name string) {
 		ck := cacheKey(name)
 		var until *time.Time
-		err := retryS3(wctx, func() error {
+		err := retryS3(wctx, "read the lock of "+name, func() error {
 			var err error
 			until, err = get(wctx, name)
 			return err
@@ -529,7 +585,7 @@ func extendLocks(ctx context.Context, names []string, period time.Duration, cach
 			return
 		}
 		newUntil := need.Add(period / 2).UTC().Truncate(time.Second)
-		if err := retryS3(wctx, func() error { return put(wctx, name, newUntil) }); err != nil {
+		if err := retryS3(wctx, "extend the lock of "+name, func() error { return put(wctx, name, newUntil) }); err != nil {
 			fail(fmt.Errorf("s3 extend retention of %s: %w", name, err))
 			return
 		}
