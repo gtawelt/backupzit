@@ -1015,7 +1015,7 @@ func (s *Server) agentsPage(w http.ResponseWriter, r *http.Request, user string,
 		for i := range allAgents {
 			o := &allAgents[i]
 			if o.ID != n.ID && strings.EqualFold(o.Hostname, n.Hostname) && n.Online() && !o.Online() && o.EnrolledAt.Before(n.EnrolledAt) && !o.Recovery && !n.Recovery {
-				enrolledBefore[n.ID] = &o
+				enrolledBefore[n.ID] = o
 			}
 		}
 	}

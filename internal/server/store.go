@@ -19,7 +19,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/max-zit/backupzit/internal/agentcap"
 	"github.com/max-zit/backupzit/internal/api"
 	"github.com/max-zit/backupzit/internal/imaging"
 	"github.com/max-zit/backupzit/internal/repo"
@@ -1379,6 +1378,9 @@ func (s *Store) SetAgentMaxRuns(ctx context.Context, id int64, n int) error {
 }
 
 // Parallel reports whether the agent can run several runs at once.
+// minParallelVersion is the first agent version that runs several runs at once.
+const minParallelVersion = "0.39.0"
+
 func (a Agent) Parallel() bool { return !agentOlder(a, minParallelVersion) }
 
 // afterFinish runs a step that follows a saved run result, with a few

@@ -151,7 +151,7 @@ func sortedKeys(m map[string]bool) []string {
 
 // readRepoSnapshots lists the backups of a repository on a target.
 func readRepoSnapshots(ctx context.Context, t Target, dir string, log *slog.Logger) ([]*repo.Snapshot, error) {
-	r, closeRepo, err := openRepository(ctx, targetRepository(t, repoURL(t, Agent{RepoDir: dir})), false, log)
+	r, closeRepo, err := openRepository(ctx, targetRepository(t, repoURL(t, Agent{RepoDir: dir})), false)
 	if errors.Is(err, repo.ErrWrongPassword) || errors.Is(err, repo.ErrPasswordRequired) {
 		return nil, errors.New("encrypted with another recovery key")
 	}
