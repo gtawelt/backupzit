@@ -243,8 +243,12 @@ func GetInventory(ctx context.Context) (*hypinv.Inventory, error) {
 	}
 	host, _ := os.Hostname()
 	inv := &hypinv.Inventory{Platform: "hyperv", Node: host, Guests: []hypinv.Guest{}}
-	version, cluster, folders := hostEnv(ctx)
+	version, _, folders := hostEnv(ctx)
 	inv.Version = version
+	cluster, err := clusterName(ctx)
+	if err != nil {
+		return nil, err
+	}
 	inv.ClusterName = cluster
 	for _, vm := range vms {
 		status := "stopped"
@@ -287,3 +291,17 @@ func storageFolders(vms []vmInfo, fromHost []string) []string {
 }
 
 var errNoDisks = errors.New("the VM has no virtual hard disks")
+
+// clusterName is the failover cluster this host is a node of, or "" when it
+// is none. A node is a host whose cluster service is not disabled; on a
+// node a failed query (the cluster service not up yet after a reboot, a
+// timeout) is an error, not "no cluster": the inventory is then not sent,
+// and the console keeps the last one instead of dropping the host from its
+// cluster and deleting the cluster job's member (0.70 review L5).
+func clusterName(ctx context.Context) (string, error) {
+	v, err := ps(ctx, `$s = Get-Service ClusSvc -ErrorAction SilentlyContinue; if (-not $s -or "$($s.StartType)" -eq 'Disabled') { "" } else { (Get-Cluster -ErrorAction Stop).Name }`)
+	if err != nil {
+		return "", fmt.Errorf("failover cluster: %w", err)
+	}
+	return strings.TrimSpace(string(v)), nil
+}

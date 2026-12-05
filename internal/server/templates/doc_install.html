@@ -17,6 +17,7 @@
   <tr><td><b>3. Install script</b></td><td>An existing Debian, Ubuntu, AlmaLinux or Rocky Linux server</td><td>root and internet access</td></tr>
   <tr><td><b>4. Packages by hand</b></td><td>Your own PostgreSQL, configuration management, no internet access</td><td>the server package from the release</td></tr>
   <tr><td><b>5. Docker</b> (container image)</td><td>A Docker host, NAS or homelab you already run</td><td>Docker with the compose plugin; internet access to pull the image</td></tr>
+  <tr><td><b>6. TrueNAS SCALE</b> (app catalog)</td><td>A TrueNAS SCALE NAS you already run</td><td>TrueNAS SCALE with Apps; internet access to pull the image</td></tr>
 </table>
 
 <h2>Downloads</h2>
@@ -118,6 +119,10 @@ docker compose exec backupzit backupzit-server --initial-password</pre>
 <p><b>Updates:</b> the console checks for new versions and shows them under Settings → Updates with the commands to run in the folder of the file: <code>docker compose pull</code> and <code>docker compose up -d</code> (the tag <code>latest</code> follows the official releases, <code>testing</code> the release candidates; set <code>BACKUPZIT_TAG</code> in <code>.env</code> to stay on one version). Before a new version changes the database, it keeps a copy of the console in <code>pre-upgrade</code> in the data volume (the last three). To go back: set <code>BACKUPZIT_TAG</code> to the previous version, run <code>docker compose run --rm backupzit --restore-pre-upgrade &lt;folder&gt;</code> with the folder of the copy, then <code>docker compose up -d</code>. Agents are updated from the console as always. In the container, the settings of the appliance (network, operating system updates, SSH) are not shown: they belong to the Docker host.</p>
 <p id="docker-logs"><b>Logs:</b> <code>docker compose logs -f backupzit</code> shows the console's log. The same log is kept as <code>logs/server.log</code> in the data volume and is part of the download under <a href="/settings/diagnostics">Settings → Diagnostics</a>. The image has no shell; <code>docker compose run --rm backupzit --restore-pre-upgrade list</code> shows the copies made before updates, newest first.</p>
 
+<h2 id="truenas">6. TrueNAS SCALE</h2>
+<p>BackupZit is in the TrueNAS community app catalog: open <i>Apps → Discover Apps</i>, search for <b>BackupZit</b> and install it. Set a database password and the password of the user <code>admin</code>; the app brings its own PostgreSQL and keeps the console's data and the database in the app's storage. The console listens on port <b>30646</b>, and agents connect to the same port (changeable under <i>Network Configuration</i>). Set <i>Public URL</i> to the address agents use, for example <code>https://truenas.example.com:30646</code>.</p>
+<p>Open <code>https://&lt;TrueNAS address&gt;:30646</code> and sign in as <code>admin</code>. The admin password from the installation is used only at the first start; change it later in the console. Updates come through TrueNAS (<i>Apps → Update</i>). Back up the app's storage, or use <a href="#console-backup">the console backup</a>.</p>
+
 <h2 id="first">First sign-in</h2>
 <p>Open <code>https://&lt;server&gt;:8443</code>. The initial administrator is <b>admin</b>; the password is in <code>/var/lib/backupzit/initial-admin-password.txt</code> (or set <code>BACKUPZIT_ADMIN_PASSWORD</code> before the first start). Change it after signing in. To reset a forgotten password on the server:</p>
 <pre>set -a; . /etc/backupzit/server.env; set +a
@@ -198,7 +203,7 @@ backupzit-server --set-admin-password 'NEW-PASSWORD'</pre>
   <li>the secrets key that decrypts the stored credentials;</li>
   <li>the console's certificate, which agents pin.</li>
 </ul>
-<p>It is encrypted with the target's recovery key and deduplicated. The newest backups are kept: 14 by default.</p>
+<p>It is encrypted with its own key, the <b>console backup key</b>, not with the storage's recovery key that every agent backing up there receives, and deduplicated. Show the key under <a href="/settings/console">Settings → Console backup</a> (after confirming with your password or code) and keep it with the recovery sheets: you need it to restore the console. The first console backup of 0.70 or newer deletes the console backups made before 0.70 and starts a new repository with a new master key: the older ones could be opened with the storage's recovery key. On immutable storage (hardened repository, S3 Object Lock) the deleted files stay readable through the storage's history until their retention ends. The newest backups are kept: 14 by default.</p>
 <p id="console-backup-page">On the page choose the <i>Storage target</i> (network storage the console reaches: SFTP, S3, SMB, Azure or a hardened repository, not storage reachable by agents only; the backup goes into the folder <code>backupzit-console</code> there), the hour of the daily backup (<i>At</i>, console time) and how many backups to <i>Keep</i>. <i>Back up now</i> makes one at once. The page shows the last backup with its size and the repository address you need for a restore.</p>
 <h3>Restoring the console</h3>
 <ol>
@@ -206,7 +211,7 @@ backupzit-server --set-admin-password 'NEW-PASSWORD'</pre>
   <li>On the new server, as root, run the following. The credentials are the ones from the storage target's recovery sheet, and the repository address is shown on the Console backup page.
 <pre>systemctl stop backupzit-server
 set -a; . /etc/backupzit/server.env; set +a
-export BACKUPZIT_PASSWORD='&lt;recovery key&gt;'
+export BACKUPZIT_PASSWORD='&lt;console backup key&gt;'
 # the storage target's credentials: only the line of its type
 export BACKUPZIT_SMB_PASSWORD='…'                                     # SMB (domain account: also BACKUPZIT_SMB_DOMAIN='…')
 export BACKUPZIT_SFTP_PASSWORD='…' BACKUPZIT_SFTP_HOSTKEY='SHA256:…'  # SFTP (a key instead: BACKUPZIT_SFTP_KEY=/root/key)

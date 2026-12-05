@@ -17,6 +17,7 @@
   <tr><td><b>3. Kurulum betiği</b></td><td>Mevcut bir Debian, Ubuntu, AlmaLinux veya Rocky Linux sunucusu</td><td>root ve internet erişimi</td></tr>
   <tr><td><b>4. Paketleri elle kurma</b></td><td>Kendi PostgreSQL'iniz, yapılandırma yönetimi, internet erişimi yok</td><td>sürümdeki sunucu paketi</td></tr>
   <tr><td><b>5. Docker</b> (konteyner imajı)</td><td>Zaten kullandığınız bir Docker sunucusu, NAS veya homelab</td><td>compose eklentili Docker; imajı indirmek için internet erişimi</td></tr>
+  <tr><td><b>6. TrueNAS SCALE</b> (uygulama kataloğu)</td><td>Zaten kullandığınız bir TrueNAS SCALE NAS</td><td>Apps özellikli TrueNAS SCALE; imajı indirmek için internet erişimi</td></tr>
 </table>
 
 <h2>İndirmeler</h2>
@@ -118,6 +119,10 @@ docker compose exec backupzit backupzit-server --initial-password</pre>
 <p><b>Güncellemeler:</b> konsol yeni sürümleri kontrol eder ve bunları Ayarlar → Güncellemeler altında, dosyanın klasöründe çalıştırılacak komutlarla gösterir: <code>docker compose pull</code> ve <code>docker compose up -d</code> (<code>latest</code> etiketi resmi sürümleri, <code>testing</code> aday sürümleri izler; tek bir sürümde kalmak için <code>.env</code> içinde <code>BACKUPZIT_TAG</code> ayarlayın). Yeni bir sürüm veritabanını değiştirmeden önce konsolun bir kopyasını veri birimindeki <code>pre-upgrade</code> klasöründe saklar (son üç tane). Geri dönmek için: <code>BACKUPZIT_TAG</code> değerini önceki sürüme ayarlayın, kopyanın klasörüyle <code>docker compose run --rm backupzit --restore-pre-upgrade &lt;klasör&gt;</code> çalıştırın, ardından <code>docker compose up -d</code>. Aracılar her zamanki gibi konsoldan güncellenir. Konteynerde appliance ayarları (ağ, işletim sistemi güncellemeleri, SSH) gösterilmez: bunlar Docker sunucusuna aittir.</p>
 <p id="docker-logs"><b>Günlükler:</b> <code>docker compose logs -f backupzit</code> konsolun günlüğünü gösterir. Aynı günlük veri biriminde <code>logs/server.log</code> olarak tutulur ve <a href="/settings/diagnostics">Ayarlar → Tanılama</a> altındaki indirmeye dahildir. İmajda kabuk yoktur; <code>docker compose run --rm backupzit --restore-pre-upgrade list</code> güncellemelerden önce alınan kopyaları en yenisi önce olmak üzere gösterir.</p>
 
+<h2 id="truenas">6. TrueNAS SCALE</h2>
+<p>BackupZit, TrueNAS topluluk uygulama kataloğunda: <i>Apps → Discover Apps</i> bölümünü açın, <b>BackupZit</b> arayın ve kurun. Bir veritabanı parolası ve <code>admin</code> kullanıcısının parolasını belirleyin; uygulama kendi PostgreSQL'ini getirir, konsolun verilerini ve veritabanını uygulamanın depolamasında tutar. Konsol <b>30646</b> numaralı portu dinler, ajanlar da aynı porta bağlanır (<i>Network Configuration</i> altında değiştirilebilir). <i>Public URL</i> alanına ajanların kullandığı adresi yazın, örneğin <code>https://truenas.example.com:30646</code>.</p>
+<p><code>https://&lt;TrueNAS adresi&gt;:30646</code> adresini açın ve <code>admin</code> olarak oturum açın. Kurulumdaki admin parolası yalnızca ilk başlatmada kullanılır; sonra konsolda değiştirin. Güncellemeler TrueNAS üzerinden gelir (<i>Apps → Update</i>). Uygulamanın depolamasını yedekleyin veya <a href="#console-backup">konsol yedeğini</a> kullanın.</p>
+
 <h2 id="first">İlk oturum açma</h2>
 <p><code>https://&lt;server&gt;:8443</code> adresini açın. İlk yönetici <b>admin</b>'dir; parola <code>/var/lib/backupzit/initial-admin-password.txt</code> dosyasındadır (veya ilk açılıştan önce <code>BACKUPZIT_ADMIN_PASSWORD</code> ayarlayın). Oturum açtıktan sonra değiştirin. Unutulan bir parolayı sunucuda sıfırlamak için:</p>
 <pre>set -a; . /etc/backupzit/server.env; set +a
@@ -198,7 +203,7 @@ backupzit-server --set-admin-password 'NEW-PASSWORD'</pre>
   <li>saklanan kimlik bilgilerinin şifresini çözen gizli bilgi anahtarı;</li>
   <li>aracıların sabitlediği konsol sertifikası.</li>
 </ul>
-<p>Hedefin kurtarma anahtarıyla şifrelenir ve tekilleştirilir. En yeni yedekler tutulur: varsayılan olarak 14.</p>
+<p>Orada yedekleyen her ajanın aldığı depolama kurtarma anahtarıyla değil, kendi anahtarıyla, yani <b>konsol yedeği anahtarı</b> ile şifrelenir ve tekilleştirilir. Anahtarı <a href="/settings/console">Ayarlar → Konsol yedeği</a> altında gösterin (parola veya kodla onayladıktan sonra) ve kurtarma sayfalarıyla birlikte saklayın: konsolu geri yüklemek için gereklidir. 0.70 veya daha yeni sürümdeki ilk konsol yedeği, 0.70'ten önce yapılan konsol yedeklerini siler ve yeni bir ana anahtarla yeni bir depo başlatır: eskileri depolamanın kurtarma anahtarıyla açılabiliyordu. Değiştirilemez depolamada (sağlamlaştırılmış depo, S3 Object Lock) silinen dosyalar, saklama süreleri dolana kadar depolamanın geçmişi üzerinden okunabilir kalır. En yeni yedekler tutulur: varsayılan 14.</p>
 <p id="console-backup-page">Sayfada <i>Depolama hedefi</i>'ni (konsolun erişebildiği ağ depolaması: SFTP, S3, SMB, Azure veya güçlendirilmiş depo, yalnızca aracıların erişebildiği depolama değil; yedek oradaki <code>backupzit-console</code> klasörüne gider), günlük yedeğin saatini (<i>Saat</i>, konsol saati) ve kaç yedeğin tutulacağını (<i>Sakla</i>) seçin. <i>Şimdi yedekle</i> hemen bir yedek alır. Sayfa son yedeği boyutuyla ve geri yükleme için gereken depo adresiyle birlikte gösterir.</p>
 <h3>Konsolu geri yükleme</h3>
 <ol>
@@ -206,7 +211,7 @@ backupzit-server --set-admin-password 'NEW-PASSWORD'</pre>
   <li>Yeni sunucuda root olarak aşağıdakini çalıştırın. Kimlik bilgileri depolama hedefinin kurtarma sayfasındakilerdir ve depo adresi Konsol yedeği sayfasında gösterilir.
 <pre>systemctl stop backupzit-server
 set -a; . /etc/backupzit/server.env; set +a
-export BACKUPZIT_PASSWORD='&lt;recovery key&gt;'
+export BACKUPZIT_PASSWORD='&lt;konsol yedeği anahtarı&gt;'
 # the storage target's credentials: only the line of its type
 export BACKUPZIT_SMB_PASSWORD='…'                                     # SMB (domain account: also BACKUPZIT_SMB_DOMAIN='…')
 export BACKUPZIT_SFTP_PASSWORD='…' BACKUPZIT_SFTP_HOSTKEY='SHA256:…'  # SFTP (a key instead: BACKUPZIT_SFTP_KEY=/root/key)

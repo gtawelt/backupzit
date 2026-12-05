@@ -17,6 +17,7 @@
   <tr><td><b>3. Installationsskript</b></td><td>Ein vorhandener Debian-, Ubuntu-, AlmaLinux- oder Rocky-Linux-Server</td><td>root und Internetzugang</td></tr>
   <tr><td><b>4. Pakete von Hand</b></td><td>Eigene PostgreSQL, Konfigurationsmanagement, kein Internetzugang</td><td>das Serverpaket aus der Version</td></tr>
   <tr><td><b>5. Docker</b> (Container-Image)</td><td>Ein vorhandener Docker-Host, NAS oder Homelab</td><td>Docker mit Compose-Plugin; Internetzugang zum Laden des Images</td></tr>
+  <tr><td><b>6. TrueNAS SCALE</b> (App-Katalog)</td><td>Ein vorhandenes TrueNAS-SCALE-NAS</td><td>TrueNAS SCALE mit Apps; Internetzugang zum Laden des Images</td></tr>
 </table>
 
 <h2>Downloads</h2>
@@ -118,6 +119,10 @@ docker compose exec backupzit backupzit-server --initial-password</pre>
 <p><b>Updates:</b> Die Konsole prüft auf neue Versionen und zeigt sie unter Einstellungen → Updates mit den Befehlen, die im Ordner der Datei auszuführen sind: <code>docker compose pull</code> und <code>docker compose up -d</code> (das Tag <code>latest</code> folgt den offiziellen Versionen, <code>testing</code> den Release-Kandidaten; setzen Sie <code>BACKUPZIT_TAG</code> in <code>.env</code>, um bei einer Version zu bleiben). Bevor eine neue Version die Datenbank ändert, legt sie eine Kopie der Konsole in <code>pre-upgrade</code> im Daten-Volume ab (die letzten drei). Zurück: <code>BACKUPZIT_TAG</code> auf die vorherige Version setzen, <code>docker compose run --rm backupzit --restore-pre-upgrade &lt;Ordner&gt;</code> mit dem Ordner der Kopie ausführen, dann <code>docker compose up -d</code>. Agenten werden wie immer aus der Konsole aktualisiert. Im Container werden die Einstellungen der Appliance (Netzwerk, Betriebssystem-Updates, SSH) nicht angezeigt: sie gehören zum Docker-Host.</p>
 <p id="docker-logs"><b>Protokolle:</b> <code>docker compose logs -f backupzit</code> zeigt das Protokoll der Konsole. Dasselbe Protokoll liegt als <code>logs/server.log</code> im Daten-Volume und ist Teil des Downloads unter <a href="/settings/diagnostics">Einstellungen → Diagnose</a>. Das Image hat keine Shell; <code>docker compose run --rm backupzit --restore-pre-upgrade list</code> zeigt die vor Updates angelegten Kopien, die neueste zuerst.</p>
 
+<h2 id="truenas">6. TrueNAS SCALE</h2>
+<p>BackupZit ist im Community-App-Katalog von TrueNAS: <i>Apps → Discover Apps</i> öffnen, nach <b>BackupZit</b> suchen und installieren. Legen Sie ein Datenbankpasswort und das Passwort des Benutzers <code>admin</code> fest; die App bringt ihr eigenes PostgreSQL mit und speichert die Daten der Konsole und die Datenbank im Speicher der App. Die Konsole lauscht auf Port <b>30646</b>, Agents verbinden sich mit demselben Port (änderbar unter <i>Network Configuration</i>). Tragen Sie unter <i>Public URL</i> die Adresse ein, die Agents verwenden, zum Beispiel <code>https://truenas.example.com:30646</code>.</p>
+<p>Öffnen Sie <code>https://&lt;TrueNAS-Adresse&gt;:30646</code> und melden Sie sich als <code>admin</code> an. Das Admin-Passwort aus der Installation gilt nur beim ersten Start; ändern Sie es später in der Konsole. Updates kommen über TrueNAS (<i>Apps → Update</i>). Sichern Sie den Speicher der App oder nutzen Sie <a href="#console-backup">die Sicherung der Konsole</a>.</p>
+
 <h2 id="first">Erste Anmeldung</h2>
 <p>Öffnen Sie <code>https://&lt;server&gt;:8443</code>. Der anfängliche Administrator ist <b>admin</b>; das Passwort steht in <code>/var/lib/backupzit/initial-admin-password.txt</code> (oder setzen Sie <code>BACKUPZIT_ADMIN_PASSWORD</code> vor dem ersten Start). Ändern Sie es nach der Anmeldung. Ein vergessenes Passwort setzen Sie auf dem Server so zurück:</p>
 <pre>set -a; . /etc/backupzit/server.env; set +a
@@ -198,7 +203,7 @@ backupzit-server --set-admin-password 'NEW-PASSWORD'</pre>
   <li>den Geheimnisschlüssel, der die gespeicherten Zugangsdaten entschlüsselt;</li>
   <li>das Zertifikat der Konsole, das die Agenten pinnen.</li>
 </ul>
-<p>Sie ist mit dem Wiederherstellungsschlüssel des Ziels verschlüsselt und dedupliziert. Die neuesten Sicherungen werden behalten: standardmäßig 14.</p>
+<p>Sie ist mit einem eigenen Schlüssel verschlüsselt, dem <b>Schlüssel der Konsolensicherung</b>, nicht mit dem Wiederherstellungsschlüssel des Speichers, den jeder dort sichernde Agent erhält, und dedupliziert. Den Schlüssel zeigen Sie unter <a href="/settings/console">Einstellungen → Konsolensicherung</a> an (nach Bestätigung mit Passwort oder Code); bewahren Sie ihn bei den Wiederherstellungsblättern auf: Sie brauchen ihn, um die Konsole wiederherzustellen. Die erste Konsolensicherung ab 0.70 löscht die vor 0.70 erstellten Konsolensicherungen und beginnt ein neues Repository mit einem neuen Hauptschlüssel: Die älteren ließen sich mit dem Wiederherstellungsschlüssel des Speichers öffnen. Auf unveränderlichem Speicher (gehärtetes Repository, S3 Object Lock) bleiben die gelöschten Dateien über den Verlauf des Speichers lesbar, bis ihre Aufbewahrung endet. Die neuesten Sicherungen werden behalten: standardmäßig 14.</p>
 <p id="console-backup-page">Wählen Sie auf der Seite das <i>Speicherziel</i> (Netzwerkspeicher, den die Konsole erreicht: SFTP, S3, SMB, Azure oder ein gehärtetes Repository, kein nur für Agenten erreichbarer Speicher; die Sicherung kommt dort in den Ordner <code>backupzit-console</code>), die Stunde der täglichen Sicherung (<i>Um</i>, Zeit der Konsole) und wie viele Sicherungen zu behalten sind (<i>Behalten</i>). <i>Jetzt sichern</i> erstellt sofort eine. Die Seite zeigt die letzte Sicherung mit ihrer Größe und die Repository-Adresse, die Sie für eine Wiederherstellung brauchen.</p>
 <h3>Die Konsole wiederherstellen</h3>
 <ol>
@@ -206,7 +211,7 @@ backupzit-server --set-admin-password 'NEW-PASSWORD'</pre>
   <li>Führen Sie auf dem neuen Server als root Folgendes aus. Die Zugangsdaten stammen vom Wiederherstellungsblatt des Speicherziels, und die Repository-Adresse wird auf der Seite Konsolensicherung angezeigt.
 <pre>systemctl stop backupzit-server
 set -a; . /etc/backupzit/server.env; set +a
-export BACKUPZIT_PASSWORD='&lt;recovery key&gt;'
+export BACKUPZIT_PASSWORD='&lt;Schlüssel der Konsolensicherung&gt;'
 # the storage target's credentials: only the line of its type
 export BACKUPZIT_SMB_PASSWORD='…'                                     # SMB (domain account: also BACKUPZIT_SMB_DOMAIN='…')
 export BACKUPZIT_SFTP_PASSWORD='…' BACKUPZIT_SFTP_HOSTKEY='SHA256:…'  # SFTP (a key instead: BACKUPZIT_SFTP_KEY=/root/key)

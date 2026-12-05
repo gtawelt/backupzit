@@ -17,6 +17,7 @@
   <tr><td><b>3. Installatiescript</b></td><td>Een bestaande Debian-, Ubuntu-, AlmaLinux- of Rocky Linux-server</td><td>root en internettoegang</td></tr>
   <tr><td><b>4. Pakketten met de hand</b></td><td>Uw eigen PostgreSQL, configuratiebeheer, geen internettoegang</td><td>het serverpakket uit de versie</td></tr>
   <tr><td><b>5. Docker</b> (containerimage)</td><td>Een Docker-host, NAS of homelab die u al gebruikt</td><td>Docker met de compose-plugin; internettoegang om het image te downloaden</td></tr>
+  <tr><td><b>6. TrueNAS SCALE</b> (app-catalogus)</td><td>Een TrueNAS SCALE-NAS die u al gebruikt</td><td>TrueNAS SCALE met Apps; internettoegang om de image op te halen</td></tr>
 </table>
 
 <h2>Downloads</h2>
@@ -118,6 +119,10 @@ docker compose exec backupzit backupzit-server --initial-password</pre>
 <p><b>Updates:</b> de console controleert op nieuwe versies en toont ze onder Instellingen → Updates met de commando's die u in de map van het bestand uitvoert: <code>docker compose pull</code> en <code>docker compose up -d</code> (de tag <code>latest</code> volgt de officiële versies, <code>testing</code> de releasekandidaten; zet <code>BACKUPZIT_TAG</code> in <code>.env</code> om op één versie te blijven). Voordat een nieuwe versie de database wijzigt, bewaart ze een kopie van de console in <code>pre-upgrade</code> in het datavolume (de laatste drie). Terug: zet <code>BACKUPZIT_TAG</code> op de vorige versie, voer <code>docker compose run --rm backupzit --restore-pre-upgrade &lt;map&gt;</code> uit met de map van de kopie, daarna <code>docker compose up -d</code>. Agents worden zoals altijd vanuit de console bijgewerkt. In de container worden de instellingen van de appliance (netwerk, updates van het besturingssysteem, SSH) niet getoond: die horen bij de Docker-host.</p>
 <p id="docker-logs"><b>Logboeken:</b> <code>docker compose logs -f backupzit</code> toont het logboek van de console. Hetzelfde logboek wordt bewaard als <code>logs/server.log</code> in het datavolume en zit in de download onder <a href="/settings/diagnostics">Instellingen → Diagnose</a>. Het image heeft geen shell; <code>docker compose run --rm backupzit --restore-pre-upgrade list</code> toont de kopieën die vóór updates zijn gemaakt, nieuwste eerst.</p>
 
+<h2 id="truenas">6. TrueNAS SCALE</h2>
+<p>BackupZit staat in de community-appcatalogus van TrueNAS: open <i>Apps → Discover Apps</i>, zoek naar <b>BackupZit</b> en installeer het. Stel een databasewachtwoord en het wachtwoord van de gebruiker <code>admin</code> in; de app brengt een eigen PostgreSQL mee en bewaart de gegevens van de console en de database in de opslag van de app. De console luistert op poort <b>30646</b> en agents verbinden met dezelfde poort (te wijzigen onder <i>Network Configuration</i>). Vul bij <i>Public URL</i> het adres in dat agents gebruiken, bijvoorbeeld <code>https://truenas.example.com:30646</code>.</p>
+<p>Open <code>https://&lt;TrueNAS-adres&gt;:30646</code> en meld u aan als <code>admin</code>. Het admin-wachtwoord uit de installatie geldt alleen bij de eerste start; wijzig het daarna in de console. Updates komen via TrueNAS (<i>Apps → Update</i>). Maak een back-up van de opslag van de app of gebruik <a href="#console-backup">de back-up van de console</a>.</p>
+
 <h2 id="first">Eerste aanmelding</h2>
 <p>Open <code>https://&lt;server&gt;:8443</code>. De initiële beheerder is <b>admin</b>; het wachtwoord staat in <code>/var/lib/backupzit/initial-admin-password.txt</code> (of stel <code>BACKUPZIT_ADMIN_PASSWORD</code> in vóór de eerste start). Wijzig het na het aanmelden. Een vergeten wachtwoord stelt u op de server zo opnieuw in:</p>
 <pre>set -a; . /etc/backupzit/server.env; set +a
@@ -198,7 +203,7 @@ backupzit-server --set-admin-password 'NEW-PASSWORD'</pre>
   <li>de geheimensleutel die de opgeslagen referenties ontsleutelt;</li>
   <li>het certificaat van de console, dat de agents vastpinnen.</li>
 </ul>
-<p>Ze is versleuteld met de herstelsleutel van het doel en gededupliceerd. De nieuwste back-ups worden bewaard: standaard 14.</p>
+<p>Ze is versleuteld met een eigen sleutel, de <b>sleutel van de consoleback-up</b>, niet met de herstelsleutel van de opslag die elke agent die daar back-upt krijgt, en gededupliceerd. Toon de sleutel onder <a href="/settings/console">Instellingen → Consoleback-up</a> (na bevestiging met wachtwoord of code) en bewaar hem bij de herstelbladen: u hebt hem nodig om de console te herstellen. De eerste consoleback-up met 0.70 of nieuwer verwijdert de consoleback-ups van vóór 0.70 en begint een nieuwe repository met een nieuwe hoofdsleutel: de oudere konden met de herstelsleutel van de opslag worden geopend. Op onveranderbare opslag (geharde repository, S3 Object Lock) blijven de verwijderde bestanden via de geschiedenis van de opslag leesbaar tot hun bewaartermijn afloopt. De nieuwste back-ups worden bewaard: standaard 14.</p>
 <p id="console-backup-page">Kies op de pagina het <i>Opslagdoel</i> (netwerkopslag die de console bereikt: SFTP, S3, SMB, Azure of een geharde repository, geen opslag die alleen bereikbaar is voor agents; de back-up komt daar in de map <code>backupzit-console</code>), het uur van de dagelijkse back-up (<i>Om</i>, tijd van de console) en bij <i>Bewaren</i> hoeveel back-ups er blijven. <i>Nu back-uppen</i> maakt er meteen een. De pagina toont de laatste back-up en de grootte ervan, en het repositoryadres dat u nodig hebt voor een herstel.</p>
 <h3>De console herstellen</h3>
 <ol>
@@ -206,7 +211,7 @@ backupzit-server --set-admin-password 'NEW-PASSWORD'</pre>
   <li>Voer op de nieuwe server als root het volgende uit. De referenties zijn die van het herstelblad van het opslagdoel, en het repositoryadres staat op de pagina Consoleback-up.
 <pre>systemctl stop backupzit-server
 set -a; . /etc/backupzit/server.env; set +a
-export BACKUPZIT_PASSWORD='&lt;recovery key&gt;'
+export BACKUPZIT_PASSWORD='&lt;sleutel van de consoleback-up&gt;'
 # the storage target's credentials: only the line of its type
 export BACKUPZIT_SMB_PASSWORD='…'                                     # SMB (domain account: also BACKUPZIT_SMB_DOMAIN='…')
 export BACKUPZIT_SFTP_PASSWORD='…' BACKUPZIT_SFTP_HOSTKEY='SHA256:…'  # SFTP (a key instead: BACKUPZIT_SFTP_KEY=/root/key)

@@ -23,7 +23,7 @@
 
 <h2 id="users">每个用户的文件夹</h2>
 <p>在路径下方，<b>计算机的每个用户</b> 可添加 <i>桌面</i>、<i>文档</i>、<i>下载</i>、<i>图片</i> 或 <i>整个用户配置文件</i>。它们写作 <code>{users}/Documents</code>，代理在每次备份时重新查找这些文件夹：Windows 上为 <code>C:\Users\&lt;名称&gt;\Documents</code>（以及 OneDrive 移动后的文件夹 <code>…\OneDrive\Documents</code>），Linux 上为 <code>/home/&lt;名称&gt;/Documents</code> 和 <code>/root/Documents</code>，macOS 上为 <code>/Users/&lt;名称&gt;/Documents</code>。之后新增的用户无需修改作业即可备份；系统配置文件（Default、Public）会被跳过。<code>{users}</code> 后可接任何文件夹，例如 <code>{users}/AppData/Roaming/Thunderbird</code>。OneDrive 或 iCloud 云盘仅保存在云端的文件不在备份中：参见 <a href="/docs/troubleshooting#cloud-only">仅在云端的文件</a>。</p>
-<p>路径中还可以使用通配符 <code>*</code>（一个文件夹名称内的任意字符）和 <code>?</code>（一个字符）：<code>D:\Projects\*\Docs</code>、<code>/srv/sites/*/uploads</code>。在 Windows 上不区分大小写；在 Linux 和 macOS 上按所写内容匹配。在某台计算机上找不到任何内容的 <code>{users}</code> 或通配符路径不算错误：运行会报告 <i>Nothing matched …</i>，只有在完全没有可备份内容时才会失败。需要代理 0.45.0 或更高版本。整个配置文件也包含缓存；可使用完整路径排除，例如 <code>C:\Users\*\AppData\Local\Temp</code>。</p>
+<p>路径中还可以使用通配符 <code>*</code>（一个文件夹名称内的任意字符）和 <code>?</code>（一个字符）：<code>D:\Projects\*\Docs</code>、<code>/srv/sites/*/uploads</code>。在 Windows 上不区分大小写；在 Linux 和 macOS 上按所写内容匹配。通配符路径在计算机上找不到任何内容时，运行以警告结束（<i>Nothing matched …</i>），因此缺少的驱动器或重命名的文件夹不会被忽视（代理 0.70 或更高版本）；<code>{users}</code> 路径找不到任何内容不算错误。只有在完全没有可备份的内容时，运行才会失败。需要代理 0.45.0 或更高版本。整个配置文件也包含缓存；可使用完整路径排除，例如 <code>C:\Users\*\AppData\Local\Temp</code>。</p>
 
 <h2 id="groups">一个作业用于多个代理</h2>
 <p>要在许多计算机上备份相同的文件夹，请在 <b>代理</b> 下选择 <i>多个代理</i> 中的一项：<i>所有代理</i>、<i>所有 Windows 代理</i>、<i>所有 Linux 代理</i>、<i>所有 macOS 代理</i> 或 <i>选择代理…</i>（然后勾选）。此类作业备份文件和文件夹；配合 <code>{users}</code> 路径（例如 <code>{users}/Documents</code>），一个作业即可覆盖公司所有人的文档。之后注册的代理会在一分钟内自动加入作业（<i>选择代理…</i> 时仅限勾选的代理）。</p>
@@ -146,7 +146,7 @@ sqlcmd -S . -Q "BACKUP DATABASE app TO DISK='D:\dump\app.bak'"   # Windows, befo
 
 <h2>备份运行报告的内容</h2>
 <p>在 <a href="/runs">活动</a> 中打开一次运行：文件数量、新增/更改的文件、读取的数据、上传的新数据（经过重复数据删除和压缩后，附带压缩比和已存储的比例——参见<a href="#compression">压缩</a>）、持续时间以及无法读取的文件。包含无法读取文件的运行以<b>警告</b>状态结束——其余数据已备份。</p>
-<p>某个客户机(重试后仍)未能备份的虚拟机备份会以<i>失败</i>结束并列出该客户机,避免它淹没在警告中;其他客户机会保留并可恢复,同时跳过保留策略,因此该客户机较早的恢复点会保留。</p>
+<p>某个客户机(重试后仍)未能备份的虚拟机备份会以<i>失败</i>结束并列出该客户机,避免它淹没在警告中;其他客户机会保留并可恢复,同时跳过保留策略,因此该客户机较早的恢复点会保留。 自 0.70 起，只要该客户机的备份持续失败，即使失败运行的还原点占满了保留规则，后续成功的运行也会保留该客户机最新的正常还原点。</p>
 <p>作业页面显示其设置、下次运行、<b>最近一次成功备份</b>和<b>还原点</b>数量，以及其运行历史。虚拟机作业还列出最新备份中的<b>受保护的虚拟机和容器</b>，包括类型、磁盘、存储大小和一致性，每项都有<i>还原</i>和<i>文件</i>；数据库作业列出最新完整备份中的<b>受保护的数据库</b>，包括恢复模式、备份大小和<i>还原</i>。</p>
 {{template "docpager" .}}
 </article></div>{{end}}
