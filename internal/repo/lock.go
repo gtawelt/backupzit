@@ -32,7 +32,7 @@ const (
 // lockRetryWait is the pause between refresh attempts (a variable for tests).
 var lockRetryWait = 20 * time.Second
 
-// lockLog reports failed lock refreshes through the repository's logger
+// warnLog reports failed lock refreshes through the repository's logger
 // (Log option); a repository without one logs nowhere.
 func (r *Repository) warnLog(msg string, kv ...any) {
 	if r.log == nil {
@@ -261,7 +261,7 @@ func (l *Lock) refreshOnce() {
 	lost := l.checkLost()
 	l.mu.Unlock()
 	if lost != nil {
-		logLock("repository lock lost", "lock", l.name, "location", l.r.be.Location(), "err", lost)
+		l.r.warnLog("repository lock lost", "lock", l.name, "location", l.r.be.Location(), "err", lost)
 		return
 	}
 	var err error
