@@ -3,8 +3,10 @@
 package archiver
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"os/user"
 	"strconv"
 	"sync"
@@ -115,3 +117,28 @@ func deviceOf(fi fs.FileInfo) (uint64, bool) {
 	}
 	return uint64(st.Dev), true // #nosec G115 -- a device number is an identifier (int32 on macOS), only compared for equality
 }
+
+// openFile opens a file to back up without following a link in its last
+// element and without blocking on a FIFO: the walk saw a regular file, but
+// a local user may have swapped it for a link to /etc/shadow (or a FIFO)
+// before a reader got to it (0.70 review A1).
+func openFile(p string) (*os.File, error) {
+	return os.OpenFile(p, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0) // #nosec G304 -- a file the job backs up
+}
+
+// sameAsWalked checks that the opened file is the regular file the walk
+// saw (same device and inode).
+func sameAsWalked(f *os.File, walked fs.FileInfo) error {
+	st, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if !st.Mode().IsRegular() || !os.SameFile(st, walked) {
+		return errChangedWhileRead
+	}
+	return nil
+}
+
+// errChangedWhileRead: the file was replaced (by a link, a FIFO or another
+// file) between the walk and the read; only this file fails.
+var errChangedWhileRead = errors.New("the file was replaced between listing and reading it (by a link or another file); not backed up")

@@ -19,7 +19,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"syscall"
 
 	"github.com/max-zit/backupzit/internal/repo"
 )
@@ -45,19 +44,16 @@ var command = func(ctx context.Context, name string, args ...string) ([]byte, er
 // Capture records the layout of the disks that hold the mounted local file
 // systems and returns the mount points to back up (in order).
 func Capture(ctx context.Context, r *repo.Repository) (*repo.SystemLayout, []string, error) {
+	// Ask only for the columns this lsblk knows (#123); a failed --help asks
+	// for all of them as before.
 	help, _ := command(ctx, "lsblk", "--help")
-	list, _ := command(ctx, "lsblk", "--list-columns") // newer versions list the columns here, not in --help
-	cols, hasUsed := lsblkColumns(string(help), string(list))
-	out, err := command(ctx, "lsblk", "-J", "-b", "-o", cols)
+	out, err := command(ctx, "lsblk", "-J", "-b", "-o", strings.Join(lsblkColumns(help), ","))
 	if err != nil {
 		return nil, nil, err
 	}
 	devices, err := parseLsblk(out)
 	if err != nil {
 		return nil, nil, err
-	}
-	if !hasUsed {
-		fillUsed(devices)
 	}
 	host, _ := os.Hostname()
 	lay := &repo.SystemLayout{OS: osName(), Hostname: host, Arch: runtime.GOARCH}
@@ -256,7 +252,13 @@ func fsInfo(ctx context.Context, d lsblkDev, dev string) repo.SystemFS {
 			}
 		}
 	case "vfat":
-		switch d.FSVer {
+		ver := d.FSVer
+		if ver == "" { // lsblk before 2.36 has no FSVER column (#123)
+			if out, err := command(ctx, "blkid", "-o", "value", "-s", "VERSION", d.Path); err == nil {
+				ver = strings.TrimSpace(string(out))
+			}
+		}
+		switch ver {
 		case "FAT12":
 			fs.MkfsArgs = []string{"-F", "12"}
 		case "FAT16":
@@ -332,19 +334,4 @@ func osName() string {
 		}
 	}
 	return "Linux"
-}
-
-// fillUsed sets the used size of the mounted file systems from statfs where
-// lsblk cannot tell it (util-linux before 2.33 has no FSUSED column): a restore
-// sizes the new file systems by it.
-func fillUsed(devs []lsblkDev) {
-	for i := range devs {
-		if m := devs[i].mounts(); len(m) > 0 && devs[i].FSUsed == 0 {
-			var st syscall.Statfs_t
-			if syscall.Statfs(m[0], &st) == nil {
-				devs[i].FSUsed = (st.Blocks - st.Bfree) * uint64(st.Bsize) // #nosec G115 -- block size is positive
-			}
-		}
-		fillUsed(devs[i].Children)
-	}
 }

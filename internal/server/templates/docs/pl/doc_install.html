@@ -17,6 +17,7 @@
   <tr><td><b>3. Skrypt instalacyjny</b></td><td>Istniejący serwer Debian, Ubuntu, AlmaLinux lub Rocky Linux</td><td>root i dostęp do internetu</td></tr>
   <tr><td><b>4. Pakiety ręcznie</b></td><td>Własny PostgreSQL, zarządzanie konfiguracją, brak dostępu do internetu</td><td>pakiet serwera z wydania</td></tr>
   <tr><td><b>5. Docker</b> (obraz kontenera)</td><td>Posiadany już host Docker, NAS lub homelab</td><td>Docker z wtyczką compose; dostęp do Internetu do pobrania obrazu</td></tr>
+  <tr><td><b>6. TrueNAS SCALE</b> (katalog aplikacji)</td><td>Posiadany już NAS z TrueNAS SCALE</td><td>TrueNAS SCALE z Apps; dostęp do Internetu do pobrania obrazu</td></tr>
 </table>
 
 <h2>Pliki do pobrania</h2>
@@ -118,6 +119,10 @@ docker compose exec backupzit backupzit-server --initial-password</pre>
 <p><b>Aktualizacje:</b> konsola sprawdza nowe wersje i pokazuje je w Ustawienia → Aktualizacje razem z poleceniami do uruchomienia w folderze pliku: <code>docker compose pull</code> i <code>docker compose up -d</code> (tag <code>latest</code> śledzi wersje oficjalne, <code>testing</code> kandydatów; ustaw <code>BACKUPZIT_TAG</code> w <code>.env</code>, aby zostać przy jednej wersji). Zanim nowa wersja zmieni bazę, zachowuje kopię konsoli w <code>pre-upgrade</code> w woluminie danych (trzy ostatnie). Aby wrócić: ustaw <code>BACKUPZIT_TAG</code> na poprzednią wersję, uruchom <code>docker compose run --rm backupzit --restore-pre-upgrade &lt;folder&gt;</code> z folderem kopii, potem <code>docker compose up -d</code>. Agenty aktualizuje się z konsoli jak zawsze. W kontenerze nie są pokazywane ustawienia appliance (sieć, aktualizacje systemu, SSH): należą do hosta Docker.</p>
 <p id="docker-logs"><b>Dzienniki:</b> <code>docker compose logs -f backupzit</code> pokazuje dziennik konsoli. Ten sam dziennik jest przechowywany jako <code>logs/server.log</code> w woluminie danych i wchodzi w skład pliku do pobrania w <a href="/settings/diagnostics">Ustawienia → Diagnostyka</a>. Obraz nie ma powłoki; <code>docker compose run --rm backupzit --restore-pre-upgrade list</code> pokazuje kopie wykonane przed aktualizacjami, od najnowszej.</p>
 
+<h2 id="truenas">6. TrueNAS SCALE</h2>
+<p>BackupZit jest w społecznościowym katalogu aplikacji TrueNAS: otwórz <i>Apps → Discover Apps</i>, wyszukaj <b>BackupZit</b> i zainstaluj. Ustaw hasło bazy danych i hasło użytkownika <code>admin</code>; aplikacja ma własny PostgreSQL i trzyma dane konsoli oraz bazę w magazynie aplikacji. Konsola nasłuchuje na porcie <b>30646</b>, a agenci łączą się z tym samym portem (zmiana w <i>Network Configuration</i>). W <i>Public URL</i> wpisz adres, którego używają agenci, na przykład <code>https://truenas.example.com:30646</code>.</p>
+<p>Otwórz <code>https://&lt;adres TrueNAS&gt;:30646</code> i zaloguj się jako <code>admin</code>. Hasło admina z instalacji działa tylko przy pierwszym uruchomieniu; później zmień je w konsoli. Aktualizacje przychodzą przez TrueNAS (<i>Apps → Update</i>). Twórz kopię magazynu aplikacji albo użyj <a href="#console-backup">kopii konsoli</a>.</p>
+
 <h2 id="first">Pierwsze logowanie</h2>
 <p>Otwórz <code>https://&lt;server&gt;:8443</code>. Początkowym administratorem jest <b>admin</b>; hasło jest w <code>/var/lib/backupzit/initial-admin-password.txt</code> (lub ustaw <code>BACKUPZIT_ADMIN_PASSWORD</code> przed pierwszym uruchomieniem). Zmień je po zalogowaniu. Aby zresetować zapomniane hasło na serwerze:</p>
 <pre>set -a; . /etc/backupzit/server.env; set +a
@@ -198,7 +203,7 @@ backupzit-server --set-admin-password 'NEW-PASSWORD'</pre>
   <li>klucz sekretów, który odszyfrowuje zapisane dane dostępu;</li>
   <li>certyfikat konsoli, który przypinają agenci.</li>
 </ul>
-<p>Jest szyfrowana kluczem odzyskiwania miejsca docelowego i deduplikowana. Zachowywane są najnowsze kopie: domyślnie 14.</p>
+<p>Jest szyfrowana własnym kluczem, <b>kluczem kopii konsoli</b>, a nie kluczem odzyskiwania magazynu, który dostaje każdy agent wykonujący tam kopie, i deduplikowana. Pokaż klucz w <a href="/settings/console">Ustawienia → Kopia konsoli</a> (po potwierdzeniu hasłem lub kodem) i przechowuj go z arkuszami odzyskiwania: jest potrzebny do przywrócenia konsoli. Pierwsza kopia konsoli w wersji 0.70 lub nowszej usuwa kopie konsoli wykonane przed 0.70 i zakłada nowe repozytorium z nowym kluczem głównym: starsze dało się otworzyć kluczem odzyskiwania magazynu. Na niezmiennym magazynie (wzmocnione repozytorium, S3 Object Lock) usunięte pliki pozostają czytelne przez historię magazynu do końca okresu przechowywania. Zachowywane są najnowsze kopie: domyślnie 14.</p>
 <p id="console-backup-page">Na stronie wybierz <i>Magazyn docelowy</i> (magazyn sieciowy, do którego konsola ma dostęp: SFTP, S3, SMB, Azure lub utwardzone repozytorium, a nie magazyn dostępny tylko dla agentów; kopia trafia tam do folderu <code>backupzit-console</code>), godzinę codziennej kopii (<i>O</i>, czas konsoli) i liczbę kopii w polu <i>Zachowaj</i>. <i>Utwórz kopię teraz</i> od razu tworzy kopię. Strona pokazuje ostatnią kopię z jej rozmiarem oraz adres repozytorium potrzebny do przywrócenia.</p>
 <h3>Przywracanie konsoli</h3>
 <ol>
@@ -206,7 +211,7 @@ backupzit-server --set-admin-password 'NEW-PASSWORD'</pre>
   <li>Na nowym serwerze jako root wykonaj poniższe polecenia. Dane dostępu pochodzą z arkusza odzyskiwania miejsca docelowego, a adres repozytorium jest pokazany na stronie Kopia konsoli.
 <pre>systemctl stop backupzit-server
 set -a; . /etc/backupzit/server.env; set +a
-export BACKUPZIT_PASSWORD='&lt;recovery key&gt;'
+export BACKUPZIT_PASSWORD='&lt;klucz kopii konsoli&gt;'
 # the storage target's credentials: only the line of its type
 export BACKUPZIT_SMB_PASSWORD='…'                                     # SMB (domain account: also BACKUPZIT_SMB_DOMAIN='…')
 export BACKUPZIT_SFTP_PASSWORD='…' BACKUPZIT_SFTP_HOSTKEY='SHA256:…'  # SFTP (a key instead: BACKUPZIT_SFTP_KEY=/root/key)

@@ -17,6 +17,7 @@
   <tr><td><b>3. インストール スクリプト</b></td><td>既存の Debian、Ubuntu、AlmaLinux、Rocky Linux サーバー</td><td>root とインターネット アクセス</td></tr>
   <tr><td><b>4. パッケージを手動で</b></td><td>独自の PostgreSQL、構成管理、インターネット アクセスなし</td><td>リリースのサーバー パッケージ</td></tr>
   <tr><td><b>5. Docker</b>（コンテナー イメージ）</td><td>既存の Docker ホスト、NAS、ホームラボ</td><td>compose プラグイン付きの Docker、イメージ取得のためのインターネット接続</td></tr>
+  <tr><td><b>6. TrueNAS SCALE</b>（アプリ カタログ）</td><td>既存の TrueNAS SCALE NAS</td><td>Apps を使える TrueNAS SCALE。イメージ取得のためインターネット接続</td></tr>
 </table>
 
 <h2>ダウンロード</h2>
@@ -118,6 +119,10 @@ docker compose exec backupzit backupzit-server --initial-password</pre>
 <p><b>更新:</b> コンソールは新しいバージョンを確認し、設定 → 更新 に、ファイルのあるフォルダーで実行するコマンドとともに表示します: <code>docker compose pull</code> と <code>docker compose up -d</code>（タグ <code>latest</code> は正式版、<code>testing</code> はリリース候補に追従します。1 つのバージョンにとどめるには <code>.env</code> で <code>BACKUPZIT_TAG</code> を設定します）。新しいバージョンがデータベースを変更する前に、コンソールのコピーをデータ ボリュームの <code>pre-upgrade</code> に保存します（最新 3 つ）。戻すには: <code>BACKUPZIT_TAG</code> を前のバージョンにし、コピーのフォルダーを指定して <code>docker compose run --rm backupzit --restore-pre-upgrade &lt;フォルダー&gt;</code> を実行してから <code>docker compose up -d</code> を実行します。エージェントはこれまでどおりコンソールから更新します。コンテナーではアプライアンスの設定（ネットワーク、OS の更新、SSH）は表示されません。それらは Docker ホストの管理対象です。</p>
 <p id="docker-logs"><b>ログ:</b> <code>docker compose logs -f backupzit</code> でコンソールのログを表示します。同じログはデータ ボリュームに <code>logs/server.log</code> として保存され、<a href="/settings/diagnostics">設定 → 診断</a>でダウンロードするファイルにも含まれます。イメージにはシェルがありません。<code>docker compose run --rm backupzit --restore-pre-upgrade list</code> で、更新前に作成されたコピーを新しい順に表示します。</p>
 
+<h2 id="truenas">6. TrueNAS SCALE</h2>
+<p>BackupZit は TrueNAS のコミュニティ アプリ カタログにあります。<i>Apps → Discover Apps</i> を開き、<b>BackupZit</b> を検索してインストールします。データベースのパスワードとユーザー <code>admin</code> のパスワードを設定します。アプリは独自の PostgreSQL を含み、コンソールのデータとデータベースをアプリのストレージに保存します。コンソールはポート <b>30646</b> で待ち受け、エージェントも同じポートに接続します（<i>Network Configuration</i> で変更可能）。<i>Public URL</i> にはエージェントが使うアドレスを入力します（例: <code>https://truenas.example.com:30646</code>）。</p>
+<p><code>https://&lt;TrueNAS のアドレス&gt;:30646</code> を開き、<code>admin</code> としてサインインします。インストール時の admin パスワードは初回起動時のみ使われます。後でコンソールで変更してください。更新は TrueNAS から行います（<i>Apps → Update</i>）。アプリのストレージをバックアップするか、<a href="#console-backup">コンソールのバックアップ</a>を使ってください。</p>
+
 <h2 id="first">初回サインイン</h2>
 <p><code>https://&lt;server&gt;:8443</code> を開きます。初期管理者は <b>admin</b> で、パスワードは <code>/var/lib/backupzit/initial-admin-password.txt</code> にあります（または初回起動前に <code>BACKUPZIT_ADMIN_PASSWORD</code> を設定）。サインイン後に変更してください。忘れたパスワードをサーバーでリセットするには:</p>
 <pre>set -a; . /etc/backupzit/server.env; set +a
@@ -198,7 +203,7 @@ backupzit-server --set-admin-password 'NEW-PASSWORD'</pre>
   <li>保存された資格情報を復号するシークレット キー。</li>
   <li>エージェントが固定しているコンソールの証明書。</li>
 </ul>
-<p>ターゲットの回復キーで暗号化され、重複排除されます。最新のバックアップが保持されます（既定は 14 個）。</p>
+<p>そこにバックアップするすべてのエージェントが受け取るストレージの復旧キーではなく、独自のキー（<b>コンソール バックアップのキー</b>）で暗号化され、重複排除されます。キーは<a href="/settings/console">設定 → コンソール バックアップ</a>で表示できます（パスワードまたはコードで確認後）。復旧シートと一緒に保管してください。コンソールの復元に必要です。0.70 以降の最初のコンソール バックアップは、0.70 より前に作成されたコンソール バックアップを削除し、新しいマスター キーで新しいリポジトリを作成します（古いものはストレージの復旧キーで開けました）。変更不可のストレージ（強化リポジトリ、S3 Object Lock）では、削除されたファイルは保持期間が終わるまでストレージの履歴から読み取れます。最新のバックアップが保持されます（既定 14 個）。</p>
 <p id="console-backup-page">このページで、<i>ストレージ先</i>（コンソールから到達できるネットワーク ストレージ: SFTP、S3、SMB、Azure、または強化リポジトリ。エージェントのみ到達可能なストレージは選べません。バックアップはそこの <code>backupzit-console</code> フォルダーに保存されます）、毎日のバックアップを行う時（<i>時刻</i>、コンソールの時間）、<i>保持</i>するバックアップの数を選びます。<i>今すぐバックアップ</i> ですぐに 1 つ作成します。ページには、最新のバックアップとそのサイズ、および復元に必要なリポジトリのアドレスが表示されます。</p>
 <h3>コンソールの復元</h3>
 <ol>
@@ -206,7 +211,7 @@ backupzit-server --set-admin-password 'NEW-PASSWORD'</pre>
   <li>新しいサーバーで root として次を実行します。資格情報はストレージ ターゲットの復旧シートのもので、リポジトリのアドレスはコンソールのバックアップ ページに表示されます。
 <pre>systemctl stop backupzit-server
 set -a; . /etc/backupzit/server.env; set +a
-export BACKUPZIT_PASSWORD='&lt;recovery key&gt;'
+export BACKUPZIT_PASSWORD='&lt;コンソール バックアップのキー&gt;'
 # the storage target's credentials: only the line of its type
 export BACKUPZIT_SMB_PASSWORD='…'                                     # SMB (domain account: also BACKUPZIT_SMB_DOMAIN='…')
 export BACKUPZIT_SFTP_PASSWORD='…' BACKUPZIT_SFTP_HOSTKEY='SHA256:…'  # SFTP (a key instead: BACKUPZIT_SFTP_KEY=/root/key)

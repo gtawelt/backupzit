@@ -17,6 +17,7 @@
   <tr><td><b>3. Script de instalación</b></td><td>Un servidor Debian, Ubuntu, AlmaLinux o Rocky Linux existente</td><td>root y acceso a internet</td></tr>
   <tr><td><b>4. Paquetes a mano</b></td><td>Su propio PostgreSQL, gestión de configuración, sin acceso a internet</td><td>el paquete del servidor de la versión</td></tr>
   <tr><td><b>5. Docker</b> (imagen de contenedor)</td><td>Un host Docker, NAS o homelab que ya tiene</td><td>Docker con el plugin compose; acceso a Internet para descargar la imagen</td></tr>
+  <tr><td><b>6. TrueNAS SCALE</b> (catálogo de apps)</td><td>Un NAS TrueNAS SCALE que ya tiene</td><td>TrueNAS SCALE con Apps; acceso a Internet para descargar la imagen</td></tr>
 </table>
 
 <h2>Descargas</h2>
@@ -118,6 +119,10 @@ docker compose exec backupzit backupzit-server --initial-password</pre>
 <p><b>Actualizaciones:</b> la consola busca nuevas versiones y las muestra en Configuración → Actualizaciones con los comandos que hay que ejecutar en la carpeta del archivo: <code>docker compose pull</code> y <code>docker compose up -d</code> (la etiqueta <code>latest</code> sigue las versiones oficiales, <code>testing</code> las candidatas; ponga <code>BACKUPZIT_TAG</code> en <code>.env</code> para quedarse en una versión). Antes de que una nueva versión cambie la base de datos, guarda una copia de la consola en <code>pre-upgrade</code> del volumen de datos (las tres últimas). Para volver: ponga <code>BACKUPZIT_TAG</code> en la versión anterior, ejecute <code>docker compose run --rm backupzit --restore-pre-upgrade &lt;carpeta&gt;</code> con la carpeta de la copia y luego <code>docker compose up -d</code>. Los agentes se actualizan desde la consola como siempre. En el contenedor no se muestran los ajustes del appliance (red, actualizaciones del sistema, SSH): pertenecen al host Docker.</p>
 <p id="docker-logs"><b>Registros:</b> <code>docker compose logs -f backupzit</code> muestra el registro de la consola. El mismo registro se guarda como <code>logs/server.log</code> en el volumen de datos y forma parte de la descarga en <a href="/settings/diagnostics">Configuración → Diagnóstico</a>. La imagen no tiene shell; <code>docker compose run --rm backupzit --restore-pre-upgrade list</code> muestra las copias hechas antes de las actualizaciones, de la más reciente a la más antigua.</p>
 
+<h2 id="truenas">6. TrueNAS SCALE</h2>
+<p>BackupZit está en el catálogo de apps de la comunidad de TrueNAS: abra <i>Apps → Discover Apps</i>, busque <b>BackupZit</b> e instálelo. Defina una contraseña de base de datos y la contraseña del usuario <code>admin</code>; la app trae su propio PostgreSQL y guarda los datos de la consola y la base de datos en el almacenamiento de la app. La consola escucha en el puerto <b>30646</b> y los agentes se conectan al mismo puerto (se cambia en <i>Network Configuration</i>). En <i>Public URL</i> ponga la dirección que usan los agentes, por ejemplo <code>https://truenas.example.com:30646</code>.</p>
+<p>Abra <code>https://&lt;dirección de TrueNAS&gt;:30646</code> e inicie sesión como <code>admin</code>. La contraseña de admin de la instalación solo se usa en el primer inicio; cámbiela después en la consola. Las actualizaciones llegan a través de TrueNAS (<i>Apps → Update</i>). Haga copia del almacenamiento de la app o use <a href="#console-backup">la copia de la consola</a>.</p>
+
 <h2 id="first">Primer inicio de sesión</h2>
 <p>Abra <code>https://&lt;server&gt;:8443</code>. El administrador inicial es <b>admin</b>; la contraseña está en <code>/var/lib/backupzit/initial-admin-password.txt</code> (o defina <code>BACKUPZIT_ADMIN_PASSWORD</code> antes del primer arranque). Cámbiela después de iniciar sesión. Para restablecer una contraseña olvidada en el servidor:</p>
 <pre>set -a; . /etc/backupzit/server.env; set +a
@@ -198,7 +203,7 @@ backupzit-server --set-admin-password 'NEW-PASSWORD'</pre>
   <li>la clave de secretos que descifra las credenciales guardadas;</li>
   <li>el certificado de la consola, que fijan los agentes.</li>
 </ul>
-<p>Está cifrada con la clave de recuperación del destino y deduplicada. Se conservan las copias más recientes: 14 por defecto.</p>
+<p>Está cifrada con su propia clave, la <b>clave de la copia de la consola</b>, no con la clave de recuperación del almacenamiento que recibe cada agente que hace copias allí, y deduplicada. Muestre la clave en <a href="/settings/console">Ajustes → Copia de la consola</a> (tras confirmar con su contraseña o código) y guárdela con las hojas de recuperación: la necesita para restaurar la consola. La primera copia de la consola en 0.70 o posterior elimina las copias de la consola hechas antes de 0.70 y crea un repositorio nuevo con una clave maestra nueva: las anteriores podían abrirse con la clave de recuperación del almacenamiento. En almacenamiento inmutable (repositorio reforzado, S3 Object Lock) los archivos eliminados siguen legibles a través del historial del almacenamiento hasta que termine su retención. Se conservan las copias más recientes: 14 por defecto.</p>
 <p id="console-backup-page">En la página elija el <i>Destino de almacenamiento</i> (almacenamiento de red al que llegue la consola: SFTP, S3, SMB, Azure o un repositorio reforzado, no almacenamiento accesible solo para agentes; la copia va allí a la carpeta <code>backupzit-console</code>), la hora de la copia diaria (<i>A las</i>, hora de la consola) y cuántas copias se guardan (<i>Conservar</i>). <i>Copiar ahora</i> hace una al momento. La página muestra la última copia con su tamaño y la dirección del repositorio que necesita para una restauración.</p>
 <h3>Restaurar la consola</h3>
 <ol>
@@ -206,7 +211,7 @@ backupzit-server --set-admin-password 'NEW-PASSWORD'</pre>
   <li>En el servidor nuevo, como root, ejecute lo siguiente. Las credenciales son las de la hoja de recuperación del destino de almacenamiento, y la dirección del repositorio se muestra en la página Copia de la consola.
 <pre>systemctl stop backupzit-server
 set -a; . /etc/backupzit/server.env; set +a
-export BACKUPZIT_PASSWORD='&lt;recovery key&gt;'
+export BACKUPZIT_PASSWORD='&lt;clave de la copia de la consola&gt;'
 # the storage target's credentials: only the line of its type
 export BACKUPZIT_SMB_PASSWORD='…'                                     # SMB (domain account: also BACKUPZIT_SMB_DOMAIN='…')
 export BACKUPZIT_SFTP_PASSWORD='…' BACKUPZIT_SFTP_HOSTKEY='SHA256:…'  # SFTP (a key instead: BACKUPZIT_SFTP_KEY=/root/key)

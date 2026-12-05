@@ -1,6 +1,7 @@
 package sysbackup
 
 import (
+	"os"
 	"strings"
 	"testing"
 )
@@ -75,100 +76,50 @@ func FuzzLsblkNum(f *testing.F) {
 	})
 }
 
-// util-linux 2.34 (Ubuntu 20.04): no FSVER and no MOUNTPOINTS, one MOUNTPOINT
-// (#123). The answer of that lsblk is read, and the columns asked for are
-// the ones its --help lists.
-const lsblkHelp234 = `Usage:
- lsblk [options] [<device> ...]
-
-List information about block devices.
-
-Options:
- -J, --json           use JSON output format
-
-Available output columns:
-        NAME  device name
-       KNAME  internal kernel device name
-        PATH  path to the device node
-     MAJ:MIN  major:minor device number
-      FSTYPE  filesystem type
-      FSUSED  filesystem size used
-        UUID  filesystem UUID
-       LABEL  filesystem LABEL
-    PARTTYPE  partition type UUID
-   PARTLABEL  partition LABEL
-    PARTUUID  partition UUID
-   PARTFLAGS  partition flags
-       MODEL  device identifier
-      PTUUID  partition table identifier (usually UUID)
-      PTTYPE  partition table type
-     LOG-SEC  logical sector size
-  MOUNTPOINT  where the device is mounted
-        SIZE  size of the device
-        TYPE  device type
-
-For more details see lsblk(8).
-`
-
+// #123: an lsblk older than 2.37 refuses the whole column list when one
+// column is unknown. The columns come from its --help (real output of
+// util-linux 2.34 on Ubuntu 20.04 and 2.36.1 on Debian 11).
 func TestLsblkColumnsOldUtilLinux(t *testing.T) {
-	cols, hasUsed := lsblkColumns(lsblkHelp234)
-	if !hasUsed {
-		t.Error("FSUSED is listed")
-	}
-	for _, bad := range []string{"FSVER", "MOUNTPOINTS"} {
-		if strings.Contains(","+cols+",", ","+bad+",") {
-			t.Errorf("asks for %s, which 2.34 does not know: %s", bad, cols)
+	for file, want := range map[string]string{
+		"testdata/lsblk-2.34-help.txt": "NAME,PATH,TYPE,SIZE,FSTYPE,UUID,PARTUUID,LABEL,PARTLABEL,PARTTYPE,PARTFLAGS,PTTYPE,PTUUID,MOUNTPOINT,LOG-SEC,MODEL,FSUSED",
+		"testdata/lsblk-2.36-help.txt": "NAME,PATH,TYPE,SIZE,FSTYPE,FSVER,UUID,PARTUUID,LABEL,PARTLABEL,PARTTYPE,PARTFLAGS,PTTYPE,PTUUID,MOUNTPOINT,LOG-SEC,MODEL,FSUSED",
+	} {
+		help, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Join(lsblkColumns(help), ","); got != want {
+			t.Errorf("%s:\n got  %s\n want %s", file, got, want)
 		}
 	}
-	for _, want := range []string{"NAME", "PATH", "TYPE", "SIZE", "FSTYPE", "UUID", "MOUNTPOINT", "LOG-SEC", "MODEL", "FSUSED"} {
-		if !strings.Contains(","+cols+",", ","+want+",") {
-			t.Errorf("%s is missing from %s", want, cols)
-		}
+	// A current lsblk lists MOUNTPOINTS and FSVER: all wanted columns.
+	cur := "Available output columns:\n" + strings.Join(append(lsblkWanted, "MOUNTPOINT", "KNAME"), "  x\n") + "  x\n\nFor more details see lsblk(8).\n"
+	if got := lsblkColumns([]byte(cur)); strings.Join(got, ",") != strings.Join(lsblkWanted, ",") {
+		t.Errorf("current lsblk: %v", got)
 	}
-	// A help that cannot be read: all columns, as before.
-	if c, _ := lsblkColumns(""); c != strings.Join(lsblkWanted, ",") {
-		t.Errorf("without help: %s", c)
-	}
-	// A new lsblk lists everything wanted.
-	all := "Available output columns:\n"
-	for _, c := range lsblkWanted {
-		all += "  " + c + "  x\n"
-	}
-	if c, used := lsblkColumns(all); c != strings.Join(lsblkWanted, ",") || !used {
-		t.Errorf("new lsblk: %s %v", c, used)
+	// No readable list: ask for everything, as before.
+	if got := lsblkColumns(nil); strings.Join(got, ",") != strings.Join(lsblkWanted, ",") {
+		t.Errorf("no help: %v", got)
 	}
 }
 
-const lsblk234 = `{"blockdevices":[{"name":"sda","path":"/dev/sda","type":"disk","size":53687091200,"fstype":null,"pttype":"dos","ptuuid":"0a1b2c3d","mountpoint":null,"log-sec":512,"model":"VMware Disk","fsused":null,
-  "children":[{"name":"sda1","path":"/dev/sda1","type":"part","size":53686042624,"fstype":"ext4","uuid":"1111-2222","mountpoint":"/","log-sec":512,"fsused":"9873408000"}]}]}`
-
-func TestParseLsblkOldUtilLinux(t *testing.T) {
-	devs, err := parseLsblk([]byte(lsblk234))
-	if err != nil || len(devs) != 1 || len(devs[0].Children) != 1 {
-		t.Fatalf("%v %+v", err, devs)
+// util-linux 2.34/2.36 JSON: one "mountpoint" per device instead of the
+// "mountpoints" array.
+func TestParseLsblkMountpoint(t *testing.T) {
+	const in = `{"blockdevices":[{"name":"sda","path":"/dev/sda","type":"disk","size":21474836480,"pttype":"gpt","mountpoint":null,"log-sec":512,"fsused":null,
+  "children":[{"name":"sda1","path":"/dev/sda1","type":"part","size":1048576,"fstype":null,"mountpoint":null,"log-sec":512,"fsused":null},
+   {"name":"sda2","path":"/dev/sda2","type":"part","size":21471690752,"fstype":"ext4","mountpoint":"/","log-sec":512,"fsused":5368709120}]}]}`
+	devs, err := parseLsblk([]byte(in))
+	if err != nil {
+		t.Fatal(err)
 	}
-	p := devs[0].Children[0]
-	if m := p.mounts(); len(m) != 1 || m[0] != "/" {
-		t.Errorf("mount points %v", m)
+	if m := devs[0].Children[1].mounts(); len(m) != 1 || m[0] != "/" {
+		t.Errorf("mount point of sda2: %v", m)
 	}
-	if p.FSUsed != 9873408000 || devs[0].mounts() != nil && len(devs[0].mounts()) != 0 {
-		t.Errorf("used %d, disk mounts %v", p.FSUsed, devs[0].mounts())
+	if m := devs[0].Children[0].mounts(); len(m) != 0 {
+		t.Errorf("sda1 is not mounted: %v", m)
 	}
-}
-
-// util-linux 2.41: --help does not list the columns, --list-columns does.
-func TestLsblkColumnsNewUtilLinux(t *testing.T) {
-	list := strings.Join([]string{
-		"   ALIGNMENT <integer>       alignment offset",
-		"        NAME <string>        device name",
-		"        TYPE <string>        device type",
-		"        SIZE <string>        size of the device",
-		"       FSVER <string>        filesystem version",
-		" MOUNTPOINTS <string>        all locations where device is mounted",
-	}, "\n")
-	help := "Usage:\n -H, --list-columns   list the available columns\n"
-	cols, _ := lsblkColumns(help, list)
-	if cols != "NAME,TYPE,SIZE,FSVER,MOUNTPOINTS" {
-		t.Errorf("columns %s", cols)
+	if devs[0].Children[1].FSUsed != 5368709120 {
+		t.Errorf("fsused %d", devs[0].Children[1].FSUsed)
 	}
 }

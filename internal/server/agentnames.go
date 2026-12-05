@@ -194,3 +194,38 @@ func (s *Server) handleAgentLabels(w http.ResponseWriter, r *http.Request, _ str
 	}
 	redirectMsg(w, r, back, "Saved.")
 }
+
+// OSName is the operating system without its build number, for the
+// Agents table (the build goes on a second line).
+func (a Agent) OSName() string {
+	if i := strings.Index(a.OS, " (build "); i > 0 {
+		return a.OS[:i]
+	}
+	return a.OS
+}
+
+// OSDetail is the build number (if any) and the architecture.
+func (a Agent) OSDetail() string {
+	var parts []string
+	if i := strings.Index(a.OS, " (build "); i > 0 {
+		parts = append(parts, strings.TrimSuffix(a.OS[i+len(" (build "):], ")"))
+	}
+	if a.Arch != "" {
+		parts = append(parts, a.Arch)
+	}
+	return strings.Join(parts, " · ")
+}
+
+// SeenFromOther reports a connecting address that is none of the local
+// ones (NAT, VPN), the only case the table shows it.
+func (a Agent) SeenFromOther() bool {
+	if a.RemoteAddr == "" {
+		return false
+	}
+	for _, ip := range a.LocalIPs {
+		if ip == a.RemoteAddr {
+			return false
+		}
+	}
+	return true
+}

@@ -244,11 +244,29 @@ func (s *Server) backupConsole(ctx context.Context, cfg *ConsoleBackupSettings) 
 		return errConsoleBackupAgentsOnly
 	}
 	ar := targetRepository(t, consoleRepoURL(t))
-	r, closeRepo, err := openRepository(ctx, ar, true, s.log)
+	key, err := s.consoleBackupKey(ctx)
+	if err != nil {
+		return fmt.Errorf("console backup key: %w", err)
+	}
+	if err := s.prepareConsoleRepo(ctx, ar, key); err != nil {
+		return err
+	}
+	ar.Password = key
+	r, closeRepo, err := openRepository(ctx, ar, true)
 	if err != nil {
 		return fmt.Errorf("open repository: %w", err)
 	}
 	defer closeRepo()
+	// The repository is the console's own now (new, or one it made): the
+	// next backup does not start over.
+	if id := r.Config().ID; id != "" {
+		var own string
+		if s.store.GetSetting(ctx, settingConsoleRepo, &own) != nil || own != id {
+			if err := s.store.SetSetting(ctx, settingConsoleRepo, id); err != nil {
+				return fmt.Errorf("remember the console backup repository: %w", err)
+			}
+		}
+	}
 	stage := filepath.Join(s.dataDir, "console-backup")
 	_ = os.RemoveAll(stage)
 	if err := os.MkdirAll(stage, 0o700); err != nil {
@@ -535,7 +553,26 @@ func readLine(r io.Reader) (string, error) {
 }
 
 // openRepository opens (or with create, initializes) a target's repository.
-func openRepository(ctx context.Context, rs api.Repository, create bool, log *slog.Logger) (*repo.Repository, func(), error) {
+func openRepository(ctx context.Context, rs api.Repository, create bool) (*repo.Repository, func(), error) {
+	be, cleanup, err := openBackend(ctx, rs)
+	if err != nil {
+		return nil, nil, err
+	}
+	r, err := repo.Open(ctx, be, repo.Password(rs.Password))
+	if errors.Is(err, repo.ErrNotInitialized) && create {
+		r, err = repo.Init(ctx, be, repo.Password(rs.Password))
+	}
+	if err != nil {
+		_ = be.Close()
+		cleanup()
+		return nil, nil, err
+	}
+	return r, func() { _ = r.Close(); cleanup() }, nil
+}
+
+// openBackend opens the storage of a target's repository; cleanup removes
+// a temporary key file.
+func openBackend(ctx context.Context, rs api.Repository) (backend.Backend, func(), error) {
 	opts := backend.Options{SFTPPassword: rs.SFTPPassword, SFTPHostKey: rs.SFTPHostKey,
 		S3AccessKey: rs.S3AccessKey, S3SecretKey: rs.S3SecretKey, S3Region: rs.S3Region, S3LockDays: rs.S3LockDays,
 		SMBPassword: rs.SMBPassword, SMBDomain: rs.SMBDomain,
@@ -557,16 +594,7 @@ func openRepository(ctx context.Context, rs api.Repository, create bool, log *sl
 		cleanup()
 		return nil, nil, err
 	}
-	r, err := repo.Open(ctx, be, repo.Password(rs.Password), repo.Log(log))
-	if errors.Is(err, repo.ErrNotInitialized) && create {
-		r, err = repo.Init(ctx, be, repo.Password(rs.Password), repo.Log(log))
-	}
-	if err != nil {
-		_ = be.Close()
-		cleanup()
-		return nil, nil, err
-	}
-	return r, func() { _ = r.Close(); cleanup() }, nil
+	return be, cleanup, nil
 }
 
 // StartConsoleBackup runs the daily backup of the console.
@@ -641,4 +669,120 @@ func (s *Server) handleConsoleBackupRun(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	redirectMsg(w, r, back, "Console backed up.")
+}
+
+// settingConsoleKey holds the console backup's own key (sealed like the
+// other secret settings).
+const settingConsoleKey = "console_backup_key"
+
+// consoleBackupKey is the key of the console backup, made on first use. The
+// console backup holds the secrets key, the TLS keys and the whole
+// database, so it must not open with the storage's recovery key, which
+// every agent backing up to that storage receives (security review A1).
+// It is shown under Settings → Console backup for safekeeping.
+func (s *Server) consoleBackupKey(ctx context.Context) (string, error) {
+	var key string
+	if err := s.store.GetSetting(ctx, settingConsoleKey, &key); err == nil && len(key) >= 32 {
+		return key, nil
+	}
+	key = randomToken(32)
+	if err := s.store.SetSetting(ctx, settingConsoleKey, key); err != nil {
+		return "", err
+	}
+	return key, nil
+}
+
+// settingConsoleRepo holds the ID of the console backup repository this
+// console made itself with the console backup key (0.70 and newer).
+const settingConsoleRepo = "console_backup_repo"
+
+// prepareConsoleRepo makes sure the console backup goes into a repository
+// that only the console backup key ever opened. Any other one is deleted
+// and the backup starts a new one, with a new master key (0.70 review R3):
+//   - one that opens with the storage's recovery key (before 0.69);
+//   - one that opens with the console backup key but was not made by this
+//     console as a new repository: 0.69 only gave the old repository a new
+//     key file, and the master key below it, which every agent holding the
+//     recovery key could read, stayed the same;
+//   - one without encryption (an unencrypted storage before 0.69, with the
+//     console's secrets in plain form).
+//
+// On immutable storage (hardened repository, S3 Object Lock) the deleted
+// files stay readable through the storage's history until their retention
+// ends; the documentation says so.
+func (s *Server) prepareConsoleRepo(ctx context.Context, ar api.Repository, key string) error {
+	be, cleanup, err := openBackend(ctx, ar)
+	if err != nil {
+		return fmt.Errorf("open storage: %w", err)
+	}
+	defer cleanup()
+	defer be.Close()
+	startOver := func(why string) error {
+		slog.Info("console backup: deleting the old console backups and starting a new repository", "why", why)
+		if err := wipeRepository(ctx, be); err != nil {
+			return fmt.Errorf("delete the old console backups (%s): %w", why, err)
+		}
+		return nil
+	}
+	r, err := repo.Open(ctx, be, repo.Password(key))
+	switch {
+	case err == nil:
+		id := r.Config().ID
+		_ = r.Close()
+		var own string
+		if s.store.GetSetting(ctx, settingConsoleRepo, &own) == nil && own != "" && own == id {
+			return nil
+		}
+		return startOver("made before 0.70 with a master key the recovery key could open")
+	case errors.Is(err, repo.ErrNotInitialized):
+		return nil
+	case errors.Is(err, repo.ErrWrongPassword) && ar.Password != "":
+		old, oerr := repo.Open(ctx, be, repo.Password(ar.Password))
+		if oerr != nil {
+			return fmt.Errorf("the console backup folder opens neither with the console backup key nor with the storage's recovery key: %w", oerr)
+		}
+		_ = old.Close()
+		return startOver("encrypted with the storage's recovery key")
+	case errors.Is(err, repo.ErrNotEncrypted):
+		return startOver("not encrypted")
+	}
+	return fmt.Errorf("open repository: %w", err)
+}
+
+// wipeRepository deletes every file of a repository.
+func wipeRepository(ctx context.Context, be backend.Backend) error {
+	for _, dir := range []string{"snapshots", "index", "data", "keys", "locks"} {
+		names, err := be.List(ctx, dir)
+		if err != nil {
+			return err
+		}
+		for _, n := range names {
+			if err := be.Remove(ctx, n); err != nil && !errors.Is(err, backend.ErrNotFound) {
+				return err
+			}
+		}
+	}
+	if err := be.Remove(ctx, "config"); err != nil && !errors.Is(err, backend.ErrNotFound) {
+		return err
+	}
+	return nil
+}
+
+// handleConsoleKey serves POST /settings/console/key: shows the console
+// backup key after the administrator confirmed with password or 2FA code.
+func (s *Server) handleConsoleKey(w http.ResponseWriter, r *http.Request, user string) {
+	const back = "/settings/console"
+	if err := s.confirmAdmin(r); err != nil {
+		redirectErr(w, r, back, err)
+		return
+	}
+	key, err := s.consoleBackupKey(r.Context())
+	if err != nil {
+		s.serverError(w, err)
+		return
+	}
+	s.log.Warn("console backup key displayed", "user", user, "remote", s.guard.ClientIP(r))
+	s.audit(r, "console.backup_key", "console backup key displayed")
+	s.render(w, r, "consolekey", pageData{Title: "Console backup key", Nav: "settings", User: user,
+		Data: map[string]any{"Key": key, "RepoURL": s.consoleBackupPage(r.Context()).RepoURL}})
 }

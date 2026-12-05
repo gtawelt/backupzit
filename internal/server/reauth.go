@@ -168,3 +168,42 @@ func (s *Store) revokeTokens(ctx context.Context, userID int64) (int64, error) {
 	tag, err := s.db.Exec(ctx, `DELETE FROM api_tokens WHERE user_id=$1`, userID)
 	return tag.RowsAffected(), err
 }
+
+// endOtherSessions signs a user out everywhere except the session with
+// the given token (after turning off their own two-factor sign-in).
+func (s *Store) endOtherSessions(ctx context.Context, userID int64, keepToken string) error {
+	_, err := s.db.Exec(ctx, `DELETE FROM sessions WHERE user_id=$1 AND token_hash<>$2`, userID, hashToken(keepToken))
+	return err
+}
+
+// resetTwoFactorFor turns off the two-factor sign-in of a user for an
+// administrator, signs the user out everywhere and deletes their API
+// tokens: whoever made the reset necessary may hold either.
+func (s *Store) resetTwoFactorFor(ctx context.Context, userID int64) error {
+	if err := s.DisableTwoFactor(ctx, userID); err != nil {
+		return err
+	}
+	if _, err := s.db.Exec(ctx, `DELETE FROM sessions WHERE user_id=$1`, userID); err != nil {
+		return err
+	}
+	_, err := s.revokeTokens(ctx, userID)
+	return err
+}
+
+// stepUp asks the signed-in administrator to confirm with password or
+// 2FA code before something sensitive (security review B3): showing a
+// recovery key or sheet, creating enrollment or recovery codes. Without a
+// confirmation in the request it shows the confirmation page and returns
+// false; with a wrong one it sends the user back with the error.
+func (s *Server) stepUp(w http.ResponseWriter, r *http.Request, user, heading, text, back string) bool {
+	if r.FormValue("confirm") != "1" {
+		s.render(w, r, "confirm_admin", pageData{Title: heading, User: user, Data: map[string]any{
+			"Heading": heading, "Text": text, "Action": r.URL.Path, "Back": back}})
+		return false
+	}
+	if err := s.confirmAdmin(r); err != nil {
+		redirectErr(w, r, back, err)
+		return false
+	}
+	return true
+}

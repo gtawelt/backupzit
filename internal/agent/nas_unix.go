@@ -5,6 +5,7 @@ package agent
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -58,6 +59,10 @@ func mountNAS(ctx context.Context, s nasShare, cred *api.NASShare, writable bool
 		} else {
 			// Credentials go through a file only root can read, not the
 			// command line.
+			// One value per line in that file (0.70 review A4).
+			if strings.ContainsAny(cred.User+cred.Password+cred.Domain, "\r\n") {
+				return "", nil, errors.New("the share's user name, domain or password contains a line break")
+			}
 			f, err := os.CreateTemp("", "bz-nas-*.cred")
 			if err != nil {
 				return "", nil, err
@@ -70,9 +75,9 @@ func mountNAS(ctx context.Context, s nasShare, cred *api.NASShare, writable bool
 			_ = f.Close()
 			opts += ",credentials=" + f.Name()
 		}
-		args = []string{"-t", "cifs", "//" + s.Host + "/" + s.Share, dir, "-o", opts}
+		args = []string{"-t", "cifs", "-o", opts, "--", "//" + s.Host + "/" + s.Share, dir}
 	case "nfs":
-		args = []string{"-t", "nfs", s.Host + ":" + s.Share, dir, "-o", mode + ",nolock"}
+		args = []string{"-t", "nfs", "-o", mode + ",nolock", "--", s.Host + ":" + s.Share, dir}
 	}
 	if out, err := exec.CommandContext(ctx, "mount", args...).CombinedOutput(); err != nil { // #nosec G204 -- fixed program; arguments are separate values, no shell
 		return "", nil, fmt.Errorf("mount: %s", strings.TrimSpace(string(out)))
