@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/mail"
 	"os"
@@ -367,6 +368,29 @@ func (s *Server) auditAs(r *http.Request, user, action, detail string) {
 		s.log.Error("audit log", "err", err)
 	}
 	s.log.Info("audit", "user", user, "action", action, "detail", detail, "remote", s.guard.ClientIP(r))
+}
+
+// auditLogged writes an entry of background work, which has no request to
+// fail: when the entry cannot be written the log says so (M-45).
+func (s *Server) auditLogged(ctx context.Context, user, action, detail, remote string) {
+	logAudit(s.log, s.store, ctx, user, action, detail, remote)
+}
+
+func logAudit(log *slog.Logger, st *Store, ctx context.Context, user, action, detail, remote string) {
+	if _, err := st.AppendAudit(ctx, user, action, detail, remote); err != nil {
+		log.Error("audit log not written", "action", action, "err", err)
+	}
+}
+
+// auditBefore records the intent to do something that cannot be undone. When
+// the entry cannot be written, the action does not start: a deletion that
+// leaves no trace is worse than one that is refused.
+func (s *Server) auditBefore(ctx context.Context, user, action, detail, remote string) error {
+	if _, err := s.store.AppendAudit(ctx, user, action, detail, remote); err != nil {
+		s.log.Error("audit log not written; the action was not started", "action", action, "err", err)
+		return errors.New("the audit log could not be written, so nothing was done; see the console's log")
+	}
+	return nil
 }
 
 func (s *Store) ListAudit(ctx context.Context, limit int) ([]AuditEntry, error) {

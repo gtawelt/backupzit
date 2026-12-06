@@ -41,6 +41,25 @@ func signedRelease(t *testing.T, key string) string {
 	return dir
 }
 
+// M-54: sign refuses a key that is not one of the trusted release keys and
+// writes no manifest (sign-file and sign-agents already did).
+func TestSignRefusesAnUntrustedKey(t *testing.T) {
+	key, _ := testKey(t)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "backupzit-server_0.56.0_amd64.deb"), []byte("package"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	update.TrustedKeys = []string{base64.StdEncoding.EncodeToString(make([]byte, ed25519.PublicKeySize))}
+	if err := run([]string{"sign", "-key", key, "-version", "0.56.0", "-dir", dir}); err == nil || !strings.Contains(err.Error(), "not a BackupZit release key") {
+		t.Fatalf("sign with an untrusted key: %v", err)
+	}
+	for _, n := range []string{"manifest.json", "manifest.json.sig"} {
+		if _, err := os.Stat(filepath.Join(dir, n)); err == nil {
+			t.Errorf("%s written with an untrusted key", n)
+		}
+	}
+}
+
 func TestNotesVerifiesBeforeSigning(t *testing.T) {
 	key, _ := testKey(t)
 	notes := filepath.Join(t.TempDir(), "notes.md")

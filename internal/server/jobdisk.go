@@ -170,7 +170,7 @@ func (s *Server) addImageDiskKey(ctx context.Context, run *Run, ar *api.Run) err
 		if err := s.store.SetJobImageDisk(ctx, j.ID, *j.ImageDisk, j.ImagePartitions, k); err != nil {
 			return err
 		}
-		_, _ = s.store.AppendAudit(ctx, "", "job.disk", fmt.Sprintf("#%d %s: disk named by %s from now on (%s)", j.ID, j.Name, how, k), "")
+		s.auditLogged(ctx, "", "job.disk", fmt.Sprintf("#%d %s: disk named by %s from now on (%s)", j.ID, j.Name, how, k), "")
 	}
 	d, parts, rerr := k.Resolve(a.Disks())
 	old := agentOlder(a, minJobDiskVersion)
