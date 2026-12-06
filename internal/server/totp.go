@@ -3,98 +3,19 @@ package server
 import (
 	"context"
 	"crypto/hmac"
-	"crypto/rand"
-	"crypto/sha1" // #nosec G505 -- TOTP (RFC 6238) uses HMAC-SHA1
 	"crypto/sha256"
-	"encoding/base32"
 	"encoding/base64"
-	"encoding/binary"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
-	"rsc.io/qr"
+	"github.com/max-zit/backupzit/internal/totp"
 )
 
-// ---- TOTP (RFC 6238): 30-second steps, 6 digits, HMAC-SHA1, as used by
-// Google/Microsoft Authenticator, Authy, 1Password, Bitwarden …
-
-const totpStep = 30
-
-func newTOTPSecret() string {
-	b := make([]byte, 20)
-	if _, err := rand.Read(b); err != nil {
-		panic(err)
-	}
-	return base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(b)
-}
-
-func totpCode(secret string, counter int64) (string, error) {
-	key, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(strings.ToUpper(secret))
-	if err != nil {
-		return "", err
-	}
-	var msg [8]byte
-	binary.BigEndian.PutUint64(msg[:], uint64(counter)) // #nosec G115 -- the TOTP time step is positive
-	m := hmac.New(sha1.New, key)
-	m.Write(msg[:])
-	sum := m.Sum(nil)
-	off := sum[len(sum)-1] & 0x0f
-	v := binary.BigEndian.Uint32(sum[off:off+4]) & 0x7fffffff
-	return fmt.Sprintf("%06d", v%1000000), nil
-}
-
-// totpVerify accepts the code of the current step or one step around it,
-// but never a step at or before lastUsed (no replay). It returns the step.
-func totpVerify(secret, code string, now time.Time, lastUsed int64) (int64, bool) {
-	code = strings.ReplaceAll(strings.TrimSpace(code), " ", "")
-	if len(code) != 6 {
-		return 0, false
-	}
-	cur := now.Unix() / totpStep
-	for _, c := range []int64{cur, cur - 1, cur + 1} {
-		if c <= lastUsed {
-			continue
-		}
-		want, err := totpCode(secret, c)
-		if err == nil && hmac.Equal([]byte(want), []byte(code)) {
-			return c, true
-		}
-	}
-	return 0, false
-}
-
-func totpURI(secret, account string) string {
-	v := url.Values{"secret": {secret}, "issuer": {"BackupZit"}, "algorithm": {"SHA1"}, "digits": {"6"}, "period": {"30"}}
-	return "otpauth://totp/" + url.PathEscape("BackupZit:"+account) + "?" + v.Encode()
-}
-
-// QR is a QR code as squares for an inline SVG (no images, CSP friendly).
-type QR struct {
-	Size  int
-	Cells []struct{ X, Y int }
-}
-
-func qrFor(text string) (*QR, error) {
-	c, err := qr.Encode(text, qr.M)
-	if err != nil {
-		return nil, err
-	}
-	q := &QR{Size: c.Size + 8}
-	for y := 0; y < c.Size; y++ {
-		for x := 0; x < c.Size; x++ {
-			if c.Black(x, y) {
-				q.Cells = append(q.Cells, struct{ X, Y int }{x + 4, y + 4})
-			}
-		}
-	}
-	return q, nil
-}
+type QR = totp.QR
 
 // ---- storage
 
@@ -125,27 +46,6 @@ func (s *Store) setPendingSecret(ctx context.Context, userID int64, secret strin
 	return err
 }
 
-func hashCode(c string) string {
-	c = strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(c), "-", ""))
-	h := sha256.Sum256([]byte("backupzit-recovery-code:" + c))
-	return hex.EncodeToString(h[:])
-}
-
-// newRecoveryCodes returns ten codes with 80 bits of entropy each
-// (10 bytes, 16 base32 characters). A database dump must not make unused
-// codes guessable offline: the login guard throttles online attempts, but
-// it does not reach into a stolen copy of the database.
-func newRecoveryCodes() (plain, hashed []string) {
-	for i := 0; i < 10; i++ {
-		b := make([]byte, 10)
-		rand.Read(b)
-		c := strings.ToUpper(base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(b)) // 16 chars
-		plain = append(plain, c[:4]+"-"+c[4:8]+"-"+c[8:12]+"-"+c[12:])
-		hashed = append(hashed, hashCode(c))
-	}
-	return
-}
-
 func (s *Store) enableTwoFactor(ctx context.Context, userID, step int64, codes []string) error {
 	_, err := s.db.Exec(ctx, `UPDATE users SET totp_enabled=true, totp_last_step=$2, totp_recovery=$3 WHERE id=$1`, userID, step, codes)
 	return err
@@ -165,7 +65,7 @@ func (s *Store) checkSecondFactor(ctx context.Context, userID int64, code string
 	if !t.Enabled {
 		return false, errors.New("two-factor authentication is not enabled")
 	}
-	if step, ok := totpVerify(t.Secret, code, now, t.LastStep); ok {
+	if step, ok := totp.Verify(t.Secret, code, now, t.LastStep); ok {
 		ct, err := s.db.Exec(ctx, `UPDATE users SET totp_last_step=$2 WHERE id=$1 AND totp_last_step < $2`, userID, step)
 		if err != nil {
 			return false, err
@@ -175,7 +75,7 @@ func (s *Store) checkSecondFactor(ctx context.Context, userID int64, code string
 		}
 		return false, nil
 	}
-	h := hashCode(code)
+	h := totp.HashCode(code)
 	for _, c := range t.Codes {
 		if hmac.Equal([]byte(c), []byte(h)) {
 			ct, err := s.db.Exec(ctx, `UPDATE users SET totp_recovery=array_remove(totp_recovery, $2) WHERE id=$1 AND $2 = ANY(totp_recovery)`, userID, h)
@@ -317,13 +217,13 @@ func (s *Server) handleAccount2FA(w http.ResponseWriter, r *http.Request, user s
 		"Required": s.sessionSettings(r.Context()).mustUse2FA(me)}
 	if !t.Enabled {
 		if t.Secret == "" || r.URL.Query().Get("new") == "1" {
-			t.Secret = newTOTPSecret()
+			t.Secret = totp.NewSecret()
 			if err := s.store.setPendingSecret(r.Context(), me.ID, t.Secret); err != nil {
 				s.serverError(w, err)
 				return
 			}
 		}
-		q, err := qrFor(totpURI(t.Secret, me.Username))
+		q, err := totp.QRFor(totp.URI(t.Secret, me.Username))
 		if err != nil {
 			s.serverError(w, err)
 			return
@@ -355,12 +255,12 @@ func (s *Server) handleAccount2FAEnable(w http.ResponseWriter, r *http.Request, 
 		redirectErr(w, r, "/account/2fa", errors.New("start the setup again"))
 		return
 	}
-	step, ok := totpVerify(t.Secret, r.FormValue("code"), s.clock(), 0)
+	step, ok := totp.Verify(t.Secret, r.FormValue("code"), s.clock(), 0)
 	if !ok {
 		redirectErr(w, r, "/account/2fa", errors.New("the code does not match — check the time on your phone and try the current code"))
 		return
 	}
-	plain, hashed := newRecoveryCodes()
+	plain, hashed := totp.NewRecoveryCodes()
 	if err := s.store.enableTwoFactor(r.Context(), me.ID, step, hashed); err != nil {
 		s.serverError(w, err)
 		return
@@ -376,7 +276,7 @@ func (s *Server) handleAccount2FACodes(w http.ResponseWriter, r *http.Request, u
 		redirectErr(w, r, "/account/2fa", err)
 		return
 	}
-	plain, hashed := newRecoveryCodes()
+	plain, hashed := totp.NewRecoveryCodes()
 	if _, err := s.store.db.Exec(r.Context(), `UPDATE users SET totp_recovery=$2 WHERE id=$1`, me.ID, hashed); err != nil {
 		s.serverError(w, err)
 		return
