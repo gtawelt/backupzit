@@ -11,6 +11,8 @@ Thank you for helping! BackupZit is free software under the GNU AGPLv3.
 ## Code
 
 1. Go (the version in `go.mod`) is all you need: `go build ./cmd/...` and `go test ./...` (the tests start an embedded PostgreSQL).
+   PostgreSQL's `initdb` refuses to run as root, so in containers and cloud sandboxes use `tools/test.sh [go test args]` instead: as root it compiles the tests and runs the test binaries as an unprivileged user (`bzttest`, created on demand), otherwise it is plain `go test`. For example `tools/test.sh -run TestYearlyRetention ./internal/server`.
+   The Windows/Hyper-V lab run before a release is described in [docs/release-lab.md](docs/release-lab.md).
 2. Keep changes focused, with tests for new behavior.
 3. Functional changes update the built-in user guide (`internal/server/templates/doc_*.html` and the translations in `internal/server/templates/docs/<lang>/`) and the UI texts in all 14 catalogs (`internal/server/i18n/`); `go run ./tools/i18n missing sr` lists missing texts.
 4. New dependencies must have a license compatible with the AGPLv3; `go run ./tools/licenses > THIRD_PARTY_LICENSES.txt` checks it and updates the list (CI fails when the committed file differs from its output).
