@@ -25,7 +25,7 @@ func FuzzParseSchedule(f *testing.F) {
 		if _, err := ParseSchedule(sc.Encode()); err != nil {
 			t.Fatalf("%q parsed, but its encoding %q does not: %v", s, sc.Encode(), err)
 		}
-		_ = sc.Describe()
+		_ = describeSched(languages[0], sc)
 	})
 }
 
