@@ -2603,5 +2603,8 @@
   "Restore tested": "Восстановление проверено",
   "the last restore test failed": "последняя проверка восстановления не удалась",
   "no successful restore test yet": "успешных проверок восстановления пока нет",
-  "last successful restore test %s ago": "последняя успешная проверка восстановления %s назад"
+  "last successful restore test %s ago": "последняя успешная проверка восстановления %s назад",
+  "Restore the lost data from the copy first": "Сначала восстановить потерянные данные из копии",
+  "The copy job %s holds copies of these backups. Repair reads what the damaged packs lost from there; only what the copy lacks stays lost.": "Задание копирования %s хранит копии этих резервных копий. Исправление читает оттуда то, что потеряли повреждённые пакеты; потерянным остаётся только то, чего нет в копии.",
+  "To restore lost data from a backup copy, repair needs a copy job with this job as its source, run by an agent that is up to date. Without one, repair can only take the damaged data out of the index.": "Чтобы восстановить потерянные данные из резервной копии, для исправления нужно задание копирования с этим заданием в качестве источника, выполняемое актуальным агентом. Без него исправление может лишь убрать повреждённые данные из индекса."
 }

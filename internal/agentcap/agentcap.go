@@ -83,6 +83,10 @@ const (
 	// ImageExclude leaves disks out of All disks (#83); an older agent
 	// would image every disk.
 	ImageExclude = "0.64.0"
+	// RepairFromCopy restores the data of damaged packs from a backup copy
+	// before taking them out of the index; an older agent would only take
+	// them out.
+	RepairFromCopy = "0.71.0"
 )
 
 // Version is a parsed version ("0.65.0") in comparable form.

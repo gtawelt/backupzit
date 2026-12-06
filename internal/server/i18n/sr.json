@@ -2603,5 +2603,8 @@
   "Restore tested": "Vraćanje testirano",
   "the last restore test failed": "poslednji test vraćanja nije uspeo",
   "no successful restore test yet": "još nema uspešnog testa vraćanja",
-  "last successful restore test %s ago": "poslednji uspešan test vraćanja pre %s"
+  "last successful restore test %s ago": "poslednji uspešan test vraćanja pre %s",
+  "Restore the lost data from the copy first": "Prvo vrati izgubljene podatke iz kopije",
+  "The copy job %s holds copies of these backups. Repair reads what the damaged packs lost from there; only what the copy lacks stays lost.": "Posao kopiranja %s čuva kopije ovih bekapa. Popravka odatle čita ono što su oštećeni paketi izgubili; izgubljeno ostaje samo ono što kopija nema.",
+  "To restore lost data from a backup copy, repair needs a copy job with this job as its source, run by an agent that is up to date. Without one, repair can only take the damaged data out of the index.": "Da bi vratila izgubljene podatke iz kopije bekapa, popravci je potreban posao kopiranja sa ovim poslom kao izvorom, koji izvršava ažuran agent. Bez njega popravka može samo da izbaci oštećene podatke iz indeksa."
 }

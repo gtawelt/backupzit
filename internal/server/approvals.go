@@ -285,7 +285,7 @@ func (s *Server) executeApproval(ctx context.Context, a Approval) error {
 	case "storage.delete":
 		return s.store.DeleteTarget(ctx, id)
 	case "repair.forget":
-		return s.executeRepoRepairForget(ctx, id)
+		return s.executeRepoRepairForget(ctx, id, a.Payload)
 	case "storage.backup_delete":
 		return s.executeBackupDelete(ctx, a)
 	case "storage.vm_delete":

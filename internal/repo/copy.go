@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -208,7 +209,7 @@ func Copy(ctx context.Context, src, dst *Repository, sns []*Snapshot, tags []str
 		}
 		p.Snapshot, p.Time = i+1, sn.Time
 		report()
-		if err := copyBlobs(ctx, src, dst, plan[i], st, &p, reads, report); err != nil {
+		if err := copyBlobs(ctx, src, dst, plan[i], st, &p, reads, report, nil); err != nil {
 			return finish(fmt.Errorf("snapshot %s: %w", sn.ID.Short(), err))
 		}
 		plan[i] = nil
@@ -228,6 +229,9 @@ func Copy(ctx context.Context, src, dst *Repository, sns []*Snapshot, tags []str
 	}
 	return finish(planErr)
 }
+
+// errShortRead marks a ranged read that returned fewer bytes than asked.
+var errShortRead = errors.New("pack shorter than the index says")
 
 type copyBlob struct {
 	h   BlobHandle
@@ -275,7 +279,11 @@ func copyRanges(blobs []copyBlob) []*copyRange {
 
 // copyBlobs reads blobs from src a few ranges ahead, in order, and stores
 // them in dst.
-func copyBlobs(ctx context.Context, src, dst *Repository, blobs []copyBlob, st *CopyStats, p *CopyProgress, reads *busyTimer, report func()) error {
+//
+// With bad set, a blob that cannot be read or verified is passed to it
+// (read tells a failed read from a failed decode) and left out when it
+// returns true; otherwise the first error ends the copy.
+func copyBlobs(ctx context.Context, src, dst *Repository, blobs []copyBlob, st *CopyStats, p *CopyProgress, reads *busyTimer, report func(), bad func(b copyBlob, err error, read bool) bool) error {
 	if len(blobs) == 0 {
 		return nil
 	}
@@ -305,7 +313,7 @@ func copyBlobs(ctx context.Context, src, dst *Repository, blobs []copyBlob, st *
 					r.data, r.err = src.be.LoadRange(rctx, packName(r.pack), int64(r.off), int(r.n)) // #nosec G115 -- offsets and lengths of one pack
 					reads.end()
 					if r.err == nil && uint64(len(r.data)) != r.n {
-						r.err = fmt.Errorf("read %d bytes, want %d", len(r.data), r.n)
+						r.err = fmt.Errorf("%w: read %d bytes, want %d", errShortRead, len(r.data), r.n)
 					}
 				}
 				close(r.done)
@@ -331,12 +339,30 @@ func copyBlobs(ctx context.Context, src, dst *Repository, blobs []copyBlob, st *
 			return ctx.Err()
 		}
 		if r.err != nil {
-			return fmt.Errorf("read pack %s: %w", r.pack.Short(), r.err)
+			if cerr := ctx.Err(); cerr != nil {
+				return cerr
+			}
+			rerr := fmt.Errorf("read pack %s: %w", r.pack.Short(), r.err)
+			ok := bad != nil
+			for _, b := range r.blobs {
+				ok = ok && bad(b, rerr, true)
+			}
+			if !ok {
+				return rerr
+			}
+			for _, b := range r.blobs {
+				p.Done += uint64(b.loc.Length)
+			}
+			continue
 		}
 		for _, b := range r.blobs {
 			rel := uint64(b.loc.Offset) - r.off
 			data, err := src.decodeBlob(b.h.ID, b.h.Type, r.data[rel:rel+uint64(b.loc.Length)], b.loc.Raw)
 			if err != nil {
+				if bad != nil && bad(b, err, false) {
+					p.Done += uint64(b.loc.Length)
+					continue
+				}
 				return fmt.Errorf("read blob %s: %w", b.h.ID.Short(), err)
 			}
 			_, added, err := bw.SaveHashed(ctx, b.h.Type, b.h.ID, data)
