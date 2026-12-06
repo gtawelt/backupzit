@@ -5484,7 +5484,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ==============================================================================
-github.com/masahiro331/go-ext4-filesystem v0.0.0-20261121070946-2c847b6f8831 — Apache License 2.0 (the fork at github.com/gtawelt/go-ext4-filesystem v0.0.0-20261202233308-e6396a6ff8ad, changes listed in its NOTICE.BackupZit)
+github.com/masahiro331/go-ext4-filesystem v0.0.0-20261121070946-2c847b6f8831 — Apache License 2.0 (the fork at github.com/gtawelt/go-ext4-filesystem v0.0.0-20261206164728-ae1cb9e2b661, changes listed in its NOTICE.BackupZit)
 ==============================================================================
 
 Apache License
