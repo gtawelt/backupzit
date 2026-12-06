@@ -117,12 +117,16 @@ func TestRCTDiagnosticsNative(t *testing.T) {
 	}
 	for _, scenario := range []string{"invalid-id", "resize", "replacement"} {
 		size, value, reason := uint64(64<<20), byte(0x58), "rct_query_failed"
+		// What the backup reads and how: a whole-disk fallback reads everything.
+		readBytes, model, mode := size, "(whole disk)", "full"
 		if scenario != "invalid-id" {
 			size = 96 << 20
 			command(`Stop-VM -VM (Get-VM -Id ` + psq(id) + `) -TurnOff -Force`)
 			if scenario == "resize" {
 				command(`Resize-VHD -Path ` + psq(disk) + ` -SizeBytes 96MB`)
-				reason = "disk_size_changed"
+				// A grown disk is no fallback: RCT covers the old part and only the
+				// new tail is read in addition (planDiskRead), on every host version.
+				reason, model, mode, readBytes = "rct_changes", "(changed blocks)", "incremental", 32<<20
 			} else {
 				value = 0x38
 				disk = filepath.Join(dir, "replacement.vhdx")
@@ -133,19 +137,19 @@ func TestRCTDiagnosticsNative(t *testing.T) {
 			command(`Start-VM -VM (Get-VM -Id ` + psq(id) + `)`)
 		}
 		sn := backup()
-		if !strings.Contains(sn.Images[0].Model, "(whole disk)") || sn.Stats.BytesRead != size {
-			t.Fatalf("%s: expected a real whole-disk fallback: model=%s bytes_read=%d", scenario, sn.Images[0].Model, sn.Stats.BytesRead)
+		if !strings.Contains(sn.Images[0].Model, model) || sn.Stats.BytesRead != readBytes {
+			t.Fatalf("%s: expected %s with %d bytes read: model=%s bytes_read=%d", scenario, model, readBytes, sn.Images[0].Model, sn.Stats.BytesRead)
 		}
 		selection, completed := false, false
 		for _, event := range events {
 			t.Logf("%s event: %v", scenario, event)
-			if event["message"] == "hyperv disk read" && event["reason"] == reason && event["mode"] == "full" && event["vm_id"] == id && event["disk"] == "scsi0:0" {
+			if event["message"] == "hyperv disk read" && event["reason"] == reason && event["mode"] == mode && event["vm_id"] == id && event["disk"] == "scsi0:0" {
 				selection = true
 				if reason == "rct_query_failed" && event["error"] == nil {
 					t.Error("missing underlying RCT error")
 				}
 			}
-			if event["message"] == "hyperv disk read complete" && event["bytes_read"] == size {
+			if event["message"] == "hyperv disk read complete" && event["bytes_read"] == readBytes {
 				completed = true
 			}
 		}
