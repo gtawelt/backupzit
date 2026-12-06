@@ -50,9 +50,29 @@ func Backup(ctx context.Context, r *repo.Repository, opts BackupOptions) (*repo.
 	if opts.Log == nil {
 		opts.Log = func(string, ...any) {}
 	}
-	vms, err := listVMs(ctx)
+	light, err := listVMsLight(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list VMs: %w", err)
+	}
+	// Only the VMs the job selects are described in full.
+	lightHere := make([]hostVM, 0, len(light))
+	lightID := map[int]string{}
+	for _, vm := range light {
+		lightHere = append(lightHere, hostVM{ID: VMIDFor(vm.ID), Clustered: vm.Clustered})
+		lightID[VMIDFor(vm.ID)] = vm.ID
+	}
+	var wanted []string
+	pre, _ := pick(lightHere, opts.VMIDs, opts.Exclude, opts.Cluster)
+	for _, id := range pre {
+		wanted = append(wanted, lightID[id])
+	}
+	vms, err := getVMs(ctx, wanted)
+	if err != nil {
+		// A VM vanished between the two calls, or the short way failed:
+		// the full list, as before.
+		if vms, err = listVMs(ctx); err != nil {
+			return nil, fmt.Errorf("list VMs: %w", err)
+		}
 	}
 	if opts.Hostname == "" {
 		opts.Hostname, _ = os.Hostname()
@@ -202,11 +222,14 @@ $sd = New-CimInstance -CimClass $cls -ClientOnly -Property @{ConsistencyLevel = 
 $ser = [Microsoft.Management.Infrastructure.Serialization.CimSerializer]::Create()
 $text = [System.Text.Encoding]::Unicode.GetString($ser.Serialize($sd, [Microsoft.Management.Infrastructure.Serialization.InstanceSerializationOptions]::None))
 $v = Get-VM -Id $id
-$before = @(Get-VMSnapshot -VM $v | Select-Object -ExpandProperty Id)
+# The checkpoints that exist are read from WMI, not with Get-VMSnapshot:
+# the cmdlet keeps its answer for several seconds, so a checkpoint made
+# after an earlier Get-VMSnapshot call showed up only about 5 s later.
+$before = @(Get-CimAssociatedInstance -InputObject $vm -Association Msvm_SnapshotOfVirtualSystem | ForEach-Object { [guid]($_.InstanceID -replace '^Microsoft:', '') })
 $r = Invoke-CimMethod -InputObject $svc -MethodName CreateSnapshot -Arguments @{AffectedSystem = $vm; SnapshotSettings = $text; SnapshotType = [uint16]32768}
 if ($r.ReturnValue -eq 4096) {
     $job = Get-CimInstance -InputObject $r.Job
-    while ($job.JobState -lt 7) { Start-Sleep -Milliseconds 500; $job = Get-CimInstance -InputObject $r.Job }
+    while ($job.JobState -lt 7) { Start-Sleep -Milliseconds 100; $job = Get-CimInstance -InputObject $r.Job }
     if ($job.JobState -ne 7) { throw ("recovery checkpoint: " + $job.ErrorDescription) }
 } elseif ($r.ReturnValue -ne 0) { throw ("recovery checkpoint: error " + $r.ReturnValue) }
 # The new checkpoint appears in the list shortly after the job (of a VM
@@ -215,9 +238,9 @@ if ($r.ReturnValue -eq 4096) {
 # exactly one: another backup program, a scheduled or a user's checkpoint
 # made at the same time must be neither renamed nor backed up (MED 13a).
 $new = @()
-for ($i = 0; $i -lt 120 -and $new.Count -eq 0; $i++) {
+for ($i = 0; $i -lt 600 -and $new.Count -eq 0; $i++) {
     $new = @(Get-VMSnapshot -VM $v | Where-Object { $before -notcontains $_.Id -and "$($_.SnapshotType)" -eq 'Recovery' })
-    if ($new.Count -eq 0) { Start-Sleep -Milliseconds 500 }
+    if ($new.Count -eq 0) { Start-Sleep -Milliseconds 100 }
 }
 if ($new.Count -eq 0) { throw "recovery checkpoint not found" }
 if ($new.Count -gt 1) { throw ("` + ambiguousCheckpoint + `: " + $new.Count) }
