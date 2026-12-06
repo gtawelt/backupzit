@@ -276,6 +276,17 @@ func (s *Server) toAPIRun(ctx context.Context, run *Run) (*api.Run, error) {
 				ar.RepairForget, ar.KeepSnapshots = true, keep
 			}
 		}
+		if wantsFromCopy(*run) {
+			if run.SourceTargetID == nil {
+				return nil, errors.New("the storage target of the copy was deleted")
+			}
+			ct, err := s.store.GetTarget(ctx, *run.SourceTargetID)
+			if err != nil {
+				return nil, errors.New("the storage target of the copy was deleted")
+			}
+			src := targetRepository(ct, run.SourceRepoURL)
+			ar.Source, ar.RepairFromCopy = &src, true
+		}
 	case api.KindBackup:
 		s.addRetention(ctx, run, ar)
 		ar.Paths, ar.Excludes = run.Paths, run.Excludes

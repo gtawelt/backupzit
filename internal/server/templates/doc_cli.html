@@ -26,7 +26,7 @@
   <tr><td><code>ls SNAPSHOT|latest</code></td><td>List all files in a snapshot.</td></tr>
   <tr><td><code>restore --target DIR [--include PATH]… [--verify] SNAPSHOT|latest</code></td><td>Restore files below DIR (the original folder structure is recreated). <code>--original</code> instead writes them back to their original location, overwriting existing files.</td></tr>
   <tr><td><code>check [--read-data]</code></td><td>Verify the repository structure; with <code>--read-data</code> every byte is downloaded and checked.</td></tr>
-  <tr><td><code>repair [--dry-run]</code></td><td>Read all data and take damaged data packs out of the index, so that the next backups store that data again; lists the backups that need the lost data. <code>--dry-run</code> only lists.</td></tr>
+  <tr><td><code>repair [--dry-run] [--from-copy]</code></td><td>Read all data and take damaged data packs out of the index, so that the next backups store that data again; lists the backups that need the lost data. <code>--dry-run</code> only lists. <code>--from-copy</code> (with <code>--copy-repo</code>, <code>--copy-password</code>) first stores the lost data again from a copy of the backups; only what the copy lacks stays lost.</td></tr>
   <tr><td><code>snapshot remove [--yes] SNAPSHOT…</code></td><td>Remove snapshots (by ID, at least its first 8 characters) and free the space only they used. Without <code>--yes</code> it only shows what would be removed and how much space it would free.</td></tr>
   <tr><td><code>prune [--dry-run | --yes]</code></td><td>Delete the data no snapshot uses, e.g. packs a backup left when it failed on a full storage. Without <code>--yes</code> it only shows how much space it would free.</td></tr>
 </table>

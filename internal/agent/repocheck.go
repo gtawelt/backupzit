@@ -132,12 +132,31 @@ func (a *Agent) repoRepair(ctx context.Context, run api.Run) api.RunResult {
 		}
 		return api.RunResult{Status: api.StatusSuccess, Message: rebuilt + fmt.Sprintf("Read all %d data packs again: none is damaged now, nothing to repair", res.PacksRead)}
 	}
+	fromCopy := ""
 	if len(res.Damaged) > 0 {
-		dropped, err := r.DropDamagedPacks(ctx, res.Damaged)
-		if err != nil {
+		var dropped *repo.RepairResult
+		if run.RepairFromCopy && run.Source != nil {
+			cr, err := a.repairFromCopy(ctx, r, run, res.Damaged)
+			if err != nil {
+				return failed(fmt.Errorf("repair from the copy (nothing was taken out of the index, run it again): %w", err))
+			}
+			fromCopy = fmt.Sprintf("Stored again: %s still readable in the damaged packs and %s from the copy; %s in neither. ",
+				humanSize(cr.Salvaged), humanSize(cr.Restored), count(cr.Unrecoverable, "block", "blocks"))
+			dropped = cr.Dropped
+			if cr.Healed > 0 {
+				fromCopy += fmt.Sprintf("%s written again unchanged and intact now. ", count(cr.Healed, "pack was", "packs were"))
+			}
+		} else if dropped, err = r.DropDamagedPacks(ctx, res.Damaged); err != nil {
 			return failed(fmt.Errorf("repair: %w", err))
 		}
 		rep.Merge(dropped)
+		rebuilt += fromCopy
+		if run.RepairFromCopy && rep.Blobs == 0 && len(rep.Snapshots) == 0 && len(rep.Unchecked) == 0 {
+			stats, _ := json.Marshal(map[string]int{"packs": rep.Packs, "blobs": 0, "unreadable": len(res.Unreadable), "backups_affected": 0})
+			return api.RunResult{Status: api.StatusSuccess, Stats: stats, Message: rebuilt +
+				fmt.Sprintf("All lost data was restored: the repository is complete again. %s left the index (their files go with the next cleanup)%s",
+					count(rep.Packs, "damaged data pack", "damaged data packs"), unreadable)}
+		}
 	}
 	out := api.RunResult{Status: api.StatusWarning}
 	out.Message = rebuilt + fmt.Sprintf("Took %d damaged data packs (%d blocks) out of the index: the next backups store that data again. %d backups need the lost data and cannot be restored completely",
@@ -206,4 +225,23 @@ func checkedSnapshots(ids []string) []string {
 		out = append(out, id)
 	}
 	return out
+}
+
+// repairFromCopy stores the lost data of the damaged packs again from the
+// copy in run.Source (its own key is fine: blobs are matched by ID) before
+// they leave the index. The copy is only read (shared lock).
+func (a *Agent) repairFromCopy(ctx context.Context, r *repo.Repository, run api.Run, damaged []repo.ID) (*repo.CopyRepairResult, error) {
+	src, closeSrc, err := a.openRepo(ctx, *run.Source, false)
+	if err != nil {
+		return nil, fmt.Errorf("open the copy: %w", err)
+	}
+	defer closeSrc()
+	lock, err := src.Lock(ctx, false, lockWait)
+	if err != nil {
+		return nil, fmt.Errorf("lock the copy: %w", err)
+	}
+	defer lock.Unlock()
+	return r.RepairFromCopy(ctx, src, damaged, func(p repo.CopyProgress) {
+		a.progress(ctx, p.Done, p.Total, 0)
+	})
 }

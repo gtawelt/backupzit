@@ -2606,5 +2606,8 @@
   "Restore tested": "Herstel getest",
   "the last restore test failed": "de laatste hersteltest is mislukt",
   "no successful restore test yet": "nog geen geslaagde hersteltest",
-  "last successful restore test %s ago": "laatste geslaagde hersteltest %s geleden"
+  "last successful restore test %s ago": "laatste geslaagde hersteltest %s geleden",
+  "Restore the lost data from the copy first": "Eerst de verloren gegevens uit de kopie herstellen",
+  "The copy job %s holds copies of these backups. Repair reads what the damaged packs lost from there; only what the copy lacks stays lost.": "De kopieertaak %s bewaart kopieën van deze back-ups. Herstel leest daar wat de beschadigde pakketten kwijt zijn; alleen wat de kopie niet heeft blijft verloren.",
+  "To restore lost data from a backup copy, repair needs a copy job with this job as its source, run by an agent that is up to date. Without one, repair can only take the damaged data out of the index.": "Om verloren gegevens uit een back-upkopie te herstellen, heeft herstel een kopieertaak nodig met deze taak als bron, uitgevoerd door een actuele agent. Zonder kopieertaak kan herstel de beschadigde gegevens alleen uit de index halen."
 }

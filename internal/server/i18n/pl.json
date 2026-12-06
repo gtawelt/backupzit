@@ -2606,5 +2606,8 @@
   "Restore tested": "Odtwarzanie przetestowane",
   "the last restore test failed": "ostatni test odtwarzania nie powiódł się",
   "no successful restore test yet": "brak jeszcze udanego testu odtwarzania",
-  "last successful restore test %s ago": "ostatni udany test odtwarzania %s temu"
+  "last successful restore test %s ago": "ostatni udany test odtwarzania %s temu",
+  "Restore the lost data from the copy first": "Najpierw przywróć utracone dane z kopii",
+  "The copy job %s holds copies of these backups. Repair reads what the damaged packs lost from there; only what the copy lacks stays lost.": "Zadanie kopiowania %s przechowuje kopie tych kopii zapasowych. Naprawa odczytuje stamtąd to, co utraciły uszkodzone pakiety; utracone pozostaje tylko to, czego kopia nie ma.",
+  "To restore lost data from a backup copy, repair needs a copy job with this job as its source, run by an agent that is up to date. Without one, repair can only take the damaged data out of the index.": "Aby przywrócić utracone dane z kopii zapasowej, naprawa potrzebuje zadania kopiowania z tym zadaniem jako źródłem, wykonywanego przez aktualnego agenta. Bez niego naprawa może jedynie usunąć uszkodzone dane z indeksu."
 }

@@ -204,3 +204,28 @@ func TestTrustedKeysHaveAnEmergencyKey(t *testing.T) {
 		t.Fatal("a release signed with an unknown key accepted")
 	}
 }
+
+// RELEASING.md "Lost key": a release signed only by the emergency key is
+// installed by an updater that trusts [release key, emergency key], and
+// the release that drops a compromised key is no longer accepted when signed
+// by that key afterwards.
+func TestApplyEmergencyKeyRelease(t *testing.T) {
+	ctx := context.Background()
+	var up atomic.Bool
+	up.Store(true)
+	lostPub, _, _ := ed25519.GenerateKey(rand.Reader)
+	r := newRelease(t, "0.28.0") // signed with the emergency key
+	a, _ := setupApply(t, r, &up)
+	a.Keys = []string{base64.StdEncoding.EncodeToString(lostPub), r.keys[0]}
+	res, err := a.Apply(ctx)
+	if err != nil || res.Status != "installed" {
+		t.Fatalf("emergency-signed release: %+v %v", res, err)
+	}
+	// After the compromised key is removed, only the other keys count.
+	rBad := newRelease(t, "0.29.0")
+	a2, _ := setupApply(t, rBad, &up)
+	a2.Keys = r.keys
+	if res, err := a2.Apply(ctx); err == nil && res != nil && res.Status == "installed" {
+		t.Fatal("a release signed by a removed key was installed")
+	}
+}

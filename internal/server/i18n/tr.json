@@ -2606,5 +2606,8 @@
   "Restore tested": "Geri yükleme test edildi",
   "the last restore test failed": "son geri yükleme testi başarısız oldu",
   "no successful restore test yet": "henüz başarılı bir geri yükleme testi yok",
-  "last successful restore test %s ago": "son başarılı geri yükleme testi %s önce"
+  "last successful restore test %s ago": "son başarılı geri yükleme testi %s önce",
+  "Restore the lost data from the copy first": "Önce kayıp verileri kopyadan geri yükle",
+  "The copy job %s holds copies of these backups. Repair reads what the damaged packs lost from there; only what the copy lacks stays lost.": "%s kopyalama işi bu yedeklerin kopyalarını tutar. Onarım, hasarlı paketlerin kaybettiğini oradan okur; yalnızca kopyada olmayan kayıp kalır.",
+  "To restore lost data from a backup copy, repair needs a copy job with this job as its source, run by an agent that is up to date. Without one, repair can only take the damaged data out of the index.": "Kayıp verileri bir yedek kopyadan geri yüklemek için onarımın, bu işi kaynak alan ve güncel bir agent tarafından çalıştırılan bir kopyalama işine ihtiyacı vardır. Bu olmadan onarım hasarlı verileri yalnızca dizinden çıkarabilir."
 }

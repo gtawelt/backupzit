@@ -2606,5 +2606,8 @@
   "Restore tested": "復元テスト",
   "the last restore test failed": "前回の復元テストが失敗しました",
   "no successful restore test yet": "成功した復元テストはまだありません",
-  "last successful restore test %s ago": "最後に成功した復元テストは%s前です"
+  "last successful restore test %s ago": "最後に成功した復元テストは%s前です",
+  "Restore the lost data from the copy first": "まずコピーから失われたデータを復元する",
+  "The copy job %s holds copies of these backups. Repair reads what the damaged packs lost from there; only what the copy lacks stays lost.": "コピージョブ %s がこれらのバックアップのコピーを保持しています。修復は、破損したパックが失ったデータをそこから読み取ります。コピーにもないデータのみが失われたままになります。",
+  "To restore lost data from a backup copy, repair needs a copy job with this job as its source, run by an agent that is up to date. Without one, repair can only take the damaged data out of the index.": "バックアップのコピーから失われたデータを復元するには、このジョブをソースとし、最新のエージェントで実行されるコピージョブが必要です。ない場合、修復は破損したデータをインデックスから外すことしかできません。"
 }
