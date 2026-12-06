@@ -36,7 +36,7 @@ var layerOf = map[string]int{
 	"nbd": lFoundation, "netcfg": lFoundation, "tlsutil": lFoundation,
 	"uicheck": lFoundation, "uilang": lFoundation, "units": lFoundation,
 	"vmlock": lFoundation, "vss": lFoundation, "winenc": lFoundation,
-	"imaging/ntfsresize": lFoundation, "uilang/uilangtest": lFoundation,
+	"imaging/ntfsresize": lFoundation, "schedule": lFoundation, "uilang/uilangtest": lFoundation,
 
 	"backend": lStorage, "repo": lStorage,
 

@@ -55,7 +55,7 @@ func TestScheduleNextAndDescribe(t *testing.T) {
 			if got := back.Next(now); !got.Equal(c.next) {
 				t.Errorf("next: got %v want %v", got, c.next)
 			}
-			if got := back.Describe(); got != c.text {
+			if got := describeSched(languages[0], back); got != c.text {
 				t.Errorf("describe: got %q want %q", got, c.text)
 			}
 		})
@@ -72,8 +72,8 @@ func TestScheduleManualAndLegacy(t *testing.T) {
 		t.Errorf("legacy cron: %+v %v", c, err)
 	}
 	d, err := ParseSchedule("30 22 * * 1,2,3,4,5")
-	if err != nil || d.Describe() != "Mon–Fri at 22:30" {
-		t.Errorf("legacy daily cron: %q %v", d.Describe(), err)
+	if err != nil || describeSched(languages[0], d) != "Mon–Fri at 22:30" {
+		t.Errorf("legacy daily cron: %q %v", describeSched(languages[0], d), err)
 	}
 }
 
