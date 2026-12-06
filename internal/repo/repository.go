@@ -54,6 +54,9 @@ type Repository struct {
 	snapMu    sync.Mutex
 	snapCache map[string]cachedSnapshotFile
 	snapBytes int
+	treeMu    sync.Mutex
+	treeCache map[ID][]byte
+	treeBytes int
 	be        backend.Backend
 	cfg       Config
 	pol       chunker.Pol
@@ -1005,6 +1008,14 @@ func (r *Repository) LoadSnapshot(ctx context.Context, ref string) (*Snapshot, e
 		}
 		return sns[len(sns)-1], nil
 	}
+	// A full ID names the file: no listing of the folder is needed (one
+	// request less, and on S3 a listing is the slowest request there is).
+	if _, err := ParseID(ref); err == nil {
+		if sn, err := r.loadSnapshotFile(ctx, "snapshots/"+ref); err == nil {
+			return sn, nil
+		}
+		// Not there (or unreadable): the listing below gives the error.
+	}
 	names, err := r.be.List(ctx, "snapshots")
 	if err != nil {
 		return nil, err
@@ -1141,15 +1152,52 @@ func (r *Repository) SaveTree(ctx context.Context, t *Tree) (ID, error) {
 
 // LoadTree loads a directory tree blob.
 func (r *Repository) LoadTree(ctx context.Context, id ID) (*Tree, error) {
-	b, err := r.LoadBlob(ctx, TreeBlob, id)
-	if err != nil {
-		return nil, err
+	b, ok := r.cachedTree(id)
+	if !ok {
+		var err error
+		if b, err = r.LoadBlob(ctx, TreeBlob, id); err != nil {
+			return nil, err
+		}
+		r.cacheTree(id, b)
 	}
 	var t Tree
 	if err := json.Unmarshal(b, &t); err != nil {
 		return nil, fmt.Errorf("tree %s: %w", id.Short(), err)
 	}
 	return &t, nil
+}
+
+// treeCacheLimit bounds the folder listings (tree blobs) kept per repository.
+const treeCacheLimit = 32 << 20
+
+// A tree blob is named by the hash of its content and checked against it
+// when it is read, so what is kept for an ID can never go stale. Browsing a
+// backup (the console's file explorer) reads the same few trees again and
+// again, and each read is a request to the storage; the kept plain text is
+// parsed anew for every caller, so nobody shares or changes another's Tree.
+func (r *Repository) cachedTree(id ID) ([]byte, bool) {
+	r.treeMu.Lock()
+	defer r.treeMu.Unlock()
+	b, ok := r.treeCache[id]
+	return b, ok
+}
+
+func (r *Repository) cacheTree(id ID, data []byte) {
+	if len(data) > treeCacheLimit/4 {
+		return
+	}
+	r.treeMu.Lock()
+	defer r.treeMu.Unlock()
+	if _, ok := r.treeCache[id]; ok {
+		return
+	}
+	if r.treeCache == nil || r.treeBytes+len(data) > treeCacheLimit {
+		// Full: start over with what is read now, the folders the user
+		// is looking at.
+		r.treeCache, r.treeBytes = map[ID][]byte{}, 0
+	}
+	r.treeCache[id] = data
+	r.treeBytes += len(data)
 }
 
 // Close releases resources. It does not flush.
