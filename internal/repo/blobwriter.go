@@ -58,6 +58,11 @@ type blobJob struct {
 	data   []byte
 	stored []byte
 	rawLen int
+	// packed is the blob in the form it is stored in before sealing (zstd
+	// frame of rawLen bytes, or the data itself when rawLen is 0): set by
+	// SavePacked, so that the worker only seals it.
+	packed []byte
+	size   int // plain bytes counted in the statistics when packed is set
 	ready  chan struct{}
 }
 
@@ -183,6 +188,67 @@ func (w *BlobWriter) SaveHashed(ctx context.Context, t BlobType, id ID, data []b
 	}
 }
 
+// SavePacked is SaveHashed for a blob that is already in its stored form
+// (before sealing): data is the blob, packed is a zstd frame of the blob's data, which is rawLen
+// bytes long, or the data itself with rawLen 0. The caller has verified that
+// it matches id (a copy does, as it reads the blob). The data is not
+// compressed again, which is most of the cost of a copy. Without
+// compression in the repository the blob is stored as it came, which the
+// reader handles by the raw length the index gives.
+func (w *BlobWriter) SavePacked(ctx context.Context, t BlobType, id ID, data, packed []byte, rawLen int) (bool, error) {
+	if w.workers == 1 {
+		_, added, err := w.r.SaveBlob(ctx, t, data)
+		return added, err
+	}
+	if err := blobSizeOK(t, max(rawLen, len(packed))); err != nil {
+		return false, err
+	}
+	if err := w.failed(); err != nil {
+		return false, err
+	}
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	h := BlobHandle{Type: t, ID: id}
+	r := w.r
+
+	w.submitMu.Lock()
+	defer w.submitMu.Unlock()
+	if w.closed {
+		return false, errors.New("blob writer closed")
+	}
+	r.mu.Lock()
+	if _, ok := r.pending[h]; ok || r.idx.Reusable(h) {
+		r.stats.DupBlobs++
+		r.mu.Unlock()
+		return false, nil
+	}
+	r.pending[h] = struct{}{}
+	r.stats.NewBlobs++
+	size := rawLen
+	if rawLen == 0 {
+		size = len(packed)
+	}
+	r.stats.RawBytes += uint64(size)
+	r.mu.Unlock()
+
+	j := &blobJob{h: h, packed: append([]byte(nil), packed...), rawLen: rawLen, size: size, ready: make(chan struct{})}
+	select {
+	case w.order <- j:
+		w.jobs <- j // never blocks, see NewBlobWriter
+		return true, nil
+	case <-ctx.Done():
+		w.unreserveSize(j, size)
+		return false, ctx.Err()
+	case <-w.ctx.Done():
+		w.unreserveSize(j, size)
+		if err := w.failed(); err != nil {
+			return false, err
+		}
+		return false, w.ctx.Err()
+	}
+}
+
 // SaveTree stores a directory tree like Repository.SaveTree.
 func (w *BlobWriter) SaveTree(ctx context.Context, t *Tree) (ID, error) {
 	b, err := json.Marshal(t)
@@ -196,11 +262,19 @@ func (w *BlobWriter) SaveTree(ctx context.Context, t *Tree) (ID, error) {
 // unreserve undoes Save's bookkeeping for a blob that never reached a pack,
 // so that a later save of the same data stores it.
 func (w *BlobWriter) unreserve(j *blobJob) {
+	size := len(j.data)
+	if j.size > 0 {
+		size = j.size
+	}
+	w.unreserveSize(j, size)
+}
+
+func (w *BlobWriter) unreserveSize(j *blobJob, size int) {
 	r := w.r
 	r.mu.Lock()
 	delete(r.pending, j.h)
 	r.stats.NewBlobs--
-	r.stats.RawBytes -= uint64(len(j.data))
+	r.stats.RawBytes -= uint64(size)
 	r.mu.Unlock()
 }
 
@@ -208,7 +282,10 @@ func (w *BlobWriter) unreserve(j *blobJob) {
 func (w *BlobWriter) work() {
 	defer w.wg.Done()
 	for j := range w.jobs {
-		if w.ctx.Err() == nil {
+		if w.ctx.Err() == nil && j.packed != nil {
+			j.stored = w.r.seal(j.packed)
+			j.packed = nil
+		} else if w.ctx.Err() == nil {
 			var stored []byte
 			skip := w.noCompress || looksIncompressible(j.data)
 			if !skip {

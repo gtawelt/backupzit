@@ -335,11 +335,13 @@ func copyBlobs(ctx context.Context, src, dst *Repository, blobs []copyBlob, st *
 		}
 		for _, b := range r.blobs {
 			rel := uint64(b.loc.Offset) - r.off
-			data, err := src.decodeBlob(b.h.ID, b.h.Type, r.data[rel:rel+uint64(b.loc.Length)], b.loc.Raw)
+			data, opened, err := src.decodeBlobKeep(b.h.ID, b.h.Type, r.data[rel:rel+uint64(b.loc.Length)], b.loc.Raw)
 			if err != nil {
 				return fmt.Errorf("read blob %s: %w", b.h.ID.Short(), err)
 			}
-			_, added, err := bw.SaveHashed(ctx, b.h.Type, b.h.ID, data)
+			// The blob was verified (decrypted, unpacked, hashed): its
+			// compressed form goes to dst as it is, only sealed anew.
+			added, err := bw.SavePacked(ctx, b.h.Type, b.h.ID, data, opened, int(b.loc.Raw))
 			if err != nil {
 				return err
 			}
