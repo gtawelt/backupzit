@@ -32,6 +32,7 @@ import (
 	"github.com/max-zit/backupzit/internal/imaging"
 	"github.com/max-zit/backupzit/internal/repo"
 	"github.com/max-zit/backupzit/internal/restorer"
+	"github.com/max-zit/backupzit/internal/syslogsend"
 	"github.com/max-zit/backupzit/internal/units"
 )
 
@@ -71,7 +72,7 @@ type Server struct {
 	upd      *updater
 	access   webAccessCache
 	// syslog sends audit entries out; auditState is the last chain check.
-	syslog     *syslogSender
+	syslog     *syslogsend.Sender
 	auditState atomic.Pointer[AuditIntegrity]
 	dataDir    string
 	log        *slog.Logger

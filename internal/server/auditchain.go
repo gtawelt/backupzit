@@ -4,19 +4,18 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
-	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"os"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/max-zit/backupzit/internal/syslogsend"
 )
 
 // Tamper-evident audit log. Every entry carries a hash over its content and
@@ -172,26 +171,7 @@ func (s *Store) readAuditHead() (auditHead, bool) {
 const settingAuditSyslog = "audit_syslog"
 
 // AuditSyslog sends every audit entry to a syslog server (RFC 5424).
-type AuditSyslog struct {
-	Address  string `json:"address,omitempty"`  // host:port
-	Protocol string `json:"protocol,omitempty"` // udp, tcp or tls
-}
-
-func (a *AuditSyslog) Validate() error {
-	if a.Address == "" {
-		return nil
-	}
-	host, port, err := net.SplitHostPort(a.Address)
-	if err != nil || host == "" || port == "" {
-		return errors.New("enter the syslog server as host:port, e.g. siem.example.com:514")
-	}
-	switch a.Protocol {
-	case "udp", "tcp", "tls":
-	default:
-		return errors.New("choose UDP, TCP or TLS for the syslog server")
-	}
-	return nil
-}
+type AuditSyslog = syslogsend.Config
 
 // syslogLine formats an entry as an RFC 5424 message (facility auth,
 // severity notice) with the chain hash, so the copy can be compared.
@@ -202,121 +182,22 @@ func syslogLine(host string, e AuditEntry) string {
 		strings.ReplaceAll(e.Detail, "\n", " "))
 }
 
-type syslogSender struct {
-	mu   sync.Mutex
-	cfg  AuditSyslog
-	conn net.Conn
-	q    chan AuditEntry
-	log  func(msg string, kv ...any)
-}
-
-func (x *syslogSender) send(line string) error {
-	x.mu.Lock()
-	defer x.mu.Unlock()
-	if x.cfg.Address == "" {
-		return nil
-	}
-	if x.conn != nil && x.cfg.Protocol != "udp" && !streamOpen(x.conn) {
-		_ = x.conn.Close() // the server closed it: a write would be lost
-		x.conn = nil
-	}
-	if x.conn == nil {
-		var c net.Conn
-		var err error
-		switch x.cfg.Protocol {
-		case "tls":
-			// Assigned through c: a failed tls dial returns a nil *tls.Conn,
-			// which would be a non-nil net.Conn.
-			var tc *tls.Conn
-			tc, err = tls.DialWithDialer(&net.Dialer{Timeout: 10 * time.Second}, "tcp", x.cfg.Address, &tls.Config{MinVersion: tls.VersionTLS12})
-			if err == nil {
-				c = tc
-			}
-		default:
-			c, err = net.DialTimeout(x.cfg.Protocol, x.cfg.Address, 10*time.Second)
-		}
-		if err != nil {
-			return err
-		}
-		x.conn = c
-	}
-	msg := line
-	if x.cfg.Protocol != "udp" {
-		msg = fmt.Sprintf("%d %s", len(line), line) // octet counting (RFC 6587)
-	}
-	_ = x.conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
-	if _, err := x.conn.Write([]byte(msg)); err != nil {
-		_ = x.conn.Close()
-		x.conn = nil
-		return err
-	}
-	return nil
-}
-
-// streamOpen reports whether the syslog server still keeps the connection
-// open. Syslog servers never send, so a read that times out means open; a
-// write to a connection the server closed would succeed and be lost.
-func streamOpen(c net.Conn) bool {
-	_ = c.SetReadDeadline(time.Now().Add(time.Millisecond))
-	_, err := c.Read(make([]byte, 1))
-	_ = c.SetReadDeadline(time.Time{})
-	var ne net.Error
-	return errors.As(err, &ne) && ne.Timeout()
-}
-
-func (x *syslogSender) configure(c AuditSyslog) {
-	x.mu.Lock()
-	if x.conn != nil && x.cfg != c {
-		_ = x.conn.Close()
-		x.conn = nil
-	}
-	x.cfg = c
-	x.mu.Unlock()
-}
-
-func (x *syslogSender) run(ctx context.Context, host string) {
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case e := <-x.q:
-			// Keep the entry until the server takes it; newer entries wait
-			// in the queue meanwhile (the database keeps them in any case).
-			for wait := time.Second; ; wait = min(2*wait, time.Minute) {
-				err := x.send(syslogLine(host, e))
-				if err == nil {
-					break
-				}
-				if wait == time.Second {
-					x.log("audit log: syslog server not reachable", "err", err)
-				}
-				select {
-				case <-ctx.Done():
-					return
-				case <-time.After(wait):
-				}
-			}
-		}
-	}
-}
-
 // StartAuditChain keeps the chain's head next to the secrets key, checks
 // the chain at the start and daily, and sends entries to the syslog
 // server (Settings → Sign-in & security).
 func (s *Server) StartAuditChain(ctx context.Context, dataDir string) {
 	s.store.auditHeadFile = dataDir + string(os.PathSeparator) + "audit-head.json"
 	host := hostname()
-	s.syslog = &syslogSender{q: make(chan AuditEntry, 1000), log: s.log.Warn}
+	s.syslog = syslogsend.New(1000, s.log.Warn)
 	var c AuditSyslog
 	_ = s.store.GetSetting(ctx, settingAuditSyslog, &c)
-	s.syslog.configure(c)
+	s.syslog.Configure(c)
 	s.store.auditSink = func(e AuditEntry) {
-		select {
-		case s.syslog.q <- e:
-		default: // the server is slow or down: the database keeps the entry
-		}
+		// If the server is slow or down the queue fills and the entry is
+		// dropped here: the database keeps it in any case.
+		s.syslog.Enqueue(syslogLine(host, e))
 	}
-	go s.syslog.run(ctx, host)
+	go s.syslog.Run(ctx)
 	go func() {
 		for {
 			res := s.store.VerifyAudit(ctx)
@@ -380,11 +261,11 @@ func (s *Server) handleSettingsAuditSyslog(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if s.syslog != nil {
-		s.syslog.configure(c)
+		s.syslog.Configure(c)
 	}
 	s.audit(r, "settings.audit_syslog", "syslog %s %s", c.Protocol, c.Address)
 	if c.Address != "" && s.syslog != nil {
-		if err := s.syslog.send(syslogLine(hostname(), AuditEntry{At: time.Now().UTC(), Action: "audit.test", Detail: "test message from the BackupZit console"})); err != nil {
+		if err := s.syslog.Send(syslogLine(hostname(), AuditEntry{At: time.Now().UTC(), Action: "audit.test", Detail: "test message from the BackupZit console"})); err != nil {
 			redirectErr(w, r, back, fmt.Errorf("saved, but the syslog server did not take the test message: %w", err))
 			return
 		}
