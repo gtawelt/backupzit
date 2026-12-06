@@ -6,13 +6,13 @@
 {{if eq .Data.Tab "chat"}}{{with .Data.Chat}}
 <div class="panel">
   <h2>{{template "icon" "activity"}} {{T "Chat & webhooks"}}</h2>
-  <p class="muted">{{T "Besides email, run results can go to a Slack or Microsoft Teams channel, or as JSON to any HTTP endpoint (ticket system, monitoring, automation). Each channel has its own choice of results. Unusual backups (possible ransomware) count as failures."}}</p>
+  <p class="muted">{{T "Besides email, run results can go to a Slack or Microsoft Teams channel, or as JSON to any HTTP endpoint (ticket system, monitoring, automation). Each channel has its own choice of results. Unusual backups (possible ransomware) count as failures."}} {{T "Discord, Telegram and ntfy (push messages to your phone) work too."}}</p>
   {{if .Channels}}
   <div class="table-wrap"><table>
     <tr><th>{{T "Channel"}}</th><th>{{T "Type"}}</th><th>{{T "Sends"}}</th><th></th></tr>
     {{range .Channels}}<tr>
       <td><b>{{.Name}}</b></td>
-      <td>{{if eq .Kind "slack"}}{{T "Slack"}}{{else if eq .Kind "teams"}}{{T "Microsoft Teams"}}{{else}}{{T "Webhook"}}{{if .Secret}} <span class="muted small">{{T "(signed)"}}</span>{{end}}{{end}}</td>
+      <td>{{if eq .Kind "slack"}}{{T "Slack"}}{{else if eq .Kind "teams"}}{{T "Microsoft Teams"}}{{else if eq .Kind "discord"}}{{T "Discord"}}{{else if eq .Kind "telegram"}}{{T "Telegram"}}{{else if eq .Kind "ntfy"}}{{T "ntfy"}}{{else}}{{T "Webhook"}}{{if .Secret}} <span class="muted small">{{T "(signed)"}}</span>{{end}}{{end}}</td>
       <td><form method="post" action="/settings/chat" class="inline">
         <input type="hidden" name="action" value="update"><input type="hidden" name="id" value="{{.ID}}">
         <label class="check"><input type="checkbox" name="on_failure" {{if .OnFailure}}checked{{end}}> {{T "failures"}}</label>
@@ -29,9 +29,9 @@
     <input type="hidden" name="action" value="add">
     <div class="row">
       <label>{{T "Name"}} <input name="name" required placeholder="{{T "#backups"}}"></label>
-      <label>{{T "Type"}} <select name="kind"><option value="slack">{{T "Slack"}}</option><option value="teams">{{T "Microsoft Teams"}}</option><option value="webhook">{{T "Webhook (JSON)"}}</option></select></label>
+      <label>{{T "Type"}} <select name="kind"><option value="slack">{{T "Slack"}}</option><option value="teams">{{T "Microsoft Teams"}}</option><option value="discord">{{T "Discord"}}</option><option value="telegram">{{T "Telegram"}}</option><option value="ntfy">{{T "ntfy"}}</option><option value="webhook">{{T "Webhook (JSON)"}}</option></select></label>
     </div>
-    <label>{{T "Webhook URL"}} <small>{{T "Slack: an incoming webhook (https://hooks.slack.com/services/…). Teams: a channel workflow \"Post to a channel when a webhook request is received\". Webhook: any URL that accepts a JSON POST."}}</small><input name="url" required></label>
+    <label>{{T "Webhook URL"}} <small>{{T "Slack: an incoming webhook (https://hooks.slack.com/services/…). Teams: a channel workflow \"Post to a channel when a webhook request is received\". Webhook: any URL that accepts a JSON POST."}} {{T "Discord: a channel webhook (https://discord.com/api/webhooks/…). Telegram: https://api.telegram.org/bot<token>/sendMessage?chat_id=<id>. ntfy: the topic URL (https://ntfy.sh/<topic>), a token for protected topics goes into the secret field."}}</small><input name="url" required></label>
     <label>{{T "Signing secret"}} <small>{{T "webhook only, optional: the request then carries"}} <code>X-BackupZit-Signature: sha256=…</code>{{T ", an HMAC-SHA256 of the body with this secret"}}</small><input name="secret" autocomplete="off"></label>
     <div class="row">
       <label class="check"><input type="checkbox" name="on_failure" checked> {{T "Failures"}}</label>

@@ -2603,5 +2603,11 @@
   "Restore tested": "已测试恢复",
   "the last restore test failed": "上次恢复测试失败",
   "no successful restore test yet": "尚无成功的恢复测试",
-  "last successful restore test %s ago": "上次成功的恢复测试在%s前"
+  "last successful restore test %s ago": "上次成功的恢复测试在%s前",
+  "Slack, Teams, Discord, Telegram, ntfy, any HTTP endpoint": "Slack、Teams、Discord、Telegram、ntfy、任意 HTTP 端点",
+  "Discord, Telegram and ntfy (push messages to your phone) work too.": "也支持 Discord、Telegram 和 ntfy(推送到手机)。",
+  "Discord: a channel webhook (https://discord.com/api/webhooks/…). Telegram: https://api.telegram.org/bot<token>/sendMessage?chat_id=<id>. ntfy: the topic URL (https://ntfy.sh/<topic>), a token for protected topics goes into the secret field.": "Discord:频道 Webhook(https://discord.com/api/webhooks/…)。Telegram:https://api.telegram.org/bot<令牌>/sendMessage?chat_id=<id>。ntfy:主题 URL(https://ntfy.sh/<主题>);受保护主题的令牌填入密钥字段。",
+  "Discord": "Discord",
+  "Telegram": "Telegram",
+  "ntfy": "ntfy"
 }

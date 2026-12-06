@@ -2603,5 +2603,11 @@
   "Restore tested": "復元テスト",
   "the last restore test failed": "前回の復元テストが失敗しました",
   "no successful restore test yet": "成功した復元テストはまだありません",
-  "last successful restore test %s ago": "最後に成功した復元テストは%s前です"
+  "last successful restore test %s ago": "最後に成功した復元テストは%s前です",
+  "Slack, Teams, Discord, Telegram, ntfy, any HTTP endpoint": "Slack、Teams、Discord、Telegram、ntfy、任意の HTTP エンドポイント",
+  "Discord, Telegram and ntfy (push messages to your phone) work too.": "Discord、Telegram、ntfy(スマートフォンへのプッシュ通知)も使えます。",
+  "Discord: a channel webhook (https://discord.com/api/webhooks/…). Telegram: https://api.telegram.org/bot<token>/sendMessage?chat_id=<id>. ntfy: the topic URL (https://ntfy.sh/<topic>), a token for protected topics goes into the secret field.": "Discord: チャンネルの Webhook(https://discord.com/api/webhooks/…)。Telegram: https://api.telegram.org/bot<トークン>/sendMessage?chat_id=<id>。ntfy: トピックの URL(https://ntfy.sh/<トピック>)。保護されたトピックのトークンはシークレット欄に入力します。",
+  "Discord": "Discord",
+  "Telegram": "Telegram",
+  "ntfy": "ntfy"
 }

@@ -2603,5 +2603,11 @@
   "Restore tested": "Restauração testada",
   "the last restore test failed": "o último teste de restauração falhou",
   "no successful restore test yet": "ainda nenhum teste de restauração bem-sucedido",
-  "last successful restore test %s ago": "último teste de restauração bem-sucedido há %s"
+  "last successful restore test %s ago": "último teste de restauração bem-sucedido há %s",
+  "Slack, Teams, Discord, Telegram, ntfy, any HTTP endpoint": "Slack, Teams, Discord, Telegram, ntfy, qualquer endpoint HTTP",
+  "Discord, Telegram and ntfy (push messages to your phone) work too.": "Discord, Telegram e ntfy (notificações push no telemóvel) também funcionam.",
+  "Discord: a channel webhook (https://discord.com/api/webhooks/…). Telegram: https://api.telegram.org/bot<token>/sendMessage?chat_id=<id>. ntfy: the topic URL (https://ntfy.sh/<topic>), a token for protected topics goes into the secret field.": "Discord: um webhook de canal (https://discord.com/api/webhooks/…). Telegram: https://api.telegram.org/bot<token>/sendMessage?chat_id=<id>. ntfy: o URL do tópico (https://ntfy.sh/<tópico>); um token para tópicos protegidos vai no campo secreto.",
+  "Discord": "Discord",
+  "Telegram": "Telegram",
+  "ntfy": "ntfy"
 }

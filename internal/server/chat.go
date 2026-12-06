@@ -23,17 +23,19 @@ import (
 )
 
 // Chat and webhook notifications: besides email, run results go to Slack,
-// Microsoft Teams or any HTTP endpoint (generic JSON webhook).
+// Microsoft Teams, Discord, Telegram, ntfy (push to the phone) or any HTTP
+// endpoint (generic JSON webhook).
 
 const settingChat = "chat_channels"
 
-// ChatChannel is one Slack, Teams or webhook destination.
+// ChatChannel is one Slack, Teams, Discord, Telegram, ntfy or webhook
+// destination.
 type ChatChannel struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
-	Kind      string `json:"kind"` // slack | teams | webhook
+	Kind      string `json:"kind"` // slack | teams | discord | telegram | ntfy | webhook
 	URL       string `json:"url"`
-	Secret    string `json:"secret,omitempty"` // webhook: HMAC-SHA256 signing key
+	Secret    string `json:"secret,omitempty"` // webhook: HMAC-SHA256 signing key; ntfy: access token
 	OnFailure bool   `json:"on_failure"`
 	OnWarning bool   `json:"on_warning"`
 	OnSuccess bool   `json:"on_success"`
@@ -50,15 +52,26 @@ func (c *ChatChannel) Validate() error {
 		return errors.New("give the channel a name")
 	}
 	switch c.Kind {
-	case "slack", "teams", "webhook":
+	case "slack", "teams", "discord", "telegram", "ntfy", "webhook":
 	default:
-		return errors.New("choose Slack, Microsoft Teams or webhook")
+		return errors.New("choose Slack, Microsoft Teams, Discord, Telegram, ntfy or webhook")
 	}
 	u, err := url.Parse(c.URL)
-	if err != nil || u.Host == "" || (u.Scheme != "https" && !(u.Scheme == "http" && c.Kind == "webhook")) {
+	plainHTTP := c.Kind == "webhook" || c.Kind == "ntfy" // internal servers are common
+	if err != nil || u.Host == "" || (u.Scheme != "https" && !(u.Scheme == "http" && plainHTTP)) {
 		return errors.New("enter the webhook URL (https://…)")
 	}
-	if c.Kind != "webhook" {
+	switch c.Kind {
+	case "telegram":
+		if u.Query().Get("chat_id") == "" {
+			return errors.New("the Telegram URL needs the chat: https://api.telegram.org/bot<token>/sendMessage?chat_id=<id>")
+		}
+	case "ntfy":
+		if strings.Trim(u.Path, "/") == "" || strings.Contains(strings.Trim(u.Path, "/"), "/") {
+			return errors.New("the ntfy URL is the topic: https://ntfy.sh/<topic>")
+		}
+	}
+	if c.Kind != "webhook" && c.Kind != "ntfy" {
 		c.Secret = ""
 	}
 	return nil
@@ -176,6 +189,16 @@ func (n *Notifier) sendChat(ctx context.Context, l *language, c ChatChannel, r R
 	title = strings.TrimPrefix(title, "[BackupZit] ")
 	var body []byte
 	switch c.Kind {
+	case "discord", "telegram", "ntfy":
+		text := ""
+		if r.Message != "" {
+			text = r.Message
+		}
+		if r.Anomaly != "" {
+			text += "\n" + l.T("Unusual backup:") + " " + l.T("%s — retention of the job is paused.", r.Anomaly)
+		}
+		alert := r.Status != api.StatusSuccess || r.Anomaly != ""
+		return postPlain(ctx, c, title, strings.TrimSpace(text), link, l.T("Open in BackupZit"), alert)
 	case "slack":
 		icon := map[string]string{api.StatusFailed: ":red_circle:", api.StatusWarning: ":large_yellow_circle:", api.StatusSuccess: ":large_green_circle:"}[r.Status]
 		if r.Anomaly != "" {
@@ -232,6 +255,8 @@ func (n *Notifier) sendChatText(ctx context.Context, l *language, c ChatChannel,
 	}
 	var body []byte
 	switch c.Kind {
+	case "discord", "telegram", "ntfy":
+		return postPlain(ctx, c, title, text, link, l.T("Open in BackupZit"), true)
 	case "slack":
 		msg := ":warning: *" + slackEscape(title) + "*\n" + slackEscape(text)
 		if link != "" {
@@ -258,20 +283,89 @@ func (n *Notifier) sendChatText(ctx context.Context, l *language, c ChatChannel,
 	return postChat(ctx, c, body)
 }
 
+// postPlain sends a title and text to the channels that take plain messages
+// (Discord, Telegram, ntfy). Nothing in them is formatted, so a job name or
+// message cannot become a link, a mention or markup in the channel.
+func postPlain(ctx context.Context, c ChatChannel, title, text, link, linkTitle string, alert bool) error {
+	body, target := plainPayload(c, title, text, link, linkTitle, alert)
+	return postTo(ctx, c, target, body)
+}
+
+func plainPayload(c ChatChannel, title, text, link, linkTitle string, alert bool) ([]byte, string) {
+	msg := title
+	if text != "" {
+		msg += "\n" + text
+	}
+	target := c.URL
+	var body []byte
+	switch c.Kind {
+	case "discord":
+		if link != "" {
+			msg += "\n" + linkTitle + ": " + link
+		}
+		// No mentions (@everyone, roles) from a job name or message.
+		body, _ = json.Marshal(map[string]any{"content": clipRunes(msg, 2000), "allowed_mentions": map[string]any{"parse": []string{}}})
+	case "telegram":
+		if link != "" {
+			msg += "\n" + linkTitle + ": " + link
+		}
+		body, _ = json.Marshal(map[string]any{"text": clipRunes(msg, 4000), "disable_web_page_preview": true})
+	case "ntfy":
+		// ntfy's JSON publishing goes to the server root with the topic in
+		// the body, which keeps titles in any language intact.
+		u, _ := url.Parse(c.URL)
+		topic := strings.Trim(u.Path, "/")
+		u.Path, u.RawQuery, u.Fragment = "/", "", ""
+		target = u.String()
+		m := map[string]any{"topic": topic, "title": title, "message": clipRunes(text, 4000), "priority": 3, "tags": []string{"white_check_mark"}}
+		if text == "" {
+			m["message"] = title
+		}
+		if alert {
+			m["priority"], m["tags"] = 4, []string{"warning"}
+		}
+		if link != "" {
+			m["click"] = link
+		}
+		body, _ = json.Marshal(m)
+	}
+	return body, target
+}
+
+func clipRunes(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n-1]) + "…"
+	}
+	return s
+}
+
 func postChat(ctx context.Context, c ChatChannel, body []byte) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.URL, bytes.NewReader(body))
+	return postTo(ctx, c, c.URL, body)
+}
+
+func postTo(ctx context.Context, c ChatChannel, target string, body []byte) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "BackupZit")
-	if c.Secret != "" {
+	if c.Kind == "ntfy" {
+		if c.Secret != "" {
+			req.Header.Set("Authorization", "Bearer "+c.Secret)
+		}
+	} else if c.Secret != "" {
 		m := hmac.New(sha256.New, []byte(c.Secret))
 		m.Write(body)
 		req.Header.Set("X-BackupZit-Signature", "sha256="+hex.EncodeToString(m.Sum(nil)))
 	}
 	resp, err := chatClient.Do(req)
 	if err != nil {
+		// The URL of a Telegram channel holds the bot token: keep it out of logs.
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			err = fmt.Errorf("%s: %s: %w", c.Name, ue.Op, ue.Err)
+		}
 		return err
 	}
 	defer resp.Body.Close()

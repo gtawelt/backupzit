@@ -2603,5 +2603,11 @@
   "Restore tested": "Vraćanje testirano",
   "the last restore test failed": "poslednji test vraćanja nije uspeo",
   "no successful restore test yet": "još nema uspešnog testa vraćanja",
-  "last successful restore test %s ago": "poslednji uspešan test vraćanja pre %s"
+  "last successful restore test %s ago": "poslednji uspešan test vraćanja pre %s",
+  "Slack, Teams, Discord, Telegram, ntfy, any HTTP endpoint": "Slack, Teams, Discord, Telegram, ntfy, bilo koja HTTP adresa",
+  "Discord, Telegram and ntfy (push messages to your phone) work too.": "Rade i Discord, Telegram i ntfy (push poruke na telefon).",
+  "Discord: a channel webhook (https://discord.com/api/webhooks/…). Telegram: https://api.telegram.org/bot<token>/sendMessage?chat_id=<id>. ntfy: the topic URL (https://ntfy.sh/<topic>), a token for protected topics goes into the secret field.": "Discord: webhook kanala (https://discord.com/api/webhooks/…). Telegram: https://api.telegram.org/bot<token>/sendMessage?chat_id=<id>. ntfy: URL teme (https://ntfy.sh/<tema>); token za zaštićene teme ide u polje tajne.",
+  "Discord": "Discord",
+  "Telegram": "Telegram",
+  "ntfy": "ntfy"
 }

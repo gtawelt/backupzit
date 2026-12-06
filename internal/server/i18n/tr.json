@@ -2603,5 +2603,11 @@
   "Restore tested": "Geri yükleme test edildi",
   "the last restore test failed": "son geri yükleme testi başarısız oldu",
   "no successful restore test yet": "henüz başarılı bir geri yükleme testi yok",
-  "last successful restore test %s ago": "son başarılı geri yükleme testi %s önce"
+  "last successful restore test %s ago": "son başarılı geri yükleme testi %s önce",
+  "Slack, Teams, Discord, Telegram, ntfy, any HTTP endpoint": "Slack, Teams, Discord, Telegram, ntfy, herhangi bir HTTP uç noktası",
+  "Discord, Telegram and ntfy (push messages to your phone) work too.": "Discord, Telegram ve ntfy de (telefona anlık bildirim) çalışır.",
+  "Discord: a channel webhook (https://discord.com/api/webhooks/…). Telegram: https://api.telegram.org/bot<token>/sendMessage?chat_id=<id>. ntfy: the topic URL (https://ntfy.sh/<topic>), a token for protected topics goes into the secret field.": "Discord: bir kanal webhook'u (https://discord.com/api/webhooks/…). Telegram: https://api.telegram.org/bot<token>/sendMessage?chat_id=<id>. ntfy: konu URL'si (https://ntfy.sh/<konu>); korumalı konular için jeton gizli alana yazılır.",
+  "Discord": "Discord",
+  "Telegram": "Telegram",
+  "ntfy": "ntfy"
 }
