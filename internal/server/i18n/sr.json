@@ -2599,5 +2599,9 @@
   "Show the key": "Prikaži ključ",
   "of the storage target (address and access credentials) and the": "skladišta (adresa i pristupni podaci) i",
   "console backup key": "ključ bekapa konzole",
-  "(above).": "(gore)."
+  "(above).": "(gore).",
+  "Restore tested": "Vraćanje testirano",
+  "the last restore test failed": "poslednji test vraćanja nije uspeo",
+  "no successful restore test yet": "još nema uspešnog testa vraćanja",
+  "last successful restore test %s ago": "poslednji uspešan test vraćanja pre %s"
 }

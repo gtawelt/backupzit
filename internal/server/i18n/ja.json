@@ -2599,5 +2599,9 @@
   "Show the key": "キーを表示",
   "of the storage target (address and access credentials) and the": "ストレージの（アドレスとアクセス情報）と",
   "console backup key": "コンソール バックアップのキー",
-  "(above).": "（上記）。"
+  "(above).": "（上記）。",
+  "Restore tested": "復元テスト",
+  "the last restore test failed": "前回の復元テストが失敗しました",
+  "no successful restore test yet": "成功した復元テストはまだありません",
+  "last successful restore test %s ago": "最後に成功した復元テストは%s前です"
 }

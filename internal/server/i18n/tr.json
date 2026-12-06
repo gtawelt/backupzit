@@ -2599,5 +2599,9 @@
   "Show the key": "Anahtarı göster",
   "of the storage target (address and access credentials) and the": "depolamanın (adres ve erişim bilgileri) ve",
   "console backup key": "konsol yedeği anahtarı",
-  "(above).": "(yukarıda)."
+  "(above).": "(yukarıda).",
+  "Restore tested": "Geri yükleme test edildi",
+  "the last restore test failed": "son geri yükleme testi başarısız oldu",
+  "no successful restore test yet": "henüz başarılı bir geri yükleme testi yok",
+  "last successful restore test %s ago": "son başarılı geri yükleme testi %s önce"
 }

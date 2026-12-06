@@ -2599,5 +2599,9 @@
   "Show the key": "Sleutel tonen",
   "of the storage target (address and access credentials) and the": "van de opslag (adres en toegangsgegevens) en de",
   "console backup key": "sleutel van de consoleback-up",
-  "(above).": "(hierboven)."
+  "(above).": "(hierboven).",
+  "Restore tested": "Herstel getest",
+  "the last restore test failed": "de laatste hersteltest is mislukt",
+  "no successful restore test yet": "nog geen geslaagde hersteltest",
+  "last successful restore test %s ago": "laatste geslaagde hersteltest %s geleden"
 }

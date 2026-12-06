@@ -2599,5 +2599,9 @@
   "Show the key": "Schlüssel anzeigen",
   "of the storage target (address and access credentials) and the": "des Speichers (Adresse und Zugangsdaten) und den",
   "console backup key": "Schlüssel der Konsolensicherung",
-  "(above).": "(oben)."
+  "(above).": "(oben).",
+  "Restore tested": "Wiederherstellung getestet",
+  "the last restore test failed": "der letzte Wiederherstellungstest ist fehlgeschlagen",
+  "no successful restore test yet": "noch kein erfolgreicher Wiederherstellungstest",
+  "last successful restore test %s ago": "letzter erfolgreicher Wiederherstellungstest vor %s"
 }

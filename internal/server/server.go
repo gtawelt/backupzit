@@ -1446,6 +1446,9 @@ func (s *Server) handleJob(w http.ResponseWriter, r *http.Request, user string) 
 			data["ProtectedSQL"] = d
 		}
 	}
+	if tests, err := s.store.latestRestoreTests(r.Context()); err == nil {
+		data["RestoreTest"] = tests[j.ID]
+	}
 	// The yearly rule waits for the agent of the job to be updated (#77).
 	if j.Retention.KeepYearly > 0 {
 		if a, err := s.store.GetAgent(r.Context(), j.AgentID); err == nil && agentOlder(a, agentcap.YearlyRetention) {

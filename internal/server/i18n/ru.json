@@ -2599,5 +2599,9 @@
   "Show the key": "Показать ключ",
   "of the storage target (address and access credentials) and the": "хранилища (адрес и учётные данные) и",
   "console backup key": "ключ резервной копии консоли",
-  "(above).": "(выше)."
+  "(above).": "(выше).",
+  "Restore tested": "Восстановление проверено",
+  "the last restore test failed": "последняя проверка восстановления не удалась",
+  "no successful restore test yet": "успешных проверок восстановления пока нет",
+  "last successful restore test %s ago": "последняя успешная проверка восстановления %s назад"
 }
