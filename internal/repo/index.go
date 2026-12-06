@@ -88,12 +88,7 @@ func (x *Index) Reusable(h BlobHandle) bool {
 func (x *Index) addPack(pack ID, blobs []PackedBlob) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	no, ok := x.packNo[pack]
-	if !ok {
-		no = uint32(len(x.packIDs))
-		x.packIDs = append(x.packIDs, pack)
-		x.packNo[pack] = no
-	}
+	no := x.numberOf(pack)
 	_, newRec := x.recovered[pack]
 	for _, b := range blobs {
 		h := BlobHandle{Type: b.Type, ID: b.ID}
@@ -110,6 +105,18 @@ func (x *Index) addPack(pack ID, blobs []PackedBlob) {
 	}
 }
 
+// numberOf returns the number of a pack, giving it the next one when the
+// index does not know it yet (x.mu held).
+func (x *Index) numberOf(pack ID) uint32 {
+	if no, ok := x.packNo[pack]; ok {
+		return no
+	}
+	no := uint32(len(x.packIDs)) // #nosec G115 -- a repository does not hold four billion packs
+	x.packIDs = append(x.packIDs, pack)
+	x.packNo[pack] = no
+	return no
+}
+
 // location turns a slot into the Location callers see (x.mu held).
 func (x *Index) location(l slot) Location {
 	return Location{Pack: x.packIDs[l.pack], Offset: l.Offset, Length: l.Length, Raw: l.Raw}
@@ -119,12 +126,7 @@ func (x *Index) location(l slot) Location {
 func (x *Index) setLocation(h BlobHandle, loc Location) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	no, ok := x.packNo[loc.Pack]
-	if !ok {
-		no = uint32(len(x.packIDs))
-		x.packIDs = append(x.packIDs, loc.Pack)
-		x.packNo[loc.Pack] = no
-	}
+	no := x.numberOf(loc.Pack)
 	x.blobs[h] = slot{pack: no, Offset: loc.Offset, Length: loc.Length, Raw: loc.Raw}
 }
 
