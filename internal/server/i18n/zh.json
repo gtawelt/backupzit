@@ -2599,5 +2599,8 @@
   "Show the key": "显示密钥",
   "of the storage target (address and access credentials) and the": "存储的（地址和访问凭据）以及",
   "console backup key": "控制台备份密钥",
-  "(above).": "（见上文）。"
+  "(above).": "（见上文）。",
+  "Restore the lost data from the copy first": "先从副本恢复丢失的数据",
+  "The copy job %s holds copies of these backups. Repair reads what the damaged packs lost from there; only what the copy lacks stays lost.": "复制任务 %s 保存着这些备份的副本。修复会从那里读取损坏数据包丢失的内容；只有副本中也没有的内容才会保持丢失。",
+  "To restore lost data from a backup copy, repair needs a copy job with this job as its source, run by an agent that is up to date. Without one, repair can only take the damaged data out of the index.": "要从备份副本恢复丢失的数据，修复需要一个以此任务为源、并由最新代理运行的复制任务。没有它，修复只能把损坏的数据从索引中移除。"
 }

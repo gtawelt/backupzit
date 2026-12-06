@@ -174,6 +174,17 @@ func (s *Server) handleRepoRepair(w http.ResponseWriter, r *http.Request, _ stri
 		return
 	}
 	forget := r.FormValue("forget") == "on"
+	var cp *repairCopy
+	if r.FormValue("from_copy") == "on" {
+		if cp = s.store.repairCopyFor(r.Context(), run); cp == nil {
+			redirectErr(w, r, back, errNoRepairCopy)
+			return
+		}
+		if err := s.store.repairFromCopyAgentOK(r.Context(), cp); err != nil {
+			redirectErr(w, r, back, err)
+			return
+		}
+	}
 	if forget {
 		if s.store.repoRetentionHold(r.Context(), *run.TargetID, run.RepoURL) {
 			redirectErr(w, r, back, errRepairHold)
@@ -187,11 +198,11 @@ func (s *Server) handleRepoRepair(w http.ResponseWriter, r *http.Request, _ stri
 		if run.JobName != nil {
 			name = fmt.Sprintf("%s (data check %d)", *run.JobName, id)
 		}
-		if s.needsApproval(w, r, back, "repair.forget", id, name, nil) {
+		if s.needsApproval(w, r, back, "repair.forget", id, name, repairPayload{FromCopy: cp != nil}) {
 			return
 		}
 	}
-	rid, err := s.store.queueRepoRepair(r.Context(), run, forget)
+	rid, err := s.store.queueRepoRepair(r.Context(), run, forget, cp)
 	if errors.Is(err, pgx.ErrNoRows) {
 		redirectErr(w, r, back, errors.New("a check or repair of this storage is already queued"))
 		return
@@ -201,10 +212,12 @@ func (s *Server) handleRepoRepair(w http.ResponseWriter, r *http.Request, _ stri
 		return
 	}
 	msg := "Repair queued: the storage is checked again, then the damaged data packs leave the index."
-	if forget {
+	if cp != nil {
+		msg = "Repair queued: the storage is checked again, the lost data is restored from the copy, then the damaged data packs leave the index."
+	} else if forget {
 		msg = "Repair queued: the storage is checked again, then the damaged data packs leave the index and the backups that need their data are removed."
 	}
-	s.audit(r, "repo.repair", "run %d after data check %d (%d damaged packs, remove affected backups: %v)", rid, id, damagedPacks(run), forget)
+	s.audit(r, "repo.repair", "run %d after data check %d (%d damaged packs, remove affected backups: %v, restore from copy: %v)", rid, id, damagedPacks(run), forget, cp != nil)
 	redirectMsg(w, r, fmt.Sprintf("/runs/%d", rid), msg)
 }
 
@@ -229,7 +242,7 @@ func (s *Server) checkRepoRepair(ctx context.Context, run Run) error {
 
 // executeRepoRepairForget queues the approved repair that also removes the
 // affected backups (four-eyes approval "repair.forget").
-func (s *Server) executeRepoRepairForget(ctx context.Context, checkID int64) error {
+func (s *Server) executeRepoRepairForget(ctx context.Context, checkID int64, payload []byte) error {
 	run, err := s.store.GetRun(ctx, checkID)
 	if err != nil {
 		return err
@@ -240,7 +253,16 @@ func (s *Server) executeRepoRepairForget(ctx context.Context, checkID int64) err
 	if s.store.repoRetentionHold(ctx, *run.TargetID, run.RepoURL) {
 		return errRepairHold
 	}
-	if _, err := s.store.queueRepoRepair(ctx, run, true); errors.Is(err, pgx.ErrNoRows) {
+	var cp *repairCopy
+	if decodeRepairPayload(payload).FromCopy {
+		if cp = s.store.repairCopyFor(ctx, run); cp == nil {
+			return errNoRepairCopy
+		}
+		if err := s.store.repairFromCopyAgentOK(ctx, cp); err != nil {
+			return err
+		}
+	}
+	if _, err := s.store.queueRepoRepair(ctx, run, true, cp); errors.Is(err, pgx.ErrNoRows) {
 		return errors.New("a check or repair of this storage is already queued")
 	} else if err != nil {
 		return err
@@ -250,16 +272,25 @@ func (s *Server) executeRepoRepairForget(ctx context.Context, checkID int64) err
 
 // queueRepoRepair queues a repair of the repository of a data check, unless
 // a check or repair of it is queued or running (pgx.ErrNoRows).
-func (s *Store) queueRepoRepair(ctx context.Context, check Run, forget bool) (int64, error) {
+func (s *Store) queueRepoRepair(ctx context.Context, check Run, forget bool, cp *repairCopy) (int64, error) {
 	paths := []string{}
 	if forget {
-		paths = []string{repairForgetFlag}
+		paths = append(paths, repairForgetFlag)
+	}
+	// With a copy the copy job's agent runs the repair: it reaches both
+	// repositories (it reads one and writes the other when it copies).
+	agentID := check.AgentID
+	var srcTarget *int64
+	srcURL := ""
+	if cp != nil {
+		paths = append(paths, repairFromCopyFlag)
+		agentID, srcTarget, srcURL = cp.Job.AgentID, &cp.Target.ID, cp.URL
 	}
 	var rid int64
-	err := s.db.QueryRow(ctx, `INSERT INTO runs(agent_id, job_id, kind, trigger, repo_url, target_id, paths, notified)
-		SELECT $1,$2,'repo-repair','manual',$3,$4,$5,false
+	err := s.db.QueryRow(ctx, `INSERT INTO runs(agent_id, job_id, kind, trigger, repo_url, target_id, paths, notified, source_target_id, source_repo_url)
+		SELECT $1,$2,'repo-repair','manual',$3,$4,$5,false,$6,$7
 		WHERE NOT EXISTS (SELECT 1 FROM runs WHERE kind IN ('repo-check','repo-repair') AND target_id=$4 AND repo_url=$3 AND status IN ('queued','running'))
-		RETURNING id`, check.AgentID, *check.JobID, check.RepoURL, *check.TargetID, paths).Scan(&rid)
+		RETURNING id`, agentID, *check.JobID, check.RepoURL, *check.TargetID, paths, srcTarget, srcURL).Scan(&rid)
 	return rid, err
 }
 

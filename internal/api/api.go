@@ -315,6 +315,10 @@ type Run struct {
 	// Repair (KindRepoRepair): also remove the backups that need the data
 	// of the damaged packs, so that later checks pass again.
 	RepairForget bool `json:"repair_forget,omitempty"`
+	// RepairFromCopy: restore the data of the damaged packs from the copy
+	// in Source first (agents 0.71 and newer; the console sends it only to
+	// those).
+	RepairFromCopy bool `json:"repair_from_copy,omitempty"`
 
 	// Image backup: disk number and partitions (empty = whole disk).
 	ImageDisk       int   `json:"image_disk,omitempty"`

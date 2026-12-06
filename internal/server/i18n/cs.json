@@ -2599,5 +2599,8 @@
   "Show the key": "Zobrazit klíč",
   "of the storage target (address and access credentials) and the": "úložiště (adresa a přístupové údaje) a",
   "console backup key": "klíč zálohy konzole",
-  "(above).": "(výše)."
+  "(above).": "(výše).",
+  "Restore the lost data from the copy first": "Nejdřív obnovit ztracená data z kopie",
+  "The copy job %s holds copies of these backups. Repair reads what the damaged packs lost from there; only what the copy lacks stays lost.": "Úloha kopírování %s drží kopie těchto záloh. Oprava si odtud přečte, co poškozené balíky ztratily; ztracené zůstane jen to, co kopie nemá.",
+  "To restore lost data from a backup copy, repair needs a copy job with this job as its source, run by an agent that is up to date. Without one, repair can only take the damaged data out of the index.": "K obnovení ztracených dat ze zálohové kopie potřebuje oprava úlohu kopírování, která má tuto úlohu jako zdroj a běží na aktuálním agentovi. Bez ní může oprava poškozená data pouze odebrat z indexu."
 }

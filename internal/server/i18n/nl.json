@@ -2599,5 +2599,8 @@
   "Show the key": "Sleutel tonen",
   "of the storage target (address and access credentials) and the": "van de opslag (adres en toegangsgegevens) en de",
   "console backup key": "sleutel van de consoleback-up",
-  "(above).": "(hierboven)."
+  "(above).": "(hierboven).",
+  "Restore the lost data from the copy first": "Eerst de verloren gegevens uit de kopie herstellen",
+  "The copy job %s holds copies of these backups. Repair reads what the damaged packs lost from there; only what the copy lacks stays lost.": "De kopieertaak %s bewaart kopieën van deze back-ups. Herstel leest daar wat de beschadigde pakketten kwijt zijn; alleen wat de kopie niet heeft blijft verloren.",
+  "To restore lost data from a backup copy, repair needs a copy job with this job as its source, run by an agent that is up to date. Without one, repair can only take the damaged data out of the index.": "Om verloren gegevens uit een back-upkopie te herstellen, heeft herstel een kopieertaak nodig met deze taak als bron, uitgevoerd door een actuele agent. Zonder kopieertaak kan herstel de beschadigde gegevens alleen uit de index halen."
 }

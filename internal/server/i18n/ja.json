@@ -2599,5 +2599,8 @@
   "Show the key": "キーを表示",
   "of the storage target (address and access credentials) and the": "ストレージの（アドレスとアクセス情報）と",
   "console backup key": "コンソール バックアップのキー",
-  "(above).": "（上記）。"
+  "(above).": "（上記）。",
+  "Restore the lost data from the copy first": "まずコピーから失われたデータを復元する",
+  "The copy job %s holds copies of these backups. Repair reads what the damaged packs lost from there; only what the copy lacks stays lost.": "コピージョブ %s がこれらのバックアップのコピーを保持しています。修復は、破損したパックが失ったデータをそこから読み取ります。コピーにもないデータのみが失われたままになります。",
+  "To restore lost data from a backup copy, repair needs a copy job with this job as its source, run by an agent that is up to date. Without one, repair can only take the damaged data out of the index.": "バックアップのコピーから失われたデータを復元するには、このジョブをソースとし、最新のエージェントで実行されるコピージョブが必要です。ない場合、修復は破損したデータをインデックスから外すことしかできません。"
 }

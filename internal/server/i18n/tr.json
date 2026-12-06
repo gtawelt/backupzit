@@ -2599,5 +2599,8 @@
   "Show the key": "Anahtarı göster",
   "of the storage target (address and access credentials) and the": "depolamanın (adres ve erişim bilgileri) ve",
   "console backup key": "konsol yedeği anahtarı",
-  "(above).": "(yukarıda)."
+  "(above).": "(yukarıda).",
+  "Restore the lost data from the copy first": "Önce kayıp verileri kopyadan geri yükle",
+  "The copy job %s holds copies of these backups. Repair reads what the damaged packs lost from there; only what the copy lacks stays lost.": "%s kopyalama işi bu yedeklerin kopyalarını tutar. Onarım, hasarlı paketlerin kaybettiğini oradan okur; yalnızca kopyada olmayan kayıp kalır.",
+  "To restore lost data from a backup copy, repair needs a copy job with this job as its source, run by an agent that is up to date. Without one, repair can only take the damaged data out of the index.": "Kayıp verileri bir yedek kopyadan geri yüklemek için onarımın, bu işi kaynak alan ve güncel bir agent tarafından çalıştırılan bir kopyalama işine ihtiyacı vardır. Bu olmadan onarım hasarlı verileri yalnızca dizinden çıkarabilir."
 }

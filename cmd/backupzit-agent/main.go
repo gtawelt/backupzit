@@ -45,7 +45,7 @@ Files and folders:
   ls             List files in a snapshot
   restore        Restore files from a snapshot
   check          Verify repository integrity (--read-data reads everything)
-  repair         Take damaged data packs (found by reading everything) out of the index
+  repair         Take damaged data packs (found by reading everything) out of the index; --from-copy first restores their data from a copy
   snapshot remove  Remove snapshots and free the space only they used (--yes; without it, shows what would go)
   prune          Delete the data no snapshot uses (--yes; without it, shows what it would free)
                  Both are for repositories no console manages: in the console, remove backups there
@@ -137,25 +137,38 @@ func (rf *repoFlags) addVMBlockSizeFlag(fs *flag.FlagSet) {
 
 func addRepoFlags(fs *flag.FlagSet) *repoFlags {
 	rf := &repoFlags{}
-	fs.StringVar(&rf.location, "repo", os.Getenv("BACKUPZIT_REPO"), "repository location")
-	fs.StringVar(&rf.password, "password", os.Getenv("BACKUPZIT_PASSWORD"), "repository password / recovery key for encrypted repositories (prefer the environment variable)")
-	fs.StringVar(&rf.opts.SFTPPassword, "sftp-password", os.Getenv("BACKUPZIT_SFTP_PASSWORD"), "SFTP password")
-	fs.StringVar(&rf.opts.SFTPKeyFile, "sftp-key", os.Getenv("BACKUPZIT_SFTP_KEY"), "SSH private key file")
-	fs.StringVar(&rf.opts.SFTPHostKey, "sftp-hostkey", os.Getenv("BACKUPZIT_SFTP_HOSTKEY"), "expected host key fingerprint")
-	fs.BoolVar(&rf.opts.SFTPInsecure, "sftp-insecure", false, "do not verify the SFTP host key (testing only)")
-	fs.StringVar(&rf.opts.S3AccessKey, "s3-access-key", os.Getenv("BACKUPZIT_S3_ACCESS_KEY"), "S3 access key")
-	fs.StringVar(&rf.opts.S3SecretKey, "s3-secret-key", os.Getenv("BACKUPZIT_S3_SECRET_KEY"), "S3 secret key (prefer the environment variable)")
-	fs.StringVar(&rf.opts.S3Region, "s3-region", os.Getenv("BACKUPZIT_S3_REGION"), "S3 region")
-	fs.IntVar(&rf.opts.S3LockDays, "s3-lock-days", 0, "write objects immutable (S3 Object Lock, compliance mode) for this many days")
+	rf.register(fs, "", "BACKUPZIT_")
 	fs.StringVar(&rf.asOf, "as-of", "", "read the repository as it was at this time (read-only; S3 with Object Lock or hardened repository; e.g. 2026-10-01 or 2026-10-01T14:30), to recover after backups were deleted or overwritten")
 	fs.StringVar(&rf.asOf, "s3-as-of", "", "same as --as-of")
-	fs.StringVar(&rf.opts.HardenedKey, "hardened-key", os.Getenv("BACKUPZIT_HARDENED_KEY"), "hardened repository access key (prefer the environment variable)")
-	fs.StringVar(&rf.opts.HardenedFingerprint, "hardened-fingerprint", os.Getenv("BACKUPZIT_HARDENED_FINGERPRINT"), "hardened repository certificate fingerprint (SHA256:...)")
-	fs.StringVar(&rf.opts.SMBPassword, "smb-password", os.Getenv("BACKUPZIT_SMB_PASSWORD"), "SMB password (prefer the environment variable)")
-	fs.StringVar(&rf.opts.SMBDomain, "smb-domain", os.Getenv("BACKUPZIT_SMB_DOMAIN"), "SMB domain")
-	fs.StringVar(&rf.opts.AzureKey, "azure-key", os.Getenv("BACKUPZIT_AZURE_KEY"), "Azure storage account key (prefer the environment variable)")
-	fs.StringVar(&rf.opts.AzureSAS, "azure-sas", os.Getenv("BACKUPZIT_AZURE_SAS"), "Azure SAS token (prefer the environment variable)")
 	return rf
+}
+
+// addCopyRepoFlags registers the flags of a second repository (the copy a
+// repair reads from): --copy-repo, --copy-password, --copy-s3-access-key ...
+// with the environment variables BACKUPZIT_COPY_REPO ...
+func addCopyRepoFlags(fs *flag.FlagSet) *repoFlags {
+	rf := &repoFlags{}
+	rf.register(fs, "copy-", "BACKUPZIT_COPY_")
+	return rf
+}
+
+func (rf *repoFlags) register(fs *flag.FlagSet, p, env string) {
+	fs.StringVar(&rf.location, p+"repo", os.Getenv(env+"REPO"), "repository location")
+	fs.StringVar(&rf.password, p+"password", os.Getenv(env+"PASSWORD"), "repository password / recovery key for encrypted repositories (prefer the environment variable)")
+	fs.StringVar(&rf.opts.SFTPPassword, p+"sftp-password", os.Getenv(env+"SFTP_PASSWORD"), "SFTP password")
+	fs.StringVar(&rf.opts.SFTPKeyFile, p+"sftp-key", os.Getenv(env+"SFTP_KEY"), "SSH private key file")
+	fs.StringVar(&rf.opts.SFTPHostKey, p+"sftp-hostkey", os.Getenv(env+"SFTP_HOSTKEY"), "expected host key fingerprint")
+	fs.BoolVar(&rf.opts.SFTPInsecure, p+"sftp-insecure", false, "do not verify the SFTP host key (testing only)")
+	fs.StringVar(&rf.opts.S3AccessKey, p+"s3-access-key", os.Getenv(env+"S3_ACCESS_KEY"), "S3 access key")
+	fs.StringVar(&rf.opts.S3SecretKey, p+"s3-secret-key", os.Getenv(env+"S3_SECRET_KEY"), "S3 secret key (prefer the environment variable)")
+	fs.StringVar(&rf.opts.S3Region, p+"s3-region", os.Getenv(env+"S3_REGION"), "S3 region")
+	fs.IntVar(&rf.opts.S3LockDays, p+"s3-lock-days", 0, "write objects immutable (S3 Object Lock, compliance mode) for this many days")
+	fs.StringVar(&rf.opts.HardenedKey, p+"hardened-key", os.Getenv(env+"HARDENED_KEY"), "hardened repository access key (prefer the environment variable)")
+	fs.StringVar(&rf.opts.HardenedFingerprint, p+"hardened-fingerprint", os.Getenv(env+"HARDENED_FINGERPRINT"), "hardened repository certificate fingerprint (SHA256:...)")
+	fs.StringVar(&rf.opts.SMBPassword, p+"smb-password", os.Getenv(env+"SMB_PASSWORD"), "SMB password (prefer the environment variable)")
+	fs.StringVar(&rf.opts.SMBDomain, p+"smb-domain", os.Getenv(env+"SMB_DOMAIN"), "SMB domain")
+	fs.StringVar(&rf.opts.AzureKey, p+"azure-key", os.Getenv(env+"AZURE_KEY"), "Azure storage account key (prefer the environment variable)")
+	fs.StringVar(&rf.opts.AzureSAS, p+"azure-sas", os.Getenv(env+"AZURE_SAS"), "Azure SAS token (prefer the environment variable)")
 }
 
 func (rf *repoFlags) backend(ctx context.Context) (backend.Backend, error) {
@@ -609,7 +622,12 @@ func cmdRepair(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("repair", flag.ExitOnError)
 	rf := addRepoFlags(fs)
 	dry := fs.Bool("dry-run", false, "only check and list what would be taken out")
+	cf := addCopyRepoFlags(fs)
+	fromCopy := fs.Bool("from-copy", false, "first store the lost data again from a copy of the backups (--copy-repo, --copy-password; a copy job's target, its own key is fine); only what the copy lacks stays lost")
 	_ = fs.Parse(args)
+	if *fromCopy && cf.location == "" {
+		return errors.New("--from-copy needs --copy-repo (or BACKUPZIT_COPY_REPO) and, for an encrypted copy, --copy-password (or BACKUPZIT_COPY_PASSWORD)")
+	}
 	r, err := rf.open(ctx)
 	if err != nil {
 		return err
@@ -684,6 +702,40 @@ func cmdRepair(ctx context.Context, args []string) error {
 		}
 		printAffected(affected)
 		fmt.Printf("%d damaged packs; run without --dry-run to take them out of the index\n", len(res.Damaged))
+		return nil
+	}
+	if *fromCopy {
+		src, err := cf.open(ctx)
+		if err != nil {
+			return fmt.Errorf("open the copy: %w", err)
+		}
+		defer src.Close()
+		srcLock, err := src.Lock(ctx, false, time.Minute)
+		if err != nil {
+			return fmt.Errorf("lock the copy: %w", err)
+		}
+		defer srcLock.Unlock()
+		last := time.Now()
+		cr, err := r.RepairFromCopy(ctx, src, res.Damaged, func(p repo.CopyProgress) {
+			if time.Since(last) >= 5*time.Second {
+				last = time.Now()
+				fmt.Printf("  %d of %d MiB read\n", p.Done>>20, p.Total>>20)
+			}
+		})
+		if err != nil {
+			return fmt.Errorf("repair from the copy (nothing was taken out of the index; run it again): %w", err)
+		}
+		fmt.Printf("%d blobs were only in damaged packs: %d MiB still readable there and stored again, %d MiB restored from the copy, %d not in the copy either\n",
+			cr.Lost, cr.Salvaged>>20, cr.Restored>>20, cr.Unrecoverable)
+		if cr.Healed > 0 {
+			fmt.Printf("%d packs were written again byte for byte and are intact now\n", cr.Healed)
+		}
+		rep.Merge(cr.Dropped)
+		if rep.Blobs == 0 && len(rep.Snapshots) == 0 {
+			fmt.Printf("nothing is lost: the repository is complete again (%d damaged packs left the index; their files go with the next cleanup)\n", rep.Packs)
+			return nil
+		}
+		printTakenOut(rep)
 		return nil
 	}
 	dropped, err := r.DropDamagedPacks(ctx, res.Damaged)
