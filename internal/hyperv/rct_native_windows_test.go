@@ -136,6 +136,9 @@ func TestRCTDiagnosticsNative(t *testing.T) {
 			}
 			command(`Start-VM -VM (Get-VM -Id ` + psq(id) + `)`)
 		}
+		if mode == "full" {
+			readBytes = size // the disk may have changed its size above
+		}
 		sn := backup()
 		if !strings.Contains(sn.Images[0].Model, model) || sn.Stats.BytesRead != readBytes {
 			t.Fatalf("%s: expected %s with %d bytes read: model=%s bytes_read=%d", scenario, model, readBytes, sn.Images[0].Model, sn.Stats.BytesRead)
