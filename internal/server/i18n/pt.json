@@ -2599,5 +2599,8 @@
   "Show the key": "Mostrar a chave",
   "of the storage target (address and access credentials) and the": "do armazenamento (endereço e credenciais) e a",
   "console backup key": "chave do backup do console",
-  "(above).": "(acima)."
+  "(above).": "(acima).",
+  "Restore the lost data from the copy first": "Restaurar primeiro os dados perdidos a partir da cópia",
+  "The copy job %s holds copies of these backups. Repair reads what the damaged packs lost from there; only what the copy lacks stays lost.": "A tarefa de cópia %s guarda cópias destes backups. O reparo lê de lá o que os pacotes danificados perderam; só fica perdido o que a cópia não tem.",
+  "To restore lost data from a backup copy, repair needs a copy job with this job as its source, run by an agent that is up to date. Without one, repair can only take the damaged data out of the index.": "Para restaurar dados perdidos a partir de uma cópia de backup, o reparo precisa de uma tarefa de cópia com esta tarefa como origem, executada por um agente atualizado. Sem ela, o reparo só pode retirar os dados danificados do índice."
 }

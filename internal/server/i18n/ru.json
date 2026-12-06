@@ -2599,5 +2599,8 @@
   "Show the key": "Показать ключ",
   "of the storage target (address and access credentials) and the": "хранилища (адрес и учётные данные) и",
   "console backup key": "ключ резервной копии консоли",
-  "(above).": "(выше)."
+  "(above).": "(выше).",
+  "Restore the lost data from the copy first": "Сначала восстановить потерянные данные из копии",
+  "The copy job %s holds copies of these backups. Repair reads what the damaged packs lost from there; only what the copy lacks stays lost.": "Задание копирования %s хранит копии этих резервных копий. Исправление читает оттуда то, что потеряли повреждённые пакеты; потерянным остаётся только то, чего нет в копии.",
+  "To restore lost data from a backup copy, repair needs a copy job with this job as its source, run by an agent that is up to date. Without one, repair can only take the damaged data out of the index.": "Чтобы восстановить потерянные данные из резервной копии, для исправления нужно задание копирования с этим заданием в качестве источника, выполняемое актуальным агентом. Без него исправление может лишь убрать повреждённые данные из индекса."
 }
