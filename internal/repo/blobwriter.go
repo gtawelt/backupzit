@@ -274,7 +274,7 @@ func (w *BlobWriter) unreserveSize(j *blobJob, size int) {
 	r.mu.Lock()
 	delete(r.pending, j.h)
 	r.stats.NewBlobs--
-	r.stats.RawBytes -= uint64(size)
+	r.stats.RawBytes -= uint64(size) // #nosec G115 -- a blob size, never negative
 	r.mu.Unlock()
 }
 
