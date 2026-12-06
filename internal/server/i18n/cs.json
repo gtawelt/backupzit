@@ -1,4 +1,7 @@
 {
+  "Monitoring": "Monitoring",
+  "Administration": "Správa",
+  "Data protection": "Ochrana dat",
   "Actions": "Akce",
   "VMs missing compared with the previous backup: %s (renamed, moved or excluded?)": "VM chybějící oproti předchozí záloze: %s (přejmenované, přesunuté nebo vyloučené?)",
   "Removed on purpose": "Odebrány záměrně",

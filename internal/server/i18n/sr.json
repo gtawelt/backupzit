@@ -1,4 +1,7 @@
 {
+  "Monitoring": "Nadzor",
+  "Administration": "Administracija",
+  "Data protection": "Zaštita podataka",
   "Actions": "Akcije",
   "VMs missing compared with the previous backup: %s (renamed, moved or excluded?)": "VM-ovi koji nedostaju u odnosu na prethodni bekap: %s (preimenovani, premešteni ili isključeni?)",
   "Removed on purpose": "Namerno uklonjeni",

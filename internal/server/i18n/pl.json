@@ -1,4 +1,7 @@
 {
+  "Monitoring": "Monitorowanie",
+  "Administration": "Administracja",
+  "Data protection": "Ochrona danych",
   "Actions": "Działania",
   "VMs missing compared with the previous backup: %s (renamed, moved or excluded?)": "Brakujące VM w porównaniu z poprzednią kopią: %s (zmieniona nazwa, przeniesione lub wykluczone?)",
   "Removed on purpose": "Usunięte celowo",

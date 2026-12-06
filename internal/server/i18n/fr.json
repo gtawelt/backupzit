@@ -1,4 +1,7 @@
 {
+  "Monitoring": "Supervision",
+  "Administration": "Administration",
+  "Data protection": "Protection des données",
   "Actions": "Actions",
   "VMs missing compared with the previous backup: %s (renamed, moved or excluded?)": "VM manquantes par rapport à la sauvegarde précédente : %s (renommées, déplacées ou exclues ?)",
   "Removed on purpose": "Retirées volontairement",

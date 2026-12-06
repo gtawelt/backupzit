@@ -1,4 +1,7 @@
 {
+  "Monitoring": "監視",
+  "Administration": "管理",
+  "Data protection": "データ保護",
   "Actions": "操作",
   "VMs missing compared with the previous backup: %s (renamed, moved or excluded?)": "前回のバックアップと比べて欠けている VM：%s（名前変更、移動、または除外？）",
   "Removed on purpose": "意図的に削除",

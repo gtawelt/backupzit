@@ -1,4 +1,7 @@
 {
+  "Monitoring": "监控",
+  "Administration": "管理",
+  "Data protection": "数据保护",
   "Actions": "操作",
   "VMs missing compared with the previous backup: %s (renamed, moved or excluded?)": "与上一次备份相比缺少的虚拟机：%s（已重命名、移动或排除？）",
   "Removed on purpose": "有意移除",

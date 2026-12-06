@@ -15,18 +15,21 @@
   <a class="brand" href="/">{{template "logo"}}<span>Backup<b>Zit</b></span></a>
   <nav>
     <a href="/" class="{{if eq .Nav "dashboard"}}on{{end}}">{{template "icon" "dashboard"}}{{T "Dashboard"}}</a>
+    <span class="navlabel">{{T "Backup"}}</span>
     <a href="/jobs" class="{{if eq .Nav "jobs"}}on{{end}}">{{template "icon" "jobs"}}{{T "Backup jobs"}}</a>
-    {{if .Me.Can "restore"}}<a href="/restore" class="{{if eq .Nav "restore"}}on{{end}}">{{template "icon" "restore"}}{{T "Restore"}}</a>{{end}}
-    <a href="/runs" class="{{if eq .Nav "runs"}}on{{end}}">{{template "icon" "activity"}}{{T "Activity"}}</a>
     <a href="/calendar" class="{{if eq .Nav "calendar"}}on{{end}}">{{template "icon" "calendar"}}{{T "Calendar"}}</a>
+    {{if .Me.Can "restore"}}<a href="/restore" class="{{if eq .Nav "restore"}}on{{end}}">{{template "icon" "restore"}}{{T "Restore"}}</a>{{end}}
+    <a href="/recovery" class="{{if eq .Nav "recovery"}}on{{end}}">{{template "icon" "recovery"}}{{T "Recovery media"}}</a>
+    <span class="navlabel">{{T "Monitoring"}}</span>
+    <a href="/runs" class="{{if eq .Nav "runs"}}on{{end}}">{{template "icon" "activity"}}{{T "Activity"}}</a>
     <a href="/reports" class="{{if eq .Nav "reports"}}on{{end}}">{{template "icon" "report"}}{{T "Reports"}}</a>
+    {{if or .FourEyes .Approvals}}<a href="/approvals" class="{{if eq .Nav "approvals"}}on{{end}}">{{template "icon" "shield"}}{{T "Approvals"}} {{if .Approvals}}<span class="navcount">{{.Approvals}}</span>{{end}}</a>{{end}}
+    {{if .Me.Can "users"}}<a href="/audit" class="{{if eq .Nav "audit"}}on{{end}}">{{template "icon" "lock"}}{{T "Audit log"}}</a>{{end}}
     <span class="navlabel">{{T "Infrastructure"}}</span>
     <a href="/agents" class="{{if eq .Nav "agents"}}on{{end}}">{{template "icon" "agents"}}{{T "Agents"}}</a>
     <a href="/targets" class="{{if eq .Nav "targets"}}on{{end}}">{{template "icon" "storage"}}{{T "Storage"}}</a>
-    <a href="/recovery" class="{{if eq .Nav "recovery"}}on{{end}}">{{template "icon" "recovery"}}{{T "Recovery media"}}</a>
-    <span class="navlabel">{{T "System"}}</span>
-    {{if or .FourEyes .Approvals}}<a href="/approvals" class="{{if eq .Nav "approvals"}}on{{end}}">{{template "icon" "shield"}}{{T "Approvals"}}{{if .Approvals}} <span class="navcount">{{.Approvals}}</span>{{end}}</a>{{end}}
-    {{if .Me.Can "users"}}<a href="/users" class="{{if or (eq .Nav "users") (eq .Nav "audit")}}on{{end}}">{{template "icon" "users"}}{{T "Users"}}</a>{{end}}
+    <span class="navlabel">{{T "Administration"}}</span>
+    {{if .Me.Can "users"}}<a href="/users" class="{{if eq .Nav "users"}}on{{end}}">{{template "icon" "users"}}{{T "Users"}}</a>{{end}}
     {{if .Me.Can "settings"}}<a href="/settings/email" class="{{if eq .Nav "settings"}}on{{end}}">{{template "icon" "settings"}}{{T "Settings"}}</a>{{end}}
     <a href="/docs" class="{{if eq .Nav "docs"}}on{{end}}">{{template "icon" "book"}}{{T "Documentation"}}</a>
   </nav>
@@ -63,17 +66,21 @@
 {{define "docnav"}}<nav class="docnav"><div class="docnav-title">{{template "icon" "book"}} {{T "User guide"}}</div><form method="get" action="/docs/search" class="docnav-search"><input type="search" name="q" placeholder="{{T "Search the guide"}}" aria-label="{{T "Search the guide"}}" value="{{with .Data.Q}}{{.}}{{end}}"></form>{{range .Data.Pages}}<a href="/docs/{{.Slug}}" class="{{if eq .Slug $.Data.Page}}on{{end}}">{{T .Title}}</a>{{end}}</nav>{{end}}
 {{define "docpager"}}<div class="docpager">{{with .Data.Prev}}<a href="/docs/{{.Slug}}" class="btn secondary-link">{{template "icon" "chevl"}}{{T .Title}}</a>{{else}}<span></span>{{end}}{{with .Data.Next}}<a href="/docs/{{.Slug}}" class="btn secondary-link">{{T .Title}}{{template "icon" "chevr"}}</a>{{end}}</div>{{end}}
 {{define "settingstabs"}}<nav class="sidetabs" aria-label="{{T "Settings"}}">
+  <span class="tabgroup">{{T "Notifications"}}</span>
   <a href="/settings/email" class="{{if eq .Data.Tab "email"}}on{{end}}">{{template "icon" "mail"}}<span>{{T "Email notifications"}}<small>{{T "Alerts and daily report"}}</small></span></a>
   <a href="/settings/chat" class="{{if eq .Data.Tab "chat"}}on{{end}}">{{template "icon" "activity"}}<span>{{T "Chat & webhooks"}}<small>{{T "Slack, Teams, any HTTP endpoint"}}</small></span></a>
+  <span class="tabgroup">{{T "Security"}}</span>
   <a href="/settings/security" class="{{if eq .Data.Tab "security"}}on{{end}}">{{template "icon" "lock"}}<span>{{T "Sign-in & security"}}<small>{{T "Sessions, two-factor, four-eyes, secrets"}}</small></span></a>
-  <a href="/settings/tests" class="{{if eq .Data.Tab "tests"}}on{{end}}">{{template "icon" "check"}}<span>{{T "Restore tests"}}<small>{{T "Prove backups are restorable"}}</small></span></a>
-  <a href="/settings/certificate" class="{{if eq .Data.Tab "certificate"}}on{{end}}">{{template "icon" "shield"}}<span>{{T "Certificate"}}<small>{{T "HTTPS for browsers"}}</small></span></a>
-  <a href="/settings/network" class="{{if eq .Data.Tab "network"}}on{{end}}">{{template "icon" "settings"}}<span>{{T "Network"}}<small>{{T "Address, server name, SSH"}}</small></span></a>
-  <a href="/settings/updates" class="{{if eq .Data.Tab "updates"}}on{{end}}">{{template "icon" "download"}}<span>{{T "Updates"}}<small>{{T "New versions of BackupZit"}}</small></span></a>
-  <a href="/settings/console" class="{{if eq .Data.Tab "console"}}on{{end}}">{{template "icon" "storage"}}<span>{{T "Console backup"}}<small>{{T "Back up the console itself"}}</small></span></a>
   <a href="/settings/ldap" class="{{if eq .Data.Tab "ldap"}}on{{end}}">{{template "icon" "users"}}<span>{{T "LDAP / Active Directory"}}<small>{{T "Directory sign-in and roles"}}</small></span></a>
   <a href="/settings/sso" class="{{if eq .Data.Tab "sso"}}on{{end}}">{{template "icon" "users"}}<span>{{T "Single sign-on"}}<small>{{T "SAML, OpenID Connect"}}</small></span></a>
+  <span class="tabgroup">{{T "Server"}}</span>
+  <a href="/settings/network" class="{{if eq .Data.Tab "network"}}on{{end}}">{{template "icon" "settings"}}<span>{{T "Network"}}<small>{{T "Address, server name, SSH"}}</small></span></a>
+  <a href="/settings/certificate" class="{{if eq .Data.Tab "certificate"}}on{{end}}">{{template "icon" "shield"}}<span>{{T "Certificate"}}<small>{{T "HTTPS for browsers"}}</small></span></a>
+  <a href="/settings/updates" class="{{if eq .Data.Tab "updates"}}on{{end}}">{{template "icon" "download"}}<span>{{T "Updates"}}<small>{{T "New versions of BackupZit"}}</small></span></a>
   <a href="/settings/diagnostics" class="{{if eq .Data.Tab "diagnostics"}}on{{end}}">{{template "icon" "report"}}<span>{{T "Diagnostics"}}<small>{{T "Logs for troubleshooting"}}</small></span></a>
+  <span class="tabgroup">{{T "Data protection"}}</span>
+  <a href="/settings/console" class="{{if eq .Data.Tab "console"}}on{{end}}">{{template "icon" "storage"}}<span>{{T "Console backup"}}<small>{{T "Back up the console itself"}}</small></span></a>
+  <a href="/settings/tests" class="{{if eq .Data.Tab "tests"}}on{{end}}">{{template "icon" "check"}}<span>{{T "Restore tests"}}<small>{{T "Prove backups are restorable"}}</small></span></a>
 </nav>{{end}}
 {{define "themeswitch"}}<button type="button" class="iconbtn theme" data-theme-toggle aria-label="{{T "Light or dark theme"}}" title="{{T "Light or dark theme"}}">{{template "icon" "theme"}}</button>{{end}}
 {{define "langswitch"}}<form method="post" action="/lang" class="langs"><select name="lang" data-autosubmit aria-label="{{T "Language"}}">{{range languages}}<option value="{{.Code}}" {{if eq .Code lang}}selected{{end}} lang="{{.Code}}">{{.Name}}</option>{{end}}</select><noscript><button>OK</button></noscript></form>{{end}}
