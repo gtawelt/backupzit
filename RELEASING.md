@@ -25,6 +25,7 @@
 - [ ] Backup and restore of every source in the README's support table that this release touched, to one local and one network storage; hash comparison.
 - [ ] Restore with the recovery media and the recovery sheet, without the console.
 - [ ] Repositories of the previous release (compat fixtures) open, check and restore.
+- [ ] `tools/perfcheck/perfcheck.sh` passes (no core benchmark more than 3x slower).
 - [ ] Release notes mention every change of behavior, every migration and every new minimum agent version.
 
 ## Release signing keys
