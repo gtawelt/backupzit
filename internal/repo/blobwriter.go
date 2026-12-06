@@ -229,7 +229,7 @@ func (w *BlobWriter) SavePacked(ctx context.Context, t BlobType, id ID, data, pa
 	if rawLen == 0 {
 		size = len(packed)
 	}
-	r.stats.RawBytes += uint64(size)
+	r.stats.RawBytes += uint64(size) // #nosec G115 -- a blob size, never negative
 	r.mu.Unlock()
 
 	j := &blobJob{h: h, packed: append([]byte(nil), packed...), rawLen: rawLen, size: size, ready: make(chan struct{})}
