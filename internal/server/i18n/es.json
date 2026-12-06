@@ -2599,5 +2599,9 @@
   "Show the key": "Mostrar la clave",
   "of the storage target (address and access credentials) and the": "del almacenamiento (dirección y credenciales) y la",
   "console backup key": "clave de la copia de la consola",
-  "(above).": "(arriba)."
+  "(above).": "(arriba).",
+  "Restore tested": "Restauración probada",
+  "the last restore test failed": "la última prueba de restauración falló",
+  "no successful restore test yet": "aún no hay ninguna prueba de restauración correcta",
+  "last successful restore test %s ago": "última prueba de restauración correcta hace %s"
 }

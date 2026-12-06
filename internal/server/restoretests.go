@@ -74,12 +74,18 @@ func (s *Store) restoreTestSettings(ctx context.Context) RestoreTestSettings {
 	return x
 }
 
-// QueueRestoreTest creates a restore test of the newest usable backup of
-// a job (for copy jobs: of the newest copy).
+// QueueRestoreTest creates a restore test of a usable backup of a job (for
+// copy jobs: of a copy). A test somebody asks for takes the newest backup;
+// a scheduled one takes a random backup the job still keeps, so that over
+// time the older ones are restored too, not only the newest.
 func (s *Store) QueueRestoreTest(ctx context.Context, jobID int64, trigger string) (int64, error) {
 	var b struct {
 		agentID, targetID int64
 		repoURL, snapshot string
+	}
+	order := "r.finished_at DESC"
+	if trigger == "schedule" {
+		order = "random()"
 	}
 	// On the job's agent (M-N4): the newest run may be a part of a further
 	// VMware proxy that is offline or removed now; the test reads the backup
@@ -87,7 +93,7 @@ func (s *Store) QueueRestoreTest(ctx context.Context, jobID int64, trigger strin
 	err := s.db.QueryRow(ctx, `SELECT j.agent_id, r.target_id, r.repo_url, r.snapshot_id FROM runs r JOIN jobs j ON j.id=r.job_id
 		WHERE r.job_id=$1 AND r.kind IN ('backup','image-backup','vm-backup','system-backup','copy','sql-backup','sql-log') AND r.status IN ('success','warning')
 		AND r.snapshot_id<>'' AND NOT r.expired AND r.target_id IS NOT NULL
-		ORDER BY r.finished_at DESC LIMIT 1`, jobID).Scan(&b.agentID, &b.targetID, &b.repoURL, &b.snapshot)
+		ORDER BY `+order+` LIMIT 1`, jobID).Scan(&b.agentID, &b.targetID, &b.repoURL, &b.snapshot)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, errors.New("the job has no backup to test yet")
 	}
@@ -244,4 +250,38 @@ func bootTests(run Run) []pve.BootResult {
 	}
 	_ = json.Unmarshal(run.Details, &d)
 	return d.Boot
+}
+
+// RestoreTestInfo is the outcome of the newest finished restore test of a job.
+type RestoreTestInfo struct {
+	RunID      int64
+	Status     string
+	At         time.Time
+	LastOKAt   *time.Time // newest successful test (nil: none)
+	SnapshotID string
+}
+
+// latestRestoreTests returns, per job, the newest finished restore test and
+// the newest successful one. Tests the console cancelled itself do not count.
+func (s *Store) latestRestoreTests(ctx context.Context) (map[int64]*RestoreTestInfo, error) {
+	rows, err := s.db.Query(ctx, `SELECT job_id, id, status, finished_at, snapshot_id, last_ok FROM (
+			SELECT v.job_id, v.id, v.status, v.finished_at, v.snapshot_id,
+				row_number() OVER (PARTITION BY v.job_id ORDER BY v.finished_at DESC, v.id DESC) AS rn,
+				max(CASE WHEN v.status IN ('success','warning') THEN v.finished_at END) OVER (PARTITION BY v.job_id) AS last_ok
+			FROM runs v WHERE v.kind='verify' AND v.job_id IS NOT NULL AND v.finished_at IS NOT NULL
+				AND v.status IN ('success','warning','failed')) t WHERE rn=1`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]*RestoreTestInfo{}
+	for rows.Next() {
+		var jobID int64
+		x := &RestoreTestInfo{}
+		if err := rows.Scan(&jobID, &x.RunID, &x.Status, &x.At, &x.SnapshotID, &x.LastOKAt); err != nil {
+			return nil, err
+		}
+		out[jobID] = x
+	}
+	return out, rows.Err()
 }

@@ -2599,5 +2599,9 @@
   "Show the key": "Zobrazit klíč",
   "of the storage target (address and access credentials) and the": "úložiště (adresa a přístupové údaje) a",
   "console backup key": "klíč zálohy konzole",
-  "(above).": "(výše)."
+  "(above).": "(výše).",
+  "Restore tested": "Obnova otestována",
+  "the last restore test failed": "poslední test obnovy selhal",
+  "no successful restore test yet": "zatím žádný úspěšný test obnovy",
+  "last successful restore test %s ago": "poslední úspěšný test obnovy před %s"
 }

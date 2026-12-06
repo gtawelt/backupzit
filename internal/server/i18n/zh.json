@@ -2599,5 +2599,9 @@
   "Show the key": "显示密钥",
   "of the storage target (address and access credentials) and the": "存储的（地址和访问凭据）以及",
   "console backup key": "控制台备份密钥",
-  "(above).": "（见上文）。"
+  "(above).": "（见上文）。",
+  "Restore tested": "已测试恢复",
+  "the last restore test failed": "上次恢复测试失败",
+  "no successful restore test yet": "尚无成功的恢复测试",
+  "last successful restore test %s ago": "上次成功的恢复测试在%s前"
 }

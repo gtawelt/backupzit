@@ -2522,3 +2522,100 @@ func TestMacAgentGetsNoSystemJob(t *testing.T) {
 		t.Errorf("files job for a Mac: %v", err)
 	}
 }
+
+// Scheduled restore tests pick a random backup the job keeps, manual ones the
+// newest; the console shows when a job was last restore-tested and raises an
+// alarm when a test fails.
+func TestRestoreTestPicksBackupsAndAlarms(t *testing.T) {
+	e := setup(t)
+	ctx := e.ctx
+	token, _, _ := e.store.CreateEnrollmentToken(ctx, time.Hour)
+	cfg, err := agent.Enroll(ctx, e.ts.URL, token, e.fp, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ag := agent.New(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), "test")
+	ag.VSS = false
+	agents, _ := e.store.ListAgents(ctx)
+	repoDir := filepath.Join(t.TempDir(), "nas")
+	tid, _ := e.store.CreateTarget(ctx, server.Target{Name: "nas", Kind: "local", URL: repoDir, Encrypted: true})
+	src := filepath.Join(t.TempDir(), "data")
+	writeTree(t, src)
+	jobID, _ := e.store.CreateJob(ctx, server.Job{AgentID: agents[0].ID, TargetID: tid, Name: "docs", Paths: []string{src}, Enabled: true})
+	admin := newClient(t, e)
+	admin.login("admin", "admin-pass-123")
+	if _, _, body := admin.do("GET", fmt.Sprintf("/jobs/%d", jobID), nil); !strings.Contains(body, "not tested") {
+		t.Error("job page does not say the job was never restore-tested")
+	}
+
+	var backups []string
+	for i := 0; i < 3; i++ {
+		os.WriteFile(filepath.Join(src, "a.txt"), []byte(fmt.Sprintf("alpha %d", i)), 0o644)
+		id, _ := e.store.QueueBackup(ctx, jobID, "manual")
+		runAgent(t, ag)
+		r, _ := e.store.GetRun(ctx, id)
+		if r.Status != api.StatusSuccess {
+			t.Fatalf("backup %d: %s %s", i, r.Status, r.Message)
+		}
+		backups = append(backups, r.SnapshotID)
+	}
+	test := func(trigger string) server.Run {
+		t.Helper()
+		id, err := e.store.QueueRestoreTest(ctx, jobID, trigger)
+		if err != nil {
+			t.Fatal(err)
+		}
+		runAgent(t, ag)
+		r, _ := e.store.GetRun(ctx, id)
+		if r.Status != api.StatusSuccess {
+			t.Fatalf("restore test of %s: %s %q %v", r.SnapshotID, r.Status, r.Message, r.Errors)
+		}
+		return r
+	}
+	if r := test("manual"); r.SnapshotID != backups[2] {
+		t.Errorf("manual test took %s, not the newest backup %s", r.SnapshotID, backups[2])
+	}
+	seen := map[string]bool{}
+	for i := 0; i < 14 && len(seen) < len(backups); i++ {
+		seen[test("schedule").SnapshotID] = true
+	}
+	if len(seen) < len(backups) {
+		t.Errorf("scheduled tests covered %d of %d kept backups", len(seen), len(backups))
+	}
+	if _, _, body := admin.do("GET", fmt.Sprintf("/jobs/%d", jobID), nil); !strings.Contains(body, "Restore tested") || strings.Contains(body, "not tested") {
+		t.Error("job page lacks the restore test date")
+	}
+	if _, _, body := admin.do("GET", "/", nil); strings.Contains(body, "restore test") {
+		t.Error("dashboard warns although the restore tests pass")
+	}
+
+	// Damage the stored data: the next test fails and the dashboard says so.
+	var packs []string
+	filepath.WalkDir(repoDir, func(p string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && strings.Contains(filepath.ToSlash(p), "/data/") {
+			packs = append(packs, p)
+		}
+		return nil
+	})
+	if len(packs) == 0 {
+		t.Fatal("no packs found")
+	}
+	for _, p := range packs {
+		b, _ := os.ReadFile(p)
+		for i := 100; i < len(b)-100; i += 512 {
+			b[i] ^= 0xff
+		}
+		os.WriteFile(p, b, 0o600)
+	}
+	id, err := e.store.QueueRestoreTest(ctx, jobID, "manual")
+	if err != nil {
+		t.Fatal(err)
+	}
+	runAgent(t, ag)
+	if r, _ := e.store.GetRun(ctx, id); r.Status != api.StatusFailed {
+		t.Fatalf("damaged backup not detected: %s %q", r.Status, r.Message)
+	}
+	if _, _, body := admin.do("GET", "/", nil); !strings.Contains(body, "the last restore test failed") {
+		t.Error("dashboard does not raise the failed restore test")
+	}
+}
