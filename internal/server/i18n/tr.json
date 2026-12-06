@@ -1,4 +1,7 @@
 {
+  "Monitoring": "İzleme",
+  "Administration": "Yönetim",
+  "Data protection": "Veri koruma",
   "Actions": "İşlemler",
   "VMs missing compared with the previous backup: %s (renamed, moved or excluded?)": "Önceki yedeğe göre eksik VM’ler: %s (yeniden adlandırılmış, taşınmış veya hariç tutulmuş mu?)",
   "Removed on purpose": "Bilerek kaldırıldı",

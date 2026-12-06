@@ -1,4 +1,7 @@
 {
+  "Monitoring": "Мониторинг",
+  "Administration": "Администрирование",
+  "Data protection": "Защита данных",
   "Actions": "Действия",
   "VMs missing compared with the previous backup: %s (renamed, moved or excluded?)": "ВМ отсутствуют по сравнению с предыдущей копией: %s (переименованы, перемещены или исключены?)",
   "Removed on purpose": "Удалены намеренно",

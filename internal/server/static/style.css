@@ -366,6 +366,8 @@ label.check.top { align-self: end; padding-bottom: 10px; }
 /* ---- settings with side tabs */
 .settings { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 24px; align-items: start; }
 .sidetabs { position: sticky; top: 80px; display: grid; gap: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px; box-shadow: var(--shadow); }
+.tabgroup { margin: 10px 12px 2px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.tabgroup:first-child { margin-top: 2px; }
 .sidetabs a { display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; border-radius: 9px; color: var(--text); font-weight: 600; }
 .sidetabs a .ic { margin-top: 2px; color: var(--muted); }
 .sidetabs a span { display: grid; gap: 1px; }
@@ -374,7 +376,7 @@ label.check.top { align-self: end; padding-bottom: 10px; }
 .sidetabs a.on { background: var(--accent-soft); color: var(--accent); }
 .sidetabs a.on .ic { color: var(--accent); }
 .settings-body > .panel:first-child { margin-top: 0; }
-@media (max-width: 900px) { .settings { grid-template-columns: 1fr; } .sidetabs { position: static; grid-auto-flow: column; overflow-x: auto; } .sidetabs a small { display: none; } }
+@media (max-width: 900px) { .settings { grid-template-columns: 1fr; } .sidetabs { position: static; grid-auto-flow: column; overflow-x: auto; } .sidetabs a small { display: none; } .tabgroup { display: none; } }
 
 /* calendar: collapsed extra entries, expandable day */
 .calday .ev.extra { display: none; }
