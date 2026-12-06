@@ -182,6 +182,9 @@ func encodeIndexFile(packs []indexPack) ([]byte, error) {
 }
 
 func decodeIndexFile(b []byte) (indexFile, error) {
+	if f, ok := decodeIndexFast(b); ok {
+		return f, nil
+	}
 	var f indexFile
 	err := json.Unmarshal(b, &f)
 	return f, err
