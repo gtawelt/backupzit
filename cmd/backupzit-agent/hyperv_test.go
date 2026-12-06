@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -17,6 +18,15 @@ type restoreLockBackend struct {
 	backend.Backend
 	onSnapshots func()
 	snapshotErr error
+}
+
+// Load reports the read of a snapshot file by its full ID, which needs no
+// listing of the snapshots folder.
+func (b *restoreLockBackend) Load(ctx context.Context, name string) ([]byte, error) {
+	if strings.HasPrefix(name, "snapshots/") && b.onSnapshots != nil {
+		b.onSnapshots()
+	}
+	return b.Backend.Load(ctx, name)
 }
 
 func (b *restoreLockBackend) List(ctx context.Context, dir string) ([]string, error) {
