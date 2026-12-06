@@ -207,7 +207,7 @@ Options go after `sh -s --`:
 | Option | Effect |
 |---|---|
 | `--version 0.50.0` | install this release instead of the newest |
-| `--source URL` | download from a mirror laid out like `https://github.com/gtawelt/backupzit/releases` (the default), or from a local folder with the release files |
+| `--source URL` | download from a mirror laid out like `https://github.com/gtawelt/backupzit/releases` (the default), or from a local folder with the release files (`file://` or an absolute path); `http://` is refused unless `BACKUPZIT_ALLOW_HTTP=1` is set |
 | `--db postgres://user:pw@host:5432/db` | use an existing PostgreSQL database |
 | `--hosts backup.example.local,10.0.0.10` | names and addresses for the console's certificate |
 | `--no-auto-updates` | leave automatic security updates as they are |

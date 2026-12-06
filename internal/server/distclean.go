@@ -222,6 +222,6 @@ func (s *Server) cleanupAfterUpdate(ctx context.Context) {
 		s.log.Warn("old agent packages", "err", err)
 	}
 	if len(removed) > 0 {
-		_, _ = s.store.AppendAudit(ctx, "", "update.cleanup", fmt.Sprintf("agent packages of %s removed (%s freed)", strings.Join(removed, ", "), humanBytes(uint64(freed))), "") // #nosec G115 -- a file size
+		s.auditLogged(ctx, "", "update.cleanup", fmt.Sprintf("agent packages of %s removed (%s freed)", strings.Join(removed, ", "), humanBytes(uint64(freed))), "") // #nosec G115 -- a file size
 	}
 }

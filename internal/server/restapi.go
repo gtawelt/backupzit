@@ -521,7 +521,12 @@ func (s *Server) handleTokenCreate(w http.ResponseWriter, r *http.Request, user 
 		redirectErr(w, r, "/account/2fa", errors.New("set up two-factor authentication first: it is required for your account"))
 		return
 	}
-	days, _ := strconv.Atoi(r.FormValue("days"))
+	// A value that is not a number must not become 0, "never expires".
+	days, err := strconv.Atoi(strings.TrimSpace(r.FormValue("days")))
+	if err != nil {
+		redirectErr(w, r, "/account#tokens", errors.New("enter after how many days the token expires (0 = never)"))
+		return
+	}
 	tok, err := s.store.CreateAPIToken(r.Context(), *me, r.FormValue("name"), r.FormValue("role"), days)
 	if err != nil {
 		redirectErr(w, r, "/account#tokens", err)

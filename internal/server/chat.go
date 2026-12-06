@@ -119,11 +119,38 @@ var chatClient = &http.Client{
 	Timeout:       20 * time.Second,
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	Transport: &http.Transport{
-		Proxy:               http.ProxyFromEnvironment,
+		Proxy:               chatProxy,
 		DialContext:         (&net.Dialer{Timeout: 10 * time.Second, Control: refuseLinkLocal}).DialContext,
 		TLSHandshakeTimeout: 10 * time.Second,
 		ForceAttemptHTTP2:   true,
 	},
+}
+
+// proxyFromEnv is the proxy of the environment; tests replace it.
+var proxyFromEnv = http.ProxyFromEnvironment
+
+// chatProxy is the proxy of the environment, but not for a webhook that
+// points at a link-local address: through a proxy the connection goes to the
+// proxy, so refuseLinkLocal would only ever see the proxy's address (N-6).
+// The target is looked up here once more, as the dial check does after DNS.
+func chatProxy(req *http.Request) (*url.URL, error) {
+	px, err := proxyFromEnv(req)
+	if err != nil || px == nil {
+		return px, err
+	}
+	host := req.URL.Hostname()
+	var addrs []netip.Addr
+	if ip, err := netip.ParseAddr(host); err == nil {
+		addrs = append(addrs, ip)
+	} else if found, err := net.DefaultResolver.LookupNetIP(req.Context(), "ip", host); err == nil {
+		addrs = found
+	}
+	for _, ip := range addrs {
+		if err := refuseLinkLocal("", net.JoinHostPort(ip.String(), "0"), nil); err != nil {
+			return nil, err
+		}
+	}
+	return px, nil
 }
 
 // refuseLinkLocal refuses connections to link-local addresses, checked on

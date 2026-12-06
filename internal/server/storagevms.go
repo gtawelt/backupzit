@@ -424,7 +424,9 @@ func (s *Server) startVMDelete(ctx context.Context, t Target, d vmDelete, by, re
 		return err
 	}
 	d.VM = names
-	_, _ = s.store.AppendAudit(ctx, by, "storage.vm_delete", fmt.Sprintf("%s on %s: %d restore points", d.VM, t.Name, len(d.Runs)), remote)
+	if err := s.auditBefore(ctx, by, "storage.vm_delete", fmt.Sprintf("%s on %s: %d restore points", d.VM, t.Name, len(d.Runs)), remote); err != nil {
+		return err
+	}
 	s.deleteInBackground(t, repos, d.VM, by, remote, "storage.vm_backups", "vms")
 	return nil
 }
@@ -456,7 +458,7 @@ func (s *Server) deleteInBackground(t Target, repos map[string][]string, what, b
 			if len(removed) > 0 {
 				s.store.expireTargetSnapshots(cctx, t.ID, url, removed)
 			}
-			_, _ = s.store.AppendAudit(cctx, by, action, fmt.Sprintf("%s, %s on %s: %s", what, url, t.Name, detail), remote)
+			s.auditLogged(cctx, by, action, fmt.Sprintf("%s, %s on %s: %s", what, url, t.Name, detail), remote)
 			if len(removed) == 0 {
 				s.log.Warn("restore points not deleted", "backups", what, "repo", url, "result", detail)
 			} else {

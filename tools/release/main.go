@@ -200,6 +200,11 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
+		// A manifest signed with another key is refused by every console and
+		// by install.sh: better found here than after the upload.
+		if err := checkTrusted(key); err != nil {
+			return err
+		}
 		m := update.Manifest{Product: "backupzit", Version: *version, Released: time.Now().UTC().Truncate(time.Second)}
 		if *notes != "" {
 			n, err := os.ReadFile(*notes)

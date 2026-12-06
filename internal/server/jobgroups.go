@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strconv"
@@ -329,7 +330,7 @@ func (s *Store) syncGroups(ctx context.Context) error {
 		if !c.Added {
 			what = "removed (its backups stay)"
 		}
-		_, _ = s.AppendAudit(ctx, "", "group.member", fmt.Sprintf("group job %s: %s %s", c.Group, c.Agent, what), "")
+		logAudit(slog.Default(), s, ctx, "", "group.member", fmt.Sprintf("group job %s: %s %s", c.Group, c.Agent, what), "")
 	}
 	return err
 }

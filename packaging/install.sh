@@ -78,7 +78,18 @@ if [ -n "$VERSION" ]; then
 else
     BASE="$SOURCE/latest/download"
 fi
-case "$SOURCE" in https://*|file://*) ;; *) BASE="$SOURCE" ;; esac
+case "$SOURCE" in
+    https://*|file://*) ;;
+    http://*)
+        # Everything is checked against the release key, but a plain-http
+        # download still tells the network what is installed, and a blocked
+        # or replaced reply makes the installation fail late.
+        [ "${BACKUPZIT_ALLOW_HTTP:-}" = 1 ] || die "--source $SOURCE is not encrypted; use https://, or set BACKUPZIT_ALLOW_HTTP=1 for a mirror in a trusted network"
+        say "Warning: downloading over plain http (BACKUPZIT_ALLOW_HTTP=1); the signature of the release is still checked"
+        BASE="$SOURCE" ;;
+    /*) BASE="file://$SOURCE" ;; # a folder with the release files
+    *) die "--source must start with https://, file:// or / (got: $SOURCE)" ;;
+esac
 
 say "Downloading the release from $BASE"
 curl -fsSL -o "$WORK/manifest.json" "$BASE/manifest.json" || die "no release found at $BASE"
@@ -98,7 +109,7 @@ done
 [ $OK = 1 ] || die "the release is not signed with a BackupZit release key"
 
 # The server package of this distribution's format, with its checksum.
-eval "$(awk -v fmt="$FORMAT" '
+FIELDS=$(awk -v fmt="$FORMAT" '
     /^[[:space:]]*\{/ { name = kind = format = sum = "" }
     /"version":/ && !ver { ver = $2; gsub(/[",]/, "", ver) }
     /"name":/ { name = $2; gsub(/[",]/, "", name) }
@@ -106,9 +117,15 @@ eval "$(awk -v fmt="$FORMAT" '
     /"format":/ { format = $2; gsub(/[",]/, "", format) }
     /"sha256":/ { sum = $2; gsub(/[",]/, "", sum) }
     /^[[:space:]]*\}/ { if (kind == "server" && format == fmt) { pkg = name; pkgsum = sum } }
-    END { printf "REL_VERSION=%s\nPKG=%s\nPKG_SHA=%s\n", ver, pkg, pkgsum }
-' "$WORK/manifest.json")"
-case "$PKG" in ""|*/*|*..*) die "the release has no $FORMAT server package" ;; esac
+    END { printf "%s\n%s\n%s\n", ver, pkg, pkgsum }
+' "$WORK/manifest.json")
+# Plain lines, not shell code: nothing of the manifest is ever evaluated.
+REL_VERSION=$(printf '%s\n' "$FIELDS" | sed -n 1p)
+PKG=$(printf '%s\n' "$FIELDS" | sed -n 2p)
+PKG_SHA=$(printf '%s\n' "$FIELDS" | sed -n 3p)
+case "$REL_VERSION" in ""|*[!0-9A-Za-z._+-]*) die "the release lists an invalid version" ;; esac
+case "$PKG" in ""|*/*|*..*|*[!0-9A-Za-z._+~-]*) die "the release has no $FORMAT server package" ;; esac
+printf '%s' "$PKG_SHA" | grep -Eq '^[0-9a-f]{64}$' || die "the release lists an invalid checksum for $PKG"
 say "BackupZit $REL_VERSION: $PKG"
 curl -fsSL -o "$WORK/$PKG" "$BASE/$PKG" || die "download of $PKG failed"
 echo "$PKG_SHA  $WORK/$PKG" | sha256sum -c - >/dev/null || die "checksum of $PKG does not match the signed release"

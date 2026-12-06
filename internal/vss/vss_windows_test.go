@@ -110,3 +110,16 @@ func TestSupportedVolumes(t *testing.T) {
 		}
 	}
 }
+
+// M-51: a volume name with a NUL is an error, not a panic that takes the
+// agent down in the middle of a backup. The name is converted before the
+// COM object is used, so no VSS service is needed here.
+func TestVolumeNameWithNULIsAnError(t *testing.T) {
+	var vss *IVssBackupComponents
+	if _, err := vss.IsVolumeSupported(nil, "C:\x00\\"); err == nil {
+		t.Error("IsVolumeSupported: no error for a NUL in the volume name")
+	}
+	if err := vss.AddToSnapshotSet("C:\x00\\", nil, nil); err == nil {
+		t.Error("AddToSnapshotSet: no error for a NUL in the volume name")
+	}
+}

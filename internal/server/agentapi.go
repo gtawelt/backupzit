@@ -103,7 +103,16 @@ func (s *Server) handleEnroll(w http.ResponseWriter, r *http.Request) {
 	req.Hostname, req.OS, req.Arch, req.Version = clip(req.Hostname, 255), clip(req.OS, 255), clip(req.Arch, 32), clip(req.Version, 64)
 	resp, err := s.store.EnrollAgent(r.Context(), req)
 	if err != nil {
-		writeAPIError(w, http.StatusForbidden, err.Error())
+		// This endpoint takes anyone's requests: what is said back is the
+		// reason for a refused token or request, never the text of a
+		// database error (N-5).
+		var refused enrollRefusal
+		if errors.As(err, &refused) {
+			writeAPIError(w, http.StatusForbidden, err.Error())
+			return
+		}
+		s.log.Error("enrollment failed", "err", err)
+		writeAPIError(w, http.StatusInternalServerError, "enrollment failed; see the console's log")
 		return
 	}
 	s.log.Info("agent enrolled", "hostname", req.Hostname, "uuid", resp.AgentUUID)

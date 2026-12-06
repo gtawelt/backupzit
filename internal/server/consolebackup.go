@@ -225,7 +225,7 @@ func (s *Server) BackupConsole(ctx context.Context) error {
 				l.T("The daily backup of the BackupZit console failed:") + "\n\n" + err.Error() + "\n\n" + l.T("Check Settings → Console backup.") + "\n"
 		})
 	}
-	_, _ = s.store.AppendAudit(ctx, "", "console.backup", detail, "")
+	s.auditLogged(ctx, "", "console.backup", detail, "")
 	return err
 }
 

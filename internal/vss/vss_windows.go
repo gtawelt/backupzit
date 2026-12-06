@@ -411,7 +411,7 @@ func (vss *IVssBackupComponents) convertToVSSAsync(
 func (vss *IVssBackupComponents) IsVolumeSupported(providerID *ole.GUID, volumeName string) (bool, error) {
 	volumeNamePointer, err := syscall.UTF16PtrFromString(volumeName)
 	if err != nil {
-		panic(err)
+		return false, fmt.Errorf("invalid volume name %q: %w", volumeName, err) // a NUL in it: an error, not a crash of the agent
 	}
 
 	var isSupportedRaw uint32
@@ -455,7 +455,7 @@ func (vss *IVssBackupComponents) StartSnapshotSet() (ole.GUID, error) {
 func (vss *IVssBackupComponents) AddToSnapshotSet(volumeName string, providerID *ole.GUID, idSnapshot *ole.GUID) error {
 	volumeNamePointer, err := syscall.UTF16PtrFromString(volumeName)
 	if err != nil {
-		panic(err)
+		return fmt.Errorf("invalid volume name %q: %w", volumeName, err)
 	}
 
 	var result uintptr

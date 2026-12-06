@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -83,7 +84,7 @@ func (s *Store) applyVMwareProbe(ctx context.Context, run Run, res api.RunResult
 			return err
 		}
 		if tag.RowsAffected() == 1 {
-			_, _ = s.AppendAudit(ctx, "", "vmware.certificate", fmt.Sprintf("%s (%s): certificate %s pinned, as the proxy agent saw it", h.Name, h.Address, p.Thumbprint), "")
+			logAudit(slog.Default(), s, ctx, "", "vmware.certificate", fmt.Sprintf("%s (%s): certificate %s pinned, as the proxy agent saw it", h.Name, h.Address, p.Thumbprint), "")
 		}
 	case p.Thumbprint != h.Thumbprint:
 		return s.saveVMwareInventory(ctx, h.ID, nil, "", h.APIWrites, h.SSHOK, "",

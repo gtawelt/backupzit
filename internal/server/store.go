@@ -337,6 +337,13 @@ func agentRepoDir(hostname, uuid string) string {
 	return h + "_" + strings.ReplaceAll(uuid, "-", "")[:8]
 }
 
+// enrollRefusal is a reason an enrollment is refused that the caller may be
+// told (an invalid token, a missing host name), as opposed to a failure of
+// the database, whose text stays in the log.
+type enrollRefusal struct{ msg string }
+
+func (e enrollRefusal) Error() string { return e.msg }
+
 // EnrollAgent validates a token and registers a new agent.
 func (s *Store) EnrollAgent(ctx context.Context, req api.EnrollRequest) (api.EnrollResponse, error) {
 	var single, multi *bool // the code's recovery flag, nil when it does not fit
@@ -348,13 +355,13 @@ func (s *Store) EnrollAgent(ctx context.Context, req api.EnrollRequest) (api.Enr
 		return api.EnrollResponse{}, err
 	}
 	if single == nil && multi == nil {
-		return api.EnrollResponse{}, errors.New("invalid or expired enrollment token")
+		return api.EnrollResponse{}, enrollRefusal{"invalid or expired enrollment token"}
 	}
 	if (single != nil && *single) || (multi != nil && *multi) {
 		req.Recovery = true // a recovery code enrolls a recovery agent only (A3)
 	}
 	if strings.TrimSpace(req.Hostname) == "" {
-		return api.EnrollResponse{}, errors.New("hostname is required")
+		return api.EnrollResponse{}, enrollRefusal{"hostname is required"}
 	}
 	req.Hostname, req.OS, req.Arch, req.Version = clip(req.Hostname, 255), clip(req.OS, 255), clip(req.Arch, 32), clip(req.Version, 64)
 	resp := api.EnrollResponse{AgentUUID: newUUID(), Secret: randomToken(32)}

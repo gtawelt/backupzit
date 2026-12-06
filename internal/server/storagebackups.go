@@ -324,7 +324,9 @@ func (s *Server) startBackupDelete(ctx context.Context, t Target, d backupDelete
 		return err
 	}
 	d.Job = names
-	_, _ = s.store.AppendAudit(ctx, by, "storage.backup_delete", fmt.Sprintf("%s on %s: %d restore points", d.Job, t.Name, len(d.Runs)), remote)
+	if err := s.auditBefore(ctx, by, "storage.backup_delete", fmt.Sprintf("%s on %s: %d restore points", d.Job, t.Name, len(d.Runs)), remote); err != nil {
+		return err
+	}
 	s.deleteInBackground(t, repos, d.Job, by, remote, "storage.backups", "backups")
 	return nil
 }
