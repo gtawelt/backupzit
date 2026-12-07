@@ -65,3 +65,12 @@ func TestGatesWellFormed(t *testing.T) {
 		last, first = v, false
 	}
 }
+
+func TestNewerForkSerial(t *testing.T) {
+	if !Newer("0.71.2-gtawelt.2", "0.71.2-gtawelt.1") || Newer("0.71.2-gtawelt.1", "0.71.2-gtawelt.2") || Newer("0.71.2-gtawelt.1", "0.71.2-gtawelt.1") {
+		t.Error("fork serial ordering is wrong")
+	}
+	if !Newer("0.71.2-gtawelt.1", "0.71.1") || Newer("0.71.1", "0.71.2-gtawelt.1") {
+		t.Error("a fork release must order by its base version first")
+	}
+}

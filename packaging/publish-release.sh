@@ -61,10 +61,10 @@ $RELEASE sign-file -key "$KEY" "$EXTRA/release-files.sha256"
 if [ -z "${FILES_ONLY:-}" ]; then
     if [ -n "$NOTES" ]; then
         $RELEASE sign -key "$KEY" -version "$VERSION" -dir "$OUT" -notes "$NOTES"
-        gh release create "v$VERSION" --repo gtawelt/backupzit $FLAGS --title "BackupZit $VERSION" --notes-file "$NOTES" "$OUT"/*
+        gh release create "v$VERSION" --repo gtawelt/backupzit $FLAGS --title "BackupZit (unofficial fork) $VERSION" --notes-file "$NOTES" "$OUT"/*
     else
         $RELEASE sign -key "$KEY" -version "$VERSION" -dir "$OUT"
-        gh release create "v$VERSION" --repo gtawelt/backupzit $FLAGS --title "BackupZit $VERSION" --notes "BackupZit $VERSION" "$OUT"/*
+        gh release create "v$VERSION" --repo gtawelt/backupzit $FLAGS --title "BackupZit (unofficial fork) $VERSION" --notes "BackupZit $VERSION" "$OUT"/*
     fi
 fi
 # The install script for existing servers (it checks the signature of the

@@ -13,8 +13,10 @@
 BackupZit backs up Windows, Linux and macOS machines (files, or whole disks and systems on Windows and Linux), Proxmox VE, Hyper-V and VMware ESXi virtual machines, SQL Server, PostgreSQL and MySQL/MariaDB databases, NAS shares and Microsoft 365. It stores the backups deduplicated, compressed and encrypted on storage you choose, and restores anything from a single file to a whole machine on new hardware.
 
 - **Your own server, your own network.** Every organization runs its own console. There is no cloud service and nothing has to be exposed to the internet.
-- **Free and open source** under the AGPLv3. This fork of [BackupZit by MaxZit](https://github.com/Max-Zit/backupzit) is maintained by [gtawelt](https://github.com/gtawelt) and ships its own signed update channel.
+- **Free and open source** under the AGPLv3. **This is an unofficial fork** of [BackupZit by MaxZit](https://github.com/Max-Zit/backupzit) is maintained by [gtawelt](https://github.com/gtawelt) and ships its own signed update channel.
 - The console is available in 14 languages: English, German, French, Spanish, Italian, Portuguese, Dutch, Polish, Czech, Serbian, Turkish, Russian, Chinese and Japanese.
+
+> **Unofficial fork.** This repository is not the official BackupZit line. Official releases and support: [Max-Zit/backupzit](https://github.com/Max-Zit/backupzit). Releases here are named `<upstream base>-gtawelt.N` (for example `0.71.2-gtawelt.1`) and are signed with this fork's own key.
 
 **Download:** [latest release](https://github.com/gtawelt/backupzit/releases/latest) · **Install:** [quick start](#quick-start) · **Website:** [backupzit.com](https://backupzit.com/) (14 languages) · **Step-by-step guides:** [backupzit.com/guides](https://backupzit.com/guides/) · **Questions:** [Discussions](https://github.com/gtawelt/backupzit/discussions)
 
