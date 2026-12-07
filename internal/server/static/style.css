@@ -51,7 +51,8 @@ a:hover { text-decoration: underline; text-underline-offset: 2px; }
 .logo { width: 30px; height: 30px; flex: none; }
 .side nav { display: grid; gap: 2px; }
 .side nav a { display: flex; align-items: center; gap: 11px; padding: 9px 12px; border-radius: 8px; color: var(--side-text); font-weight: 500; }
-.side nav a .ic { color: var(--side-muted); }
+.side nav a { min-width: 0; overflow-wrap: anywhere; hyphens: auto; }
+.side nav a .ic { color: var(--side-muted); flex: none; }
 .side nav a:hover { background: var(--side-hover); text-decoration: none; color: #fff; }
 .side nav a .navcount { margin-left: auto; min-width: 20px; padding: 1px 7px; border-radius: 10px; background: #fbbf24; color: #1f1300; font-size: 12px; font-weight: 700; text-align: center; }
 .side nav a.on { background: var(--side-on); color: #fff; }
@@ -376,7 +377,7 @@ label.check.top { align-self: end; padding-bottom: 10px; }
 .sidetabs a.on { background: var(--accent-soft); color: var(--accent); }
 .sidetabs a.on .ic { color: var(--accent); }
 .settings-body > .panel:first-child { margin-top: 0; }
-@media (max-width: 900px) { .settings { grid-template-columns: 1fr; } .sidetabs { position: static; grid-auto-flow: column; overflow-x: auto; } .sidetabs a small { display: none; } .tabgroup { display: none; } }
+@media (max-width: 900px) { .settings { grid-template-columns: 1fr; } .sidetabs { position: static; grid-auto-flow: column; overflow-x: auto; } .sidetabs a small { display: none; } .tabgroup { display: none; } .sidetabs a { white-space: nowrap; } }
 
 /* calendar: collapsed extra entries, expandable day */
 .calday .ev.extra { display: none; }
@@ -543,3 +544,12 @@ a.danger-link:hover { text-decoration: underline; }
 .row-menu .menu button.danger-link { color: var(--bad); border-top: 1px solid var(--line); margin-top: 4px; padding-top: 8px; border-radius: 0 0 6px 6px; }
 .row-menu .menu a.danger-link { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 8px; border-radius: 0 0 6px 6px; }
 @media (max-width: 700px) { .row-menu .menu { left: 0; right: auto; } }
+
+/* collapsible creation form (jobs page) */
+details.newjob { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 16px 22px; margin-top: 16px; }
+details.newjob > summary { list-style: none; }
+details.newjob > summary::-webkit-details-marker { display: none; }
+details.newjob > summary h2 { display: inline; margin: 0; }
+details.newjob > summary::after { content: "▾"; margin-left: 10px; color: var(--muted); }
+details.newjob[open] > summary::after { content: "▴"; }
+details.newjob[open] > summary { margin-bottom: 14px; }

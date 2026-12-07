@@ -716,3 +716,19 @@ document.addEventListener("DOMContentLoaded", function () {
   window.addEventListener("scroll", function () { closeMenus(null); }, true);
   window.addEventListener("resize", function () { closeMenus(null); });
 })();
+
+// Open a collapsed <details> when a link with data-open points at it or the URL hash names it.
+(function () {
+  function openHash() {
+    var el = location.hash.length > 1 && document.getElementById(location.hash.slice(1));
+    if (el && el.tagName === "DETAILS") el.open = true;
+  }
+  document.addEventListener("click", function (e) {
+    var a = e.target.closest && e.target.closest("[data-open]");
+    if (!a) return;
+    var el = document.querySelector(a.getAttribute("data-open"));
+    if (el) { el.open = true; el.scrollIntoView({ behavior: "smooth", block: "start" }); e.preventDefault(); }
+  });
+  window.addEventListener("hashchange", openHash);
+  openHash();
+})();
