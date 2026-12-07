@@ -18,7 +18,11 @@
     <table>{{range .Data.ISOs}}<tr><td><a href="/downloads/{{.Name}}">{{T .Title}}</a><br><span class="muted small">{{T .Desc}}</span></td><td class="mono small">{{.Name}}<br>{{.Size}}</td></tr>{{end}}</table>
     {{else if not .Data.OnlineISO}}<p class="muted">{{T "No recovery ISO in the server's dist directory yet."}}</p>{{end}}
     {{with .Data.OnlineISO}}<p><a class="btn secondary-link" href="{{.}}">{{template "icon" "download"}} {{T "Download the Linux recovery ISO"}}</a><br><span class="muted small">{{T "for Linux system backups; published with every release, from the update source"}}</span></p>{{end}}
-    <p class="muted small">{{T "The Windows recovery ISO (for disk images of Windows machines) is built on a Windows PC with the free Windows ADK, because Windows PE may not be redistributed:"}} <a href="/docs/restore#recovery-iso">{{T "how to build it"}}</a>.</p>
+    <h3>{{T "Windows recovery ISO"}}</h3>
+    <p class="muted small">{{T "Windows PE may not be redistributed, so the Windows recovery ISO (for disk images of Windows machines) is built on a Windows PC with the Windows recovery kit: unpack it, put recovery.json into its folder and double-click “Build recovery ISO.cmd”. It installs Microsoft's free Windows ADK when it is missing."}} <a href="/docs/restore#winpe">{{T "More options"}}</a>.</p>
+    {{if .Data.Kit}}<p><a class="btn secondary-link" href="/downloads/{{.Data.Kit.Name}}">{{template "icon" "download"}} {{T "Download the Windows recovery kit"}}</a><br><span class="muted small mono">{{.Data.Kit.Name}}, {{.Data.Kit.Size}}</span></p>
+    {{else if .Data.OnlineKit}}<p><a class="btn secondary-link" href="{{.Data.OnlineKit}}">{{template "icon" "download"}} {{T "Download the Windows recovery kit"}}</a><br><span class="muted small">{{T "published with every release, from the update source"}}</span></p>
+    {{else}}<p class="muted small">{{T "No Windows recovery kit in the server's dist directory; it is published with every release as"}} <code>backupzit-recovery-kit-windows.zip</code>.</p>{{end}}
     <p class="muted">{{T "To write an ISO to a USB stick use e.g. Rufus or balenaEtcher. Put"}} <code>recovery.json</code> {{T "into a"}} <code>backupzit</code> {{T "folder on the stick (Windows ISO in Rufus “ISO” mode) or on a second stick (Linux ISO); otherwise the recovery system asks for the server address and recovery code."}}</p>
   </div>
   <div class="panel">

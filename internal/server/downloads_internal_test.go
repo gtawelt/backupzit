@@ -125,3 +125,20 @@ func TestAvailableUpdatesForkVersion(t *testing.T) {
 		t.Errorf("agent of the previous fork release: %+v", u)
 	}
 }
+
+// The Windows recovery kit is offered as such, under the name of the
+// release asset and with the version as built, and is no agent package.
+func TestClassifyWindowsRecoveryKit(t *testing.T) {
+	for _, n := range []string{"backupzit-recovery-kit-windows.zip", "backupzit-recovery-kit-windows-0.72.0-gtawelt.1.zip"} {
+		title, _, _, _, ok := classify(n)
+		if !ok || title != "Windows recovery kit" {
+			t.Errorf("classify(%s): %q %v", n, title, ok)
+		}
+		if k := fileKind(n); k != "" {
+			t.Errorf("fileKind(%s): %q", n, k)
+		}
+	}
+	if title, _, _, _, _ := classify("backupzit-recovery-winpe.iso"); title != "Recovery ISO" {
+		t.Errorf("Windows ISO: %q", title)
+	}
+}

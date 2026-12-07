@@ -17,15 +17,25 @@ const recoveryTokenTTL = 30 * 24 * time.Hour
 // LinuxRecoveryISO is the name of the Linux recovery ISO in each release.
 const LinuxRecoveryISO = "backupzit-recovery-linux.iso"
 
+// WindowsRecoveryKit is the name of the Windows recovery kit in each
+// release: the agent, the recovery program and the scripts that build the
+// Windows recovery ISO on a Windows PC from Microsoft's ADK. Windows PE may
+// not be redistributed, so releases carry no Windows recovery ISO.
+const WindowsRecoveryKit = "backupzit-recovery-kit-windows.zip"
+
 func (s *Server) recoveryPage(w http.ResponseWriter, r *http.Request, user string, token string, exp time.Time) {
 	s.recoveryPageWith(w, r, user, token, exp, "")
 }
 
 func (s *Server) recoveryPageWith(w http.ResponseWriter, r *http.Request, user string, token string, exp time.Time, errMsg string) {
 	var isos []download
+	var kit *download
 	for _, d := range s.downloads() {
-		if strings.HasSuffix(strings.ToLower(d.Name), ".iso") {
+		switch {
+		case strings.HasSuffix(strings.ToLower(d.Name), ".iso"):
 			isos = append(isos, d)
+		case isWindowsRecoveryKit(d.Name):
+			kit = &d
 		}
 	}
 	agents, err := s.store.ListAgents(r.Context())
@@ -35,13 +45,20 @@ func (s *Server) recoveryPageWith(w http.ResponseWriter, r *http.Request, user s
 	}
 	// Without a Linux recovery ISO here, offer the one published with the
 	// release at the update source (GitHub by default).
-	var online string
+	// The same for the Windows recovery kit.
+	var online, onlineKit string
 	hasLinux := false
 	for _, d := range isos {
 		hasLinux = hasLinux || strings.Contains(strings.ToLower(d.Name), "linux")
 	}
-	if src := s.updateSettings(r.Context()).Source; !hasLinux && (strings.HasPrefix(src, "https://") || strings.HasPrefix(src, "http://")) {
-		online = strings.TrimRight(src, "/") + "/" + LinuxRecoveryISO
+	if src := s.updateSettings(r.Context()).Source; strings.HasPrefix(src, "https://") || strings.HasPrefix(src, "http://") {
+		base := strings.TrimRight(src, "/") + "/"
+		if !hasLinux {
+			online = base + LinuxRecoveryISO
+		}
+		if kit == nil {
+			onlineKit = base + WindowsRecoveryKit
+		}
 	}
 	var rec []Agent
 	for _, a := range agents {
@@ -65,10 +82,19 @@ func (s *Server) recoveryPageWith(w http.ResponseWriter, r *http.Request, user s
 	s.render(w, r, "recovery", pageData{Title: "Recovery media", Nav: "recovery", User: user, Error: errMsg, Data: map[string]any{
 		"ISOs": isos, "Token": token, "Expires": exp, "ServerURL": s.publicURL(r),
 		"Fingerprint": s.CertFingerprint, "Agents": rec, "OnlineISO": online,
+		"Kit": kit, "OnlineKit": onlineKit,
 		"Repos": repos, "AccessPackages": records, "StaleAccess": staleAccessPackages(records, targets),
 		"MinPassphrase": recovery.MinPassphraseLength, "MinPassphraseTwoKinds": recovery.MinPassphraseLengthTwoKinds,
 		"MinPassphraseOneKind": recovery.MinPassphraseLengthOneKind, "SuggestedPassphrase": suggested,
 	}})
+}
+
+// isWindowsRecoveryKit reports whether a file in the dist directory is the
+// Windows recovery kit: under the name of the release asset, or with the
+// version as the release workflow builds it.
+func isWindowsRecoveryKit(name string) bool {
+	n := strings.ToLower(name)
+	return strings.HasPrefix(n, "backupzit-recovery-kit-windows") && strings.HasSuffix(n, ".zip")
 }
 
 // publicURL is how agents reach the console: PublicURL, or the host name

@@ -2633,5 +2633,13 @@
   "this backup is on a disk of an agent; the console cannot read it": "deze back-up staat op een schijf van een agent; de console kan hem niet lezen",
   "%d hits": "%d treffer|%d treffers",
   "%d backups searched": "%d back-up doorzocht|%d back-ups doorzocht",
-  "%d backups could not be read": "%d back-up kon niet worden gelezen|%d back-ups konden niet worden gelezen"
+  "%d backups could not be read": "%d back-up kon niet worden gelezen|%d back-ups konden niet worden gelezen",
+  "Windows recovery ISO": "Windows-herstel-ISO",
+  "Windows PE may not be redistributed, so the Windows recovery ISO (for disk images of Windows machines) is built on a Windows PC with the Windows recovery kit: unpack it, put recovery.json into its folder and double-click “Build recovery ISO.cmd”. It installs Microsoft's free Windows ADK when it is missing.": "Windows PE mag niet worden verspreid, daarom wordt de Windows-herstel-ISO (voor schijfimages van Windows-computers) op een Windows-pc gemaakt met de Windows-herstelkit: pak hem uit, zet recovery.json in de map en dubbelklik op ‘Build recovery ISO.cmd’. Ontbreekt de gratis Windows ADK van Microsoft, dan installeert de kit die.",
+  "More options": "Meer opties",
+  "Download the Windows recovery kit": "Windows-herstelkit downloaden",
+  "published with every release, from the update source": "bij elke release gepubliceerd, van de updatebron",
+  "No Windows recovery kit in the server's dist directory; it is published with every release as": "Geen Windows-herstelkit in de dist-map van de server; hij wordt bij elke release gepubliceerd als",
+  "Windows recovery kit": "Windows-herstelkit",
+  "builds the Windows recovery ISO on a Windows PC (Windows PE may not be redistributed)": "maakt de Windows-herstel-ISO op een Windows-pc (Windows PE mag niet worden verspreid)"
 }

@@ -2633,5 +2633,13 @@
   "this backup is on a disk of an agent; the console cannot read it": "bu yedek bir ajanın diskinde; konsol onu okuyamaz",
   "%d hits": "%d sonuç|%d sonuç",
   "%d backups searched": "%d yedek arandı|%d yedek arandı",
-  "%d backups could not be read": "%d yedek okunamadı|%d yedek okunamadı"
+  "%d backups could not be read": "%d yedek okunamadı|%d yedek okunamadı",
+  "Windows recovery ISO": "Windows kurtarma ISO'su",
+  "Windows PE may not be redistributed, so the Windows recovery ISO (for disk images of Windows machines) is built on a Windows PC with the Windows recovery kit: unpack it, put recovery.json into its folder and double-click “Build recovery ISO.cmd”. It installs Microsoft's free Windows ADK when it is missing.": "Windows PE yeniden dağıtılamaz; bu yüzden Windows kurtarma ISO'su (Windows bilgisayarların disk görüntüleri için) bir Windows bilgisayarda Windows kurtarma kitiyle oluşturulur: kiti açın, recovery.json dosyasını klasörüne koyun ve “Build recovery ISO.cmd” dosyasına çift tıklayın. Microsoft'un ücretsiz Windows ADK'sı eksikse kit onu kurar.",
+  "More options": "Diğer seçenekler",
+  "Download the Windows recovery kit": "Windows kurtarma kitini indir",
+  "published with every release, from the update source": "her sürümle, güncelleme kaynağından yayımlanır",
+  "No Windows recovery kit in the server's dist directory; it is published with every release as": "Sunucunun dist dizininde Windows kurtarma kiti yok; her sürümle şu adla yayımlanır:",
+  "Windows recovery kit": "Windows kurtarma kiti",
+  "builds the Windows recovery ISO on a Windows PC (Windows PE may not be redistributed)": "Windows kurtarma ISO'sunu bir Windows bilgisayarda oluşturur (Windows PE yeniden dağıtılamaz)"
 }

@@ -2633,5 +2633,13 @@
   "this backup is on a disk of an agent; the console cannot read it": "ta kopia znajduje się na dysku agenta; konsola nie może jej odczytać",
   "%d hits": "%d trafienie|%d trafienia|%d trafień",
   "%d backups searched": "%d kopia przeszukana|%d kopie przeszukane|%d kopii przeszukanych",
-  "%d backups could not be read": "%d kopii nie udało się odczytać|%d kopii nie udało się odczytać|%d kopii nie udało się odczytać"
+  "%d backups could not be read": "%d kopii nie udało się odczytać|%d kopii nie udało się odczytać|%d kopii nie udało się odczytać",
+  "Windows recovery ISO": "ISO odzyskiwania Windows",
+  "Windows PE may not be redistributed, so the Windows recovery ISO (for disk images of Windows machines) is built on a Windows PC with the Windows recovery kit: unpack it, put recovery.json into its folder and double-click “Build recovery ISO.cmd”. It installs Microsoft's free Windows ADK when it is missing.": "Windows PE nie może być rozpowszechniany, dlatego ISO odzyskiwania Windows (dla obrazów dysków komputerów z Windows) tworzy się na komputerze z Windows za pomocą zestawu odzyskiwania Windows: rozpakuj go, umieść recovery.json w jego folderze i kliknij dwukrotnie „Build recovery ISO.cmd”. Jeśli brakuje darmowego Windows ADK firmy Microsoft, zestaw go zainstaluje.",
+  "More options": "Więcej opcji",
+  "Download the Windows recovery kit": "Pobierz zestaw odzyskiwania Windows",
+  "published with every release, from the update source": "publikowany z każdym wydaniem, ze źródła aktualizacji",
+  "No Windows recovery kit in the server's dist directory; it is published with every release as": "Brak zestawu odzyskiwania Windows w katalogu dist serwera; jest publikowany z każdym wydaniem jako",
+  "Windows recovery kit": "Zestaw odzyskiwania Windows",
+  "builds the Windows recovery ISO on a Windows PC (Windows PE may not be redistributed)": "tworzy ISO odzyskiwania Windows na komputerze z Windows (Windows PE nie może być rozpowszechniany)"
 }

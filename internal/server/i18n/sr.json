@@ -2633,5 +2633,13 @@
   "this backup is on a disk of an agent; the console cannot read it": "ova kopija je na disku agenta; konzola je ne može pročitati",
   "%d hits": "%d pogodak|%d pogotka|%d pogodaka",
   "%d backups searched": "%d kopija pretražena|%d kopije pretražene|%d kopija pretraženo",
-  "%d backups could not be read": "%d kopija nije mogla da se pročita|%d kopije nisu mogle da se pročitaju|%d kopija nije moglo da se pročita"
+  "%d backups could not be read": "%d kopija nije mogla da se pročita|%d kopije nisu mogle da se pročitaju|%d kopija nije moglo da se pročita",
+  "Windows recovery ISO": "Windows ISO za oporavak",
+  "Windows PE may not be redistributed, so the Windows recovery ISO (for disk images of Windows machines) is built on a Windows PC with the Windows recovery kit: unpack it, put recovery.json into its folder and double-click “Build recovery ISO.cmd”. It installs Microsoft's free Windows ADK when it is missing.": "Windows PE se ne sme dalje distribuirati, pa se Windows ISO za oporavak (za slike diskova Windows računara) pravi na Windows računaru pomoću Windows kompleta za oporavak: raspakujte ga, stavite recovery.json u njegovu fasciklu i dvaput kliknite na „Build recovery ISO.cmd“. Ako nedostaje besplatni Microsoft Windows ADK, komplet ga instalira.",
+  "More options": "Još opcija",
+  "Download the Windows recovery kit": "Preuzmi Windows komplet za oporavak",
+  "published with every release, from the update source": "objavljuje se sa svakim izdanjem, sa izvora ažuriranja",
+  "No Windows recovery kit in the server's dist directory; it is published with every release as": "Nema Windows kompleta za oporavak u dist direktorijumu servera; objavljuje se sa svakim izdanjem kao",
+  "Windows recovery kit": "Windows komplet za oporavak",
+  "builds the Windows recovery ISO on a Windows PC (Windows PE may not be redistributed)": "pravi Windows ISO za oporavak na Windows računaru (Windows PE se ne sme dalje distribuirati)"
 }

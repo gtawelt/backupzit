@@ -2633,5 +2633,13 @@
   "this backup is on a disk of an agent; the console cannot read it": "esta cópia está num disco de um agente; a consola não a consegue ler",
   "%d hits": "%d resultado|%d resultados",
   "%d backups searched": "%d cópia pesquisada|%d cópias pesquisadas",
-  "%d backups could not be read": "%d cópia não pôde ser lida|%d cópias não puderam ser lidas"
+  "%d backups could not be read": "%d cópia não pôde ser lida|%d cópias não puderam ser lidas",
+  "Windows recovery ISO": "ISO de recuperação do Windows",
+  "Windows PE may not be redistributed, so the Windows recovery ISO (for disk images of Windows machines) is built on a Windows PC with the Windows recovery kit: unpack it, put recovery.json into its folder and double-click “Build recovery ISO.cmd”. It installs Microsoft's free Windows ADK when it is missing.": "O Windows PE não pode ser redistribuído, por isso a ISO de recuperação do Windows (para imagens de disco de computadores Windows) é criada em um PC Windows com o kit de recuperação do Windows: descompacte-o, coloque o recovery.json na pasta dele e clique duas vezes em “Build recovery ISO.cmd”. Se faltar, ele instala o Windows ADK gratuito da Microsoft.",
+  "More options": "Mais opções",
+  "Download the Windows recovery kit": "Baixar o kit de recuperação do Windows",
+  "published with every release, from the update source": "publicado com cada versão, a partir da fonte de atualizações",
+  "No Windows recovery kit in the server's dist directory; it is published with every release as": "Nenhum kit de recuperação do Windows no diretório dist do servidor; é publicado com cada versão como",
+  "Windows recovery kit": "Kit de recuperação do Windows",
+  "builds the Windows recovery ISO on a Windows PC (Windows PE may not be redistributed)": "cria a ISO de recuperação do Windows em um PC Windows (o Windows PE não pode ser redistribuído)"
 }

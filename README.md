@@ -156,7 +156,7 @@ These links always point to the newest release:
 | [install.sh](https://github.com/gtawelt/backupzit/releases/latest/download/install.sh) | install script for an existing Linux server |
 | [SHA256SUMS](https://github.com/gtawelt/backupzit/releases/latest/download/SHA256SUMS) | checksums of the images and the ISO |
 
-The agent installers (MSI, deb, rpm), the server packages and the Linux recovery ISO are listed on the [release page](https://github.com/gtawelt/backupzit/releases/latest).
+The agent installers (MSI, deb, rpm), the server packages, the Linux recovery ISO and the Windows recovery kit (it builds the Windows recovery ISO on your PC from Microsoft's free ADK, since Windows PE may not be redistributed) are listed on the [release page](https://github.com/gtawelt/backupzit/releases/latest).
 
 ### 1. Ready-made VM image
 
@@ -573,7 +573,7 @@ Yes, through a proxy agent; changed block tracking keeps incremental backups sma
 Install the Windows agent on the Hyper-V host and create a *Hyper-V* job; VMs are backed up agentless with resilient change tracking. For a failover cluster, install the agent on every node and choose the cluster: one job covers all clustered VMs, wherever they run.
 
 **Can I restore a whole Windows or Linux server onto new hardware (bare-metal recovery)?**
-Yes. Boot the Windows recovery ISO (built with `build-winpe.ps1`) or the Linux recovery ISO, pick the backup in the console and restore the disks; drivers for different hardware are handled.
+Yes. Boot the Windows recovery ISO (built with the Windows recovery kit from the console's Recovery media page) or the Linux recovery ISO, pick the backup in the console and restore the disks; drivers for different hardware are handled.
 
 **Does BackupZit back up Microsoft 365?**
 Yes: Exchange Online mail (.eml), calendars, contacts, OneDrive and SharePoint through Microsoft Graph with read-only application permissions.
