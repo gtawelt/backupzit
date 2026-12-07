@@ -690,6 +690,12 @@ func backupDisk(ctx context.Context, r *repo.Repository, vm vmInfo, d vmDisk, rc
 	img, err := diskimg.StoreAreasOpt(ctx, r, f, ad.size, plan.areas, plan.base, len(sn.Images), fmt.Sprintf("hyperv %s %s %s (%s)", vm.Name, d.key(), d.Path, plan.method), src, diskimg.Options{
 		Readers: readers,
 		Timing:  &tm,
+		Fallback: func(reason string) {
+			if log != nil {
+				log("hyperv disk read in full", "vm_id", vm.ID, "disk", d.key(), "reason", reason,
+					"previous_block_kib", plan.base.Partitions[0].BlockSize>>10, "block_kib", r.VMBlockSizeKiB())
+			}
+		},
 		Planned: func(n uint64) {
 			rs.total.plan(diskimg.PreviousKey(vm.ID, d.key()), ad.size, n, plan.base != nil)
 			if log != nil {

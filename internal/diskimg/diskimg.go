@@ -151,6 +151,11 @@ type Options struct {
 	Readers int
 	// Timing, if set, receives where the time went.
 	Timing *Timing
+	// Fallback, if set, is told when the earlier image cannot be used and
+	// the whole disk is read: "block_size_changed" (the job's VM block
+	// size differs from the earlier image's: nothing of it deduplicates
+	// either, so the disk is stored anew) or "previous_block_map_unreadable".
+	Fallback func(reason string)
 }
 
 // Timing tells where the time of a StoreAreasOpt call went, to see what
@@ -207,6 +212,9 @@ func StoreAreasOpt(ctx context.Context, r *repo.Repository, f io.ReaderAt, size 
 			prev = nil
 			areas = []Area{{Offset: 0, Length: size}}
 			reblocked = true
+			if opt.Fallback != nil {
+				opt.Fallback("block_size_changed")
+			}
 		}
 	}
 	var old []repo.ID
@@ -219,6 +227,9 @@ func StoreAreasOpt(ctx context.Context, r *repo.Repository, f io.ReaderAt, size 
 			prev = nil
 			areas = []Area{{Offset: 0, Length: size}}
 			reblocked = true
+			if opt.Fallback != nil {
+				opt.Fallback("previous_block_map_unreadable")
+			}
 		}
 	}
 	if progress == nil {
