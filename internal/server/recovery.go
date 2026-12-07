@@ -62,7 +62,7 @@ func (s *Server) recoveryPageWith(w http.ResponseWriter, r *http.Request, user s
 	records, _ := s.store.loadAccessRecords(r.Context())
 	// A fresh random passphrase to copy into the form; it is not kept.
 	suggested, _ := recovery.GeneratePassphrase()
-	s.render(w, r, "recovery", pageData{Title: "Recovery", Nav: "recovery", User: user, Error: errMsg, Data: map[string]any{
+	s.render(w, r, "recovery", pageData{Title: "Recovery media", Nav: "recovery", User: user, Error: errMsg, Data: map[string]any{
 		"ISOs": isos, "Token": token, "Expires": exp, "ServerURL": s.publicURL(r),
 		"Fingerprint": s.CertFingerprint, "Agents": rec, "OnlineISO": online,
 		"Repos": repos, "AccessPackages": records, "StaleAccess": staleAccessPackages(records, targets),
