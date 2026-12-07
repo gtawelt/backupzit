@@ -27,6 +27,7 @@ import (
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/crewjam/saml"
+	"github.com/max-zit/backupzit/internal/samlcheck"
 	"golang.org/x/oauth2"
 )
 
@@ -486,23 +487,23 @@ func (s *Server) handleSAMLACS(w http.ResponseWriter, r *http.Request) {
 	}
 	// Only the HTTP-POST binding the console asks for (no artifact
 	// resolution), checked before the library reads it (GO-2026-6909, see
-	// samlcheck.go).
+	// internal/samlcheck).
 	raw, err := base64.StdEncoding.DecodeString(r.PostForm.Get("SAMLResponse"))
 	// The library reads r.Form, which includes the query string: an artifact
 	// in the URL would start artifact resolution, whose answer is never
 	// checked here (L-N1).
 	if err == nil && r.Form.Get("SAMLart") != "" {
-		err = samlErr("SAML artifact binding is not used")
+		err = samlcheck.Err("SAML artifact binding is not used")
 	}
 	if err == nil {
-		err = checkSAMLResponse(raw, sp.Key)
+		err = samlcheck.CheckResponse(raw, sp.Key)
 	}
 	if err != nil {
 		s.log.Warn("SAML response refused", "err", err.Error())
 		s.ssoFailed(w, r, errors.New("the identity provider's answer was not accepted (see the server log)"))
 		return
 	}
-	a, err := parseSAMLResponse(func() (*saml.Assertion, error) { return sp.ParseResponse(r, []string{st[0]}) })
+	a, err := samlcheck.ParseResponse(func() (*saml.Assertion, error) { return sp.ParseResponse(r, []string{st[0]}) })
 	if err != nil {
 		var ie *saml.InvalidResponseError
 		if errors.As(err, &ie) {

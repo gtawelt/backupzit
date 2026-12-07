@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -42,7 +43,40 @@ func migrate(ctx context.Context, pool *pgxpool.Pool) error {
 			names = append(names, e.Name())
 		}
 	}
+	if err := refuseNewerSchema(ctx, pool, names); err != nil {
+		return err
+	}
 	return migrateNames(ctx, pool, names)
+}
+
+// refuseNewerSchema stops an older console from running on a database that a
+// newer version has already migrated: it would work with a schema it does not
+// know and could damage data. Going back to an older version means restoring
+// the copy made before the update (see "Updating BackupZit" in the guide).
+func refuseNewerSchema(ctx context.Context, pool *pgxpool.Pool, names []string) error {
+	var has bool
+	if err := pool.QueryRow(ctx, `SELECT to_regclass('schema_migrations') IS NOT NULL`).Scan(&has); err != nil || !has {
+		return err
+	}
+	known := make(map[string]bool, len(names))
+	for _, n := range names {
+		known[n] = true
+	}
+	rows, err := pool.Query(ctx, `SELECT name FROM schema_migrations ORDER BY name`)
+	if err != nil {
+		return err
+	}
+	applied, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for _, n := range applied {
+		if !known[n] {
+			return fmt.Errorf("the database was changed by a newer BackupZit (database step %s is unknown to this version): "+
+				"start the newer version again, or restore the copy made before the update instead of running an older version on it", n)
+		}
+	}
+	return nil
 }
 
 // migrateNames applies the given migrations that are not applied yet, in

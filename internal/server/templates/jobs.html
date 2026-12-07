@@ -1,5 +1,7 @@
 {{define "content"}}
-<h1>{{T "Backup jobs"}}</h1>
+<div class="pagehead"><h1>{{T "Backup jobs"}}</h1>
+  {{if $.Me.Can "jobs"}}<div class="actions"><a class="btn" href="#newjob" data-open="#newjob">{{template "icon" "plus"}}{{T "New backup job"}}</a></div>{{end}}
+</div>
 {{if .Data.Groups}}<div class="panel">
   <h2>{{T "Jobs for several agents"}}</h2>
   <div class="table-wrap"><table>
@@ -41,8 +43,8 @@
   {{else}}<p class="muted">{{T "No backup jobs yet."}}</p>{{end}}
 </div>
 
-{{if $.Me.Can "jobs"}}<div class="panel">
-  <h2>{{T "New backup job"}}</h2>
+{{if $.Me.Can "jobs"}}<details class="newjob" id="newjob" {{if or (not .Data.Jobs) .Error}}open{{end}}>
+  <summary><h2>{{T "New backup job"}}</h2></summary>
   {{if and .Data.Agents .Data.Targets}}
   <form method="post" action="/jobs" class="stack">
     <label>{{T "Name"}} <input name="name" required placeholder="{{T "Documents nightly"}}"></label>
@@ -113,5 +115,5 @@
     <div><button>{{T "Create job"}}</button></div>
   </form>
   {{else}}<p class="muted">{{T "You need at least one"}} <a href="/agents">{{T "agent"}}</a> {{T "and one"}} <a href="/targets">{{T "storage target"}}</a>.</p>{{end}}
-</div>{{end}}
+</details>{{end}}
 {{end}}

@@ -126,8 +126,8 @@ github.com/gorilla/securecookie v1.1.1 h1:miw7JPhV+b/lAHSXz4qd/nN9jRiAFV5FwjeKyC
 github.com/gorilla/securecookie v1.1.1/go.mod h1:ra0sb63/xPlUeL+yeDciTfxMRAA+MP+HVt/4epWDjd4=
 github.com/gorilla/sessions v1.2.1 h1:DHd3rPN5lE3Ts3D8rKkQ8x/0kqfeNmBAaiSi+o7FsgI=
 github.com/gorilla/sessions v1.2.1/go.mod h1:dk2InVEVJ0sfLlnXv9EAgkf6ecYs/i80K/zI+bUmuGM=
-github.com/gtawelt/go-ext4-filesystem v0.0.0-20261202233308-e6396a6ff8ad h1:DCefmfCQUsnm55Dphz+XK5ROirqPlM7KCsFLXLmxtLc=
-github.com/gtawelt/go-ext4-filesystem v0.0.0-20261202233308-e6396a6ff8ad/go.mod h1:+kLCFZuBoLLBGnQUzY5L3XQSbwnBAcpsO6gfRpaYWjA=
+github.com/gtawelt/go-ext4-filesystem v0.0.0-20261206184046-6cd1d5714cf5 h1:tjJPnYaV1W48FqQxo4ZHt+IjeL5P/lPJPOTwKnKh9cE=
+github.com/gtawelt/go-ext4-filesystem v0.0.0-20261206184046-6cd1d5714cf5/go.mod h1:+kLCFZuBoLLBGnQUzY5L3XQSbwnBAcpsO6gfRpaYWjA=
 github.com/gtawelt/go-smb2 v0.0.0-20261202233209-d14920a31216 h1:3HDCyxD+JSNCO9NtM9PZ5QXsZ7DaeROWw7VnwTqn6Uk=
 github.com/gtawelt/go-smb2 v0.0.0-20261202233209-d14920a31216/go.mod h1:LryNlMPoHo2c2K8tlyI/c0OH8yAryg9wPFvgRGmt2pA=
 github.com/hashicorp/go-uuid v1.0.2/go.mod h1:6SBZvOh/SIDV7/2o3Jml5SYk/TvGqwFJ/bN7x4byOro=

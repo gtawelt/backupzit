@@ -48,6 +48,7 @@ func Write(ctx context.Context, r *repo.Repository, img *repo.DiskImage, w io.Wr
 	}
 	ra := r.ReadAhead(ctx, ids, func(i int) bool { return !ids[i].IsNull() })
 	defer ra.Close()
+	rw := newRunWriter(w)
 	for i, id := range ids {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -56,7 +57,7 @@ func Write(ctx context.Context, r *repo.Repository, img *repo.DiskImage, w io.Wr
 		n := min(uint64(p.BlockSize), p.Length-off)
 		if id.IsNull() {
 			if writeZeros {
-				if _, err := w.WriteAt(zeroBlock[:n], int64(off)); err != nil { // #nosec G115 -- disk offsets are below 2^63
+				if err := rw.add(zeroBlock[:n], off); err != nil {
 					return err
 				}
 			}
@@ -70,12 +71,56 @@ func Write(ctx context.Context, r *repo.Repository, img *repo.DiskImage, w io.Wr
 		if uint64(len(b)) != n {
 			return fmt.Errorf("block %d has %d bytes, expected %d", i, len(b), n)
 		}
-		if _, err := w.WriteAt(b, int64(off)); err != nil { // #nosec G115 -- disk offsets are below 2^63
+		if err := rw.add(b, off); err != nil {
 			return fmt.Errorf("write block %d: %w", i, err)
 		}
 		progress(n)
 	}
+	return rw.flush()
+}
+
+// coalesceBytes is the most a runWriter collects before it writes.
+const coalesceBytes = 8 << 20
+
+// runWriter joins consecutive blocks into one WriteAt: far fewer calls into
+// the virtual disk driver than one per block. Blocks must be added in
+// increasing offset order; a gap (a skipped block) flushes the run.
+type runWriter struct {
+	w    io.WriterAt
+	buf  []byte
+	off  uint64 // offset of buf[0]
+	pend int
+}
+
+func newRunWriter(w io.WriterAt) *runWriter {
+	return &runWriter{w: w, buf: make([]byte, coalesceBytes)}
+}
+
+func (rw *runWriter) add(b []byte, off uint64) error {
+	if rw.pend > 0 && (rw.off+uint64(rw.pend) != off || rw.pend+len(b) > len(rw.buf)) { // #nosec G115 -- small
+		if err := rw.flush(); err != nil {
+			return err
+		}
+	}
+	if len(b) >= len(rw.buf) { // too big to collect
+		_, err := rw.w.WriteAt(b, int64(off)) // #nosec G115 -- disk offsets are below 2^63
+		return err
+	}
+	if rw.pend == 0 {
+		rw.off = off
+	}
+	rw.pend += copy(rw.buf[rw.pend:], b)
 	return nil
+}
+
+func (rw *runWriter) flush() error {
+	if rw.pend == 0 {
+		return nil
+	}
+	n := rw.pend
+	rw.pend = 0
+	_, err := rw.w.WriteAt(rw.buf[:n], int64(rw.off)) // #nosec G115 -- disk offsets are below 2^63
+	return err
 }
 
 // Area is a byte range of a disk.
@@ -380,6 +425,7 @@ func WriteChanges(ctx context.Context, r *repo.Repository, img, prev *repo.DiskI
 	}
 	ra := r.ReadAhead(ctx, ids, func(i int) bool { return !ids[i].IsNull() && !(i < len(old) && old[i] == ids[i]) })
 	defer ra.Close()
+	rw := newRunWriter(w)
 	for i, id := range ids {
 		if err := ctx.Err(); err != nil {
 			return written, err
@@ -401,11 +447,14 @@ func WriteChanges(ctx context.Context, r *repo.Repository, img, prev *repo.DiskI
 				return written, fmt.Errorf("block %d has %d bytes, expected %d", i, len(b), n)
 			}
 		}
-		if _, err := w.WriteAt(b, int64(off)); err != nil { // #nosec G115 -- disk offsets are below 2^63
+		if err := rw.add(b, off); err != nil {
 			return written, fmt.Errorf("write block %d: %w", i, err)
 		}
 		written += n
 		progress(n)
+	}
+	if err := rw.flush(); err != nil {
+		return written, err
 	}
 	return written, nil
 }

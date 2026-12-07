@@ -1,34 +1,13 @@
 package server
 
 import (
+	"github.com/max-zit/backupzit/internal/totp"
 	"testing"
 	"time"
 )
 
-func TestTOTP(t *testing.T) {
-	// RFC 6238 SHA-1 test vectors (last 6 digits).
-	secret := "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ" // "12345678901234567890"
-	for ts, want := range map[int64]string{59: "287082", 1111111109: "081804", 1234567890: "005924", 2000000000: "279037"} {
-		got, err := totpCode(secret, ts/totpStep)
-		if err != nil || got != want {
-			t.Errorf("t=%d: %s, want %s", ts, got, want)
-		}
-	}
+func TestMFAToken(t *testing.T) {
 	now := time.Unix(1234567890, 0)
-	code, _ := totpCode(secret, now.Unix()/totpStep)
-	step, ok := totpVerify(secret, code, now, 0)
-	if !ok {
-		t.Fatal("current code rejected")
-	}
-	if _, ok := totpVerify(secret, code, now, step); ok {
-		t.Error("replayed code accepted")
-	}
-	if _, ok := totpVerify(secret, code, now.Add(2*time.Minute), 0); ok {
-		t.Error("old code accepted")
-	}
-	if _, ok := totpVerify(secret, "000000", now, 0); ok && code != "000000" {
-		t.Error("wrong code accepted")
-	}
 	id, ok := parseMFAToken(mfaToken(42, now.Add(time.Minute)), now)
 	if !ok || id != 42 {
 		t.Error("mfa token")
@@ -43,7 +22,7 @@ func TestTOTP(t *testing.T) {
 
 // TOTPCodeForTest lets the HTTP tests compute codes.
 func TOTPCodeForTest(secret string, now time.Time) string {
-	c, _ := totpCode(secret, now.Unix()/totpStep)
+	c, _ := totp.Code(secret, now.Unix()/totp.Step)
 	return c
 }
 

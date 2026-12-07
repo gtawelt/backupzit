@@ -51,7 +51,8 @@ a:hover { text-decoration: underline; text-underline-offset: 2px; }
 .logo { width: 30px; height: 30px; flex: none; }
 .side nav { display: grid; gap: 2px; }
 .side nav a { display: flex; align-items: center; gap: 11px; padding: 9px 12px; border-radius: 8px; color: var(--side-text); font-weight: 500; }
-.side nav a .ic { color: var(--side-muted); }
+.side nav a { min-width: 0; overflow-wrap: anywhere; hyphens: auto; }
+.side nav a .ic { color: var(--side-muted); flex: none; }
 .side nav a:hover { background: var(--side-hover); text-decoration: none; color: #fff; }
 .side nav a .navcount { margin-left: auto; min-width: 20px; padding: 1px 7px; border-radius: 10px; background: #fbbf24; color: #1f1300; font-size: 12px; font-weight: 700; text-align: center; }
 .side nav a.on { background: var(--side-on); color: #fff; }
@@ -366,6 +367,8 @@ label.check.top { align-self: end; padding-bottom: 10px; }
 /* ---- settings with side tabs */
 .settings { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 24px; align-items: start; }
 .sidetabs { position: sticky; top: 80px; display: grid; gap: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px; box-shadow: var(--shadow); }
+.tabgroup { margin: 10px 12px 2px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.tabgroup:first-child { margin-top: 2px; }
 .sidetabs a { display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; border-radius: 9px; color: var(--text); font-weight: 600; }
 .sidetabs a .ic { margin-top: 2px; color: var(--muted); }
 .sidetabs a span { display: grid; gap: 1px; }
@@ -374,7 +377,7 @@ label.check.top { align-self: end; padding-bottom: 10px; }
 .sidetabs a.on { background: var(--accent-soft); color: var(--accent); }
 .sidetabs a.on .ic { color: var(--accent); }
 .settings-body > .panel:first-child { margin-top: 0; }
-@media (max-width: 900px) { .settings { grid-template-columns: 1fr; } .sidetabs { position: static; grid-auto-flow: column; overflow-x: auto; } .sidetabs a small { display: none; } }
+@media (max-width: 900px) { .settings { grid-template-columns: 1fr; } .sidetabs { position: static; grid-auto-flow: column; overflow-x: auto; } .sidetabs a small { display: none; } .tabgroup { display: none; } .sidetabs a { white-space: nowrap; } }
 
 /* calendar: collapsed extra entries, expandable day */
 .calday .ev.extra { display: none; }
@@ -529,7 +532,8 @@ a.danger-link:hover { text-decoration: underline; }
 }
 .agents-table .os-cell { min-width: 170px; }
 .agents-table .row-actions .btn-group { gap: 12px; }
-.row-menu { position: relative; display: inline-block; }
+.row-menu { position: relative; display: inline-block; border: 0; padding: 0; background: none; }
+.row-menu[open] > summary { margin-bottom: 0; }
 .row-menu > summary { list-style: none; cursor: pointer; padding: 2px 10px; border-radius: var(--radius-sm); font-size: 18px; line-height: 1; color: var(--muted); }
 .row-menu > summary::-webkit-details-marker { display: none; }
 .row-menu > summary:hover, .row-menu[open] > summary { background: var(--panel-2); color: var(--text); }
@@ -537,5 +541,15 @@ a.danger-link:hover { text-decoration: underline; }
 .row-menu .menu form { margin: 0; }
 .row-menu .menu button.link, .row-menu .menu a { display: block; width: 100%; text-align: left; padding: 6px 10px; border-radius: 6px; }
 .row-menu .menu button.link:hover, .row-menu .menu a:hover { background: var(--panel-2); text-decoration: none; }
+.row-menu .menu button.danger-link { color: var(--bad); border-top: 1px solid var(--line); margin-top: 4px; padding-top: 8px; border-radius: 0 0 6px 6px; }
 .row-menu .menu a.danger-link { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 8px; border-radius: 0 0 6px 6px; }
 @media (max-width: 700px) { .row-menu .menu { left: 0; right: auto; } }
+
+/* collapsible creation form (jobs page) */
+details.newjob { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 16px 22px; margin-top: 16px; }
+details.newjob > summary { list-style: none; }
+details.newjob > summary::-webkit-details-marker { display: none; }
+details.newjob > summary h2 { display: inline; margin: 0; }
+details.newjob > summary::after { content: "▾"; margin-left: 10px; color: var(--muted); }
+details.newjob[open] > summary::after { content: "▴"; }
+details.newjob[open] > summary { margin-bottom: 14px; }

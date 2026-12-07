@@ -30,8 +30,10 @@ import (
 	"github.com/max-zit/backupzit/internal/api"
 	"github.com/max-zit/backupzit/internal/hypinv"
 	"github.com/max-zit/backupzit/internal/imaging"
+	"github.com/max-zit/backupzit/internal/markdown"
 	"github.com/max-zit/backupzit/internal/repo"
 	"github.com/max-zit/backupzit/internal/restorer"
+	"github.com/max-zit/backupzit/internal/syslogsend"
 	"github.com/max-zit/backupzit/internal/units"
 )
 
@@ -71,7 +73,7 @@ type Server struct {
 	upd      *updater
 	access   webAccessCache
 	// syslog sends audit entries out; auditState is the last chain check.
-	syslog     *syslogSender
+	syslog     *syslogsend.Sender
 	auditState atomic.Pointer[AuditIntegrity]
 	dataDir    string
 	log        *slog.Logger
@@ -281,7 +283,7 @@ var funcs = template.FuncMap{
 		}
 		return *p
 	},
-	"markdown": markdownHTML,
+	"markdown": markdown.HTML,
 	// partref addresses a partition of disk image img of a backup (browse links).
 	"partref": imaging.PartRef,
 	"partkind": func(gpt string, mbr uint8) string {
@@ -558,6 +560,7 @@ func (s *Server) handler(main bool) http.Handler {
 	mux.HandleFunc("POST /runs/{id}/restore", s.ui(PermRestore, s.handleRestore))
 	mux.HandleFunc("POST /runs/{id}/cancel", s.ui(PermRun, s.handleRunCancel))
 	mux.HandleFunc("POST /runs/cancel-all", s.ui(PermRun, s.handleRunsCancelAll))
+	mux.HandleFunc("GET /find", s.ui(PermRestore, s.handleFileSearch))
 	mux.HandleFunc("GET /runs/{id}/files", s.ui(PermRestore, s.handleFileBrowse))
 	mux.HandleFunc("POST /runs/{id}/files-download", s.ui(PermRestore, s.handleFileDownload))
 	mux.HandleFunc("POST /runs/{id}/files-pick-restore", s.ui(PermRestore, s.handleFilePickRestore))
@@ -1445,6 +1448,9 @@ func (s *Server) handleJob(w http.ResponseWriter, r *http.Request, user string) 
 		if d := sqlDetails(*pr); d != nil {
 			data["ProtectedSQL"] = d
 		}
+	}
+	if tests, err := s.store.latestRestoreTests(r.Context()); err == nil {
+		data["RestoreTest"] = tests[j.ID]
 	}
 	// The yearly rule waits for the agent of the job to be updated (#77).
 	if j.Retention.KeepYearly > 0 {

@@ -1,0 +1,34 @@
+{{define "content"}}
+<div class="pagehead"><h1>{{T "Find files"}}</h1></div>
+<div class="panel">
+  <form method="get" action="/find" class="stack">
+    <div class="row">
+      <label>{{T "File or folder name"}} <small>{{T "a part of the name, or a pattern such as *.docx or report-??.xlsx; capital letters do not matter"}}</small><input type="search" name="q" value="{{.Data.Q}}" required minlength="2" autofocus></label>
+      <label>{{T "Computer"}} <select name="agent"><option value="">{{T "All agents"}}</option>{{range .Data.Agents}}<option value="{{.ID}}" {{if eq .ID $.Data.AgentID}}selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+      <label>{{T "Look in"}} <select name="scope"><option value="latest">{{T "the latest backup of each job"}}</option><option value="all" {{if .Data.All}}selected{{end}}>{{T "all kept backups (slower)"}}</option></select></label>
+    </div>
+    <div><button>{{T "Search"}}</button> <span class="muted small">{{T "Searches file, NAS and Linux system backups. Disk images, VMs and databases are not searched here."}}</span></div>
+  </form>
+</div>
+{{if .Data.Searching}}
+{{if .Data.NoBackups}}<p class="muted">{{T "There is no file backup to search yet."}}</p>{{else}}
+<p class="muted">{{T "%d hits" .Data.Total}} · {{T "%d backups searched" .Data.Searched}}{{if .Data.Skipped}} · {{T "%d backups could not be read" .Data.Skipped}}{{end}}</p>
+{{if or .Data.Limit .Data.Stopped}}<p class="warn">{{T "The search stopped early (too many hits, too large or too slow). Make the name more specific or choose one computer."}}</p>{{end}}
+{{range .Data.Runs}}{{$rid := .Run.ID}}
+<div class="panel">
+  <h2><a href="/runs/{{.Run.ID}}">{{.Run.Hostname}}{{with .Run.JobName}} · {{.}}{{end}}</a> <span class="muted small">{{ts .Run.FinishedAt}}</span></h2>
+  {{if .Error}}<p class="muted">{{T .Error}}</p>{{else}}
+  <div class="table-wrap"><table class="files">
+    <tr><th>{{T "Name"}}</th><th>{{T "Folder"}}</th><th>{{T "Size"}}</th><th>{{T "Modified"}}</th></tr>
+    {{range .Hits}}<tr>
+      <td>{{if .IsDir}}<a href="/runs/{{$rid}}/files?path={{.Link}}/{{.Name}}">📁 {{.Name}}</a>{{else}}{{.Name}}{{end}}</td>
+      <td><a href="/runs/{{$rid}}/files?path={{.Link}}">{{.Dir}}</a></td>
+      <td>{{if not .IsDir}}{{bytes .Size}}{{end}}</td>
+      <td>{{ts .ModTime}}</td>
+    </tr>{{end}}
+  </table></div>{{end}}
+</div>
+{{end}}
+{{end}}
+{{end}}
+{{end}}

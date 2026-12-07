@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/binary"
 	"math/rand/v2"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/max-zit/backupzit/internal/backend"
@@ -84,6 +86,40 @@ func BenchmarkStoreAreas(b *testing.B) {
 			b.Fatal(err)
 		}
 		if err := r.Flush(context.Background()); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+// BenchmarkWrite is the restore of a 512 MiB disk saved by Store: MB/s of
+// disk size, written to a file in a temporary directory.
+func BenchmarkWrite(b *testing.B) {
+	const size = 512 << 20
+	ctx := context.Background()
+	be, err := backend.OpenLocal(b.TempDir())
+	if err != nil {
+		b.Fatal(err)
+	}
+	r, err := repo.Init(ctx, be)
+	if err != nil {
+		b.Fatal(err)
+	}
+	img, err := Store(ctx, r, newSynthDisk(size), size, 0, "bench", "bench", nil)
+	if err != nil {
+		b.Fatal(err)
+	}
+	if err := r.Flush(ctx); err != nil {
+		b.Fatal(err)
+	}
+	f, err := os.Create(filepath.Join(b.TempDir(), "disk.img"))
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer f.Close()
+	b.SetBytes(size)
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if err := Write(ctx, r, &img, f, false, nil); err != nil {
 			b.Fatal(err)
 		}
 	}

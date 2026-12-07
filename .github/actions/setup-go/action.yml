@@ -1,0 +1,39 @@
+name: Set up Go (and the test PostgreSQL)
+description: >
+  Go from go.mod with the module and build cache. With postgres: true it also
+  restores the cache of the PostgreSQL that embedded-postgres downloads from
+  Maven and fetches it once with retries, so a failed download does not fail
+  every console test.
+inputs:
+  postgres:
+    description: Prepare the embedded test PostgreSQL
+    default: 'false'
+  race:
+    description: Build the warm-up test with -race (same build cache as the race tests)
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: go.mod
+    - name: Cache the test PostgreSQL
+      if: inputs.postgres == 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.embedded-postgres-go
+        key: embedded-postgres-${{ runner.os }}-${{ hashFiles('go.sum') }}
+        restore-keys: embedded-postgres-${{ runner.os }}-
+    - name: Fetch the test PostgreSQL once, with retries
+      if: inputs.postgres == 'true'
+      shell: bash
+      env:
+        RACE: ${{ inputs.race == 'true' && '-race' || '' }}
+      run: |
+        ok=0
+        for i in 1 2 3; do
+          # shellcheck disable=SC2086
+          if go test $RACE -count=1 -run '^TestJobEnableAudited$' ./internal/server; then ok=1; break; fi
+          echo "PostgreSQL download or start failed, try $i of 3"; sleep 30
+        done
+        test "$ok" = 1

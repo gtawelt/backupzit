@@ -56,6 +56,12 @@ func TestChatNotifications(t *testing.T) {
 	add(url.Values{"name": {"#backups"}, "kind": {"slack"}, "url": {hook.URL + "/slack"}, "on_failure": {"on"}})
 	add(url.Values{"name": {"IT team"}, "kind": {"teams"}, "url": {hook.URL + "/teams"}, "on_failure": {"on"}, "on_success": {"on"}})
 	add(url.Values{"name": {"tickets"}, "kind": {"webhook"}, "url": {hook.URL + "/hook"}, "secret": {"s3cret"}, "on_failure": {"on"}, "on_warning": {"on"}})
+	add(url.Values{"name": {"phone"}, "kind": {"ntfy"}, "url": {hook.URL + "/backups"}, "secret": {"tk_abc"}, "on_failure": {"on"}})
+	add(url.Values{"name": {"gaming"}, "kind": {"discord"}, "url": {hook.URL + "/discord"}, "on_failure": {"on"}})
+	add(url.Values{"name": {"tg"}, "kind": {"telegram"}, "url": {hook.URL + "/bot1:abc/sendMessage?chat_id=42"}, "on_failure": {"on"}})
+	if loc := add(url.Values{"name": {"x"}, "kind": {"telegram"}, "url": {hook.URL + "/bot1:abc/sendMessage"}}); !strings.Contains(loc, "err=") {
+		t.Error("Telegram URL without chat accepted")
+	}
 	add(url.Values{"name": {"broken"}, "kind": {"webhook"}, "url": {hook.URL + "/broken"}, "on_failure": {"on"}})
 	if _, _, body := admin.do("GET", "/settings/chat", nil); !strings.Contains(body, "#backups") || !strings.Contains(body, "Microsoft Teams") || !strings.Contains(body, "(signed)") || strings.Contains(body, hook.URL) {
 		t.Error("settings page lacks the channels or shows the secret URLs")
@@ -103,6 +109,34 @@ func TestChatNotifications(t *testing.T) {
 	m.Write([]byte(bodies["/hook"][0]))
 	if sig := got["/hook"][0].Get("X-BackupZit-Signature"); sig != "sha256="+hex.EncodeToString(m.Sum(nil)) {
 		t.Errorf("signature %q", sig)
+	}
+	var nt map[string]any
+	if len(bodies["/"]) != 1 {
+		t.Fatalf("ntfy: %v", bodies["/"])
+	}
+	json.Unmarshal([]byte(bodies["/"][0]), &nt)
+	if nt["topic"] != "backups" || nt["priority"] != 4.0 || !strings.Contains(nt["click"].(string), "https://backup.example/runs/") ||
+		!strings.Contains(nt["message"].(string), "disk <full>") || got["/"][0].Get("Authorization") != "Bearer tk_abc" || got["/"][0].Get("X-BackupZit-Signature") != "" {
+		t.Errorf("ntfy: %v %v", nt, got["/"][0])
+	}
+	var dc struct {
+		Content string
+		Allowed struct{ Parse []string } `json:"allowed_mentions"`
+	}
+	if len(bodies["/discord"]) != 1 {
+		t.Fatalf("discord: %v", bodies["/discord"])
+	}
+	json.Unmarshal([]byte(bodies["/discord"][0]), &dc)
+	if !strings.Contains(dc.Content, "FAILED") || !strings.Contains(dc.Content, "disk <full>") || !strings.Contains(dc.Content, "https://backup.example/runs/") || len(dc.Allowed.Parse) != 0 {
+		t.Errorf("discord: %v", bodies["/discord"])
+	}
+	var tg struct{ Text string }
+	if len(bodies["/bot1:abc/sendMessage"]) != 1 {
+		t.Fatalf("telegram: %v", bodies["/bot1:abc/sendMessage"])
+	}
+	json.Unmarshal([]byte(bodies["/bot1:abc/sendMessage"][0]), &tg)
+	if !strings.Contains(tg.Text, "FAILED") || !strings.Contains(tg.Text, "disk <full>") {
+		t.Errorf("telegram: %v", tg)
 	}
 	if len(bodies["/broken"]) != 1 {
 		t.Errorf("broken channel called %d times", len(bodies["/broken"]))

@@ -1,4 +1,7 @@
-package server
+// Package samlcheck guards the SAML library against responses it mishandles
+// (GO-2026-6909): the assertion elements must be in the SAML namespace, every
+// assertion needs a subject, and a panic while parsing becomes an error.
+package samlcheck
 
 import (
 	"bytes"
@@ -33,17 +36,19 @@ var samlBound = map[string]bool{
 	"SubjectConfirmation": true, "SubjectConfirmationData": true, "OneTimeUse": true, "ProxyRestriction": true,
 }
 
-// samlErr is an error of the SAML check. Only the log shows it (the user sees
+// Err is an error of the SAML check. Only the log shows it (the user sees
 // "The response of the identity provider is not valid."), so it is not
 // translated.
-type samlErr string
+// Err is a SAML response error.
+type Err string
 
-func (e samlErr) Error() string { return string(e) }
+func (e Err) Error() string { return string(e) }
 
-const errSAMLShape = samlErr("SAML response with assertion elements outside the SAML namespace or without an issuer or a subject")
+const ErrShape = Err("SAML response with assertion elements outside the SAML namespace or without an issuer or a subject")
 
-// checkSAMLXML checks one XML document (a response or a decrypted assertion).
-func checkSAMLXML(b []byte) error {
+// CheckXML checks one XML document (a response or a decrypted assertion).
+// CheckXML is part of the SAML response guard.
+func CheckXML(b []byte) error {
 	d := xml.NewDecoder(bytes.NewReader(b))
 	type open struct {
 		name       xml.Name
@@ -62,7 +67,7 @@ func checkSAMLXML(b []byte) error {
 		switch t := tok.(type) {
 		case xml.StartElement:
 			if samlBound[t.Name.Local] && t.Name.Space != samlAssertionNS {
-				return errSAMLShape
+				return ErrShape
 			}
 			if t.Name.Local == "Subject" && len(stack) > 0 && stack[len(stack)-1].name.Local == "Assertion" {
 				stack[len(stack)-1].hasSubject = true
@@ -73,22 +78,23 @@ func checkSAMLXML(b []byte) error {
 			stack = append(stack, open{name: t.Name})
 		case xml.EndElement:
 			if len(stack) == 0 {
-				return errSAMLShape
+				return ErrShape
 			}
 			top := stack[len(stack)-1]
 			stack = stack[:len(stack)-1]
 			if top.name.Local == "Assertion" && top.name.Space == samlAssertionNS && (!top.hasSubject || !top.hasIssuer) {
-				return errSAMLShape
+				return ErrShape
 			}
 		}
 	}
 }
 
-// checkSAMLResponse checks a decoded SAMLResponse, and the plaintext of
+// CheckResponse checks a decoded SAMLResponse, and the plaintext of
 // every encrypted assertion in it (decrypted with the console's SAML key,
 // as the library does).
-func checkSAMLResponse(raw []byte, key crypto.Signer) error {
-	if err := checkSAMLXML(raw); err != nil {
+// CheckResponse is part of the SAML response guard.
+func CheckResponse(raw []byte, key crypto.Signer) error {
+	if err := CheckXML(raw); err != nil {
 		return err
 	}
 	return checkEncrypted(raw, key, 0)
@@ -100,7 +106,7 @@ func checkSAMLResponse(raw []byte, key crypto.Signer) error {
 // encrypted parts inside a decrypted assertion.
 func checkEncrypted(b []byte, key crypto.Signer, depth int) error {
 	if depth > 2 {
-		return errSAMLShape
+		return ErrShape
 	}
 	doc := etree.NewDocument()
 	if err := doc.ReadFromBytes(b); err != nil {
@@ -112,7 +118,7 @@ func checkEncrypted(b []byte, key crypto.Signer, depth int) error {
 	for _, enc := range encs {
 		data := enc.FindElement("./EncryptedData")
 		if data == nil {
-			return errSAMLShape
+			return ErrShape
 		}
 		var k any = key
 		if ke := enc.FindElement("./EncryptedKey"); ke != nil {
@@ -125,7 +131,7 @@ func checkEncrypted(b []byte, key crypto.Signer, depth int) error {
 		if err != nil {
 			return fmt.Errorf("SAML %s: %w", enc.Tag, err)
 		}
-		if err := checkSAMLXML(plain); err != nil {
+		if err := CheckXML(plain); err != nil {
 			return err
 		}
 		if enc.Tag == "EncryptedAssertion" {
@@ -137,10 +143,11 @@ func checkEncrypted(b []byte, key crypto.Signer, depth int) error {
 	return nil
 }
 
-// parseSAMLResponse runs the library's parser; a panic in it (an answer
+// ParseResponse runs the library's parser; a panic in it (an answer
 // the checks above did not foresee) is a refused response, not a crash of
 // the request.
-func parseSAMLResponse(parse func() (*saml.Assertion, error)) (a *saml.Assertion, err error) {
+// ParseResponse is part of the SAML response guard.
+func ParseResponse(parse func() (*saml.Assertion, error)) (a *saml.Assertion, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			a, err = nil, fmt.Errorf("SAML response made the parser fail: %v", p)

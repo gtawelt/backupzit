@@ -316,6 +316,7 @@ func (s *Server) attention(ctx context.Context, now time.Time, l *language) []At
 			out = append(out, Attention{"warning", j.Name, l.T("last successful backup %s ago; scheduled runs since then did not succeed", humanAge(l, now.Sub(*c.LastOK))), link, "", "", "", ""})
 		}
 	}
+	out = append(out, s.restoreTestAttention(ctx, l, now, jobs, out)...)
 	if s.InitialPasswordInUse() {
 		out = append(out, Attention{"warning", "admin", l.T("still has the generated initial password — change it under Account"), "/account", "", "", "", ""})
 	}
@@ -532,6 +533,45 @@ func unprotectedAgents(agents []Agent, jobs []Job, now time.Time) []Agent {
 			continue
 		}
 		out = append(out, a)
+	}
+	return out
+}
+
+// restoreTestAttention are the dashboard entries about restore tests: the
+// newest test of a job failed, or none succeeded for more than two
+// intervals (a backup nobody restores is not proven). Jobs already listed
+// in have an entry; they get no second one.
+func (s *Server) restoreTestAttention(ctx context.Context, l *language, now time.Time, jobs []Job, have []Attention) []Attention {
+	x := s.store.restoreTestSettings(ctx)
+	if !x.Enabled {
+		return nil
+	}
+	tests, err := s.store.latestRestoreTests(ctx)
+	if err != nil {
+		s.log.Error("dashboard: read the restore tests", "err", err)
+		return nil
+	}
+	listed := map[string]bool{}
+	for _, a := range have {
+		listed[a.Link] = true
+	}
+	var out []Attention
+	for _, j := range jobs {
+		link := fmt.Sprintf("/jobs/%d", j.ID)
+		if !j.Enabled || listed[link] {
+			continue
+		}
+		t := tests[j.ID]
+		switch {
+		case t != nil && t.Status == api.StatusFailed:
+			out = append(out, Attention{"failed", j.Name, l.T("the last restore test failed"), fmt.Sprintf("/runs/%d", t.RunID), "", "", "", ""})
+		case t == nil || t.LastOKAt == nil:
+			if j.CreatedAt.Before(now.Add(-2*x.interval())) && j.LastStatus != nil {
+				out = append(out, Attention{"warning", j.Name, l.T("no successful restore test yet"), link, "", "", "", ""})
+			}
+		case t.LastOKAt.Before(now.Add(-2 * x.interval())):
+			out = append(out, Attention{"warning", j.Name, l.T("last successful restore test %s ago", humanAge(l, now.Sub(*t.LastOKAt))), link, "", "", "", ""})
+		}
 	}
 	return out
 }

@@ -1,0 +1,69 @@
+# Architektur
+
+Dieses Dokument beschreibt die Schichten von Backupzit und die Regeln, wer wen
+importieren darf. Die Regeln werden von `internal/archtest` bei jedem
+`go test ./...` geprüft (also auch in der CI). Ein Verstoß lässt den Test
+scheitern.
+
+## Die vier Bereiche
+
+| Bereich | Wo heute | Aufgabe |
+|---|---|---|
+| **CLI** | `cmd/backupzit-agent`, `cmd/backupzit-repo` | Befehle für Admins und Skripte; arbeitet lokal auf Repository und Agent |
+| **GUI** | Web-Konsole in `internal/server` (`templates/`, `static/`, `i18n/`, `web_*.go`), `cmd/backupzit-tray`, GUI von `cmd/backupzit-recovery` | Bedienoberflächen, ohne eigene Backup-Logik |
+| **API** | `internal/api` (Protokoll Agent ↔ Server), REST `/api/v1` in `internal/server/restapi*.go` (`openapi.json`) | Die definierte Schnittstelle, über die Dienste und Oberflächen sprechen |
+| **Recovery** | `internal/recovery`, `cmd/backupzit-recovery` | Wiederherstellung von nacktem Blech aus WinPE/Live-Medium; bewusst schlank |
+
+## Schichten (von unten nach oben)
+
+Ein Paket darf nur Pakete der eigenen oder einer tieferen Schicht importieren.
+
+| # | Schicht | Pakete |
+|---|---|---|
+| 0 | Grundlagen (kennen keine Backups) | `units`, `schedule`, `cloudflare`, `syslogsend`, `totp`, `samlcheck`, `markdown`, `fsutil`, `tlsutil`, `logfile`, `leftover`, `localipc`, `netcfg`, `agentcap`, `hypinv`, `nbd`, `vmlock`, `vss`, `winenc`, `macperm`, `launchd`, `hardened`, `uilang`, `uicheck`, `imaging/ntfsresize` |
+| 1 | Speicher | `backend` (Objektspeicher), `repo` (Repository-Format) |
+| 2 | Engine | `archiver`, `restorer`, `imaging`, `diskimg`, `checker`, `runinfo`, `apfssnap`, `instantnfs` |
+| 3 | Workloads | `hyperv`, `vmware`, `vmfs`, `pve`, `m365`, `mssql`, `mysqldb`, `pgsql`, `sysbackup`, `recovery`, `update` |
+| 4 | Protokoll | `api` (Drahtformat Agent ↔ Server), `anomaly` |
+| 5 | Dienste | `agent`, `server` |
+| 6 | Frontends | `cmd/*` |
+
+Zusätzliche Regeln:
+
+- `agent` und `server` kennen sich nie; sie sprechen nur über `internal/api`.
+- `recovery` und `cmd/backupzit-recovery` importieren keine Dienste, kein
+  `api` und keine Workload-Konnektoren (WinPE-Image bleibt klein, Wiederherstellung
+  hängt nicht von Server oder Hypervisor-Code ab).
+- `cmd/backupzit-server` kennt `agent` nicht, `cmd/backupzit-agent` kennt `server`
+  nicht, `cmd/backupzit-tray` spricht nur über `localipc`/`api` mit dem Agent und
+  nie direkt mit Repository oder Backend.
+- Neue Pakete müssen in `internal/archtest/archtest_test.go` (`layerOf`) einer
+  Schicht zugeordnet werden.
+
+## Zielbild und Fahrplan
+
+Heute ist die Schichtung unterhalb der Dienste bereits sauber und zyklenfrei.
+Die Unschärfe sitzt in zwei Stellen:
+
+1. `internal/server` (~58k Zeilen) mischt HTTP-Handler der Web-Konsole, die REST-API,
+   die Geschäftslogik (Scheduler, Aufbewahrung, Freigaben, Statistik) und die Datenbank.
+2. `cmd/backupzit-agent` enthält CLI-Befehle mit eigener Ablauflogik
+   (z. B. Wiederherstellung, Prune), die nicht aus anderen Frontends nutzbar ist.
+
+Ziel: Web-Konsole und CLI nutzen dieselben Dienstfunktionen; die REST-API
+ist der einzige Weg der GUI zum Server. In kleinen, verhaltensneutralen
+Schritten:
+
+1. Dieses Dokument und die Abhängigkeitsprüfung (erledigt in diesem Schritt).
+2. Logik ohne HTTP-Bezug aus `internal/server` in eigene Pakete unter der
+   Dienste-Schicht herausziehen (Kandidaten: Scheduler/Kalender, Retention-Planung,
+   Auditkette, Freigaben, Berichte), jeweils mit eigenen Tests.
+3. Web-Konsole und REST-API in Unterpakete trennen, die nur noch den Dienst-Kern
+   aufrufen; Web-Handler dürfen keine Store-/Repo-Logik enthalten.
+4. CLI-Befehle: Ablauflogik aus `cmd/backupzit-agent` in `internal/agent` bzw. die
+   Engine verschieben, `cmd` bleibt Argumente-Parsing und Ausgabe.
+5. Recovery: gemeinsame Wiederherstellungslogik von CLI (`recovery`-Befehl) und
+   GUI liegt ausschließlich in `internal/recovery`.
+
+Jeder Schritt ändert weder Repository-Format noch Verhalten und bringt seine
+Tests grün durch.

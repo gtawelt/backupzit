@@ -125,21 +125,73 @@ func (d vmDisk) key() string {
 	return fmt.Sprintf("%s%d:%d", strings.ToLower(d.Type), d.Number, d.Location)
 }
 
-// psVMInfo is the PowerShell expression that describes VM $vm.
-const psVMInfo = `[pscustomobject]@{
+// psVMInfo is the PowerShell that describes VM $vm. Each answer is asked once:
+// the host's default folder (it was read three times), the firmware and the
+// size of each disk (read twice) cost about 0.1 s each, per VM and per call.
+const psVMInfo = `$fw = if ($vm.Generation -eq 2) { Get-VMFirmware -VM $vm }
+$vmFolder = try { "$((Get-VMHost -ComputerName $vm.ComputerName).VirtualMachinePath)".TrimEnd([char]92) } catch { $null }
+$vmDisks = @(Get-VMHardDiskDrive -VM $vm | ForEach-Object { [pscustomobject]@{ type="$($_.ControllerType)"; num=$_.ControllerNumber; loc=$_.ControllerLocation; path=$_.Path; size=$(try { (Get-VHD -Path $_.Path).Size } catch { 0 }) } })
+[pscustomobject]@{
  id=$vm.Id.Guid; name=$vm.Name; state="$($vm.State)"; generation=$vm.Generation; version="$($vm.Version)";
  cpu=$vm.ProcessorCount; memory=$vm.MemoryStartup; dynamic=$vm.DynamicMemoryEnabled; memmin=$vm.MemoryMinimum; memmax=$vm.MemoryMaximum;
- secureboot=$(if ($vm.Generation -eq 2) { "$((Get-VMFirmware -VM $vm).SecureBoot)" } else { "" });
- template=$(if ($vm.Generation -eq 2) { "$((Get-VMFirmware -VM $vm).SecureBootTemplate)" } else { "" });
+ secureboot=$(if ($fw) { "$($fw.SecureBoot)" } else { "" });
+ template=$(if ($fw) { "$($fw.SecureBootTemplate)" } else { "" });
  tpm=$(try { [bool](Get-VMSecurity -VM $vm).TpmEnabled } catch { $false });
- notes="$($vm.Notes)"; checkpointtype="$($vm.CheckpointType)"; clustered=[bool]$vm.IsClustered; replication="$($vm.ReplicationMode)"; path=$(try { if ("$($vm.Path)".TrimEnd([char]92) -ieq "$((Get-VMHost -ComputerName $vm.ComputerName).VirtualMachinePath)".TrimEnd([char]92)) { "" } else { "$($vm.Path)" } } catch { "$($vm.Path)" }); snapshotpath=$(try { if ("$($vm.SnapshotFileLocation)".TrimEnd([char]92) -ieq "$((Get-VMHost -ComputerName $vm.ComputerName).VirtualMachinePath)".TrimEnd([char]92)) { "" } else { "$($vm.SnapshotFileLocation)" } } catch { "$($vm.SnapshotFileLocation)" }); smartpagingpath=$(try { if ("$($vm.SmartPagingFilePath)".TrimEnd([char]92) -ieq "$((Get-VMHost -ComputerName $vm.ComputerName).VirtualMachinePath)".TrimEnd([char]92)) { "" } else { "$($vm.SmartPagingFilePath)" } } catch { "$($vm.SmartPagingFilePath)" });
+ notes="$($vm.Notes)"; checkpointtype="$($vm.CheckpointType)"; clustered=[bool]$vm.IsClustered; replication="$($vm.ReplicationMode)"; path=$(if ($null -ne $vmFolder -and "$($vm.Path)".TrimEnd([char]92) -ieq $vmFolder) { "" } else { "$($vm.Path)" }); snapshotpath=$(if ($null -ne $vmFolder -and "$($vm.SnapshotFileLocation)".TrimEnd([char]92) -ieq $vmFolder) { "" } else { "$($vm.SnapshotFileLocation)" }); smartpagingpath=$(if ($null -ne $vmFolder -and "$($vm.SmartPagingFilePath)".TrimEnd([char]92) -ieq $vmFolder) { "" } else { "$($vm.SmartPagingFilePath)" });
  nics=@(Get-VMNetworkAdapter -VM $vm | ForEach-Object { [pscustomobject]@{ switch="$($_.SwitchName)"; mac=$_.MacAddress; dynamicmac=$_.DynamicMacAddressEnabled; vlan=[int](Get-VMNetworkAdapterVlan -VMNetworkAdapter $_).AccessVlanId } });
- disks=@(Get-VMHardDiskDrive -VM $vm | ForEach-Object { [pscustomobject]@{ type="$($_.ControllerType)"; num=$_.ControllerNumber; loc=$_.ControllerLocation; path=$_.Path; size=$(try { (Get-VHD -Path $_.Path).Size } catch { 0 }) } });
- disksize=[uint64]((Get-VMHardDiskDrive -VM $vm | ForEach-Object { try { (Get-VHD -Path $_.Path).Size } catch { 0 } } | Measure-Object -Sum).Sum)
+ disks=$vmDisks;
+ disksize=[uint64](($vmDisks | Measure-Object -Property size -Sum).Sum)
 }`
 
 func listVMs(ctx context.Context) ([]vmInfo, error) {
 	out, err := ps(ctx, `@(Get-VM | ForEach-Object { $vm = $_; `+psVMInfo+` }) | ConvertTo-Json -Depth 5 -Compress`)
+	if err != nil {
+		return nil, err
+	}
+	return decodeVMs(out)
+}
+
+// listVMsLight lists the VM IDs of the host and whether each is clustered:
+// all a backup needs to choose its VMs. The full description of every VM
+// (listVMs) costs about 0.7 s per VM on a host with a few VMs.
+func listVMsLight(ctx context.Context) ([]hostVMID, error) {
+	out, err := ps(ctx, `@(Get-VM | ForEach-Object { [pscustomobject]@{ id=$_.Id.Guid; clustered=[bool]$_.IsClustered } }) | ConvertTo-Json -Compress`)
+	if err != nil {
+		return nil, err
+	}
+	s := strings.TrimSpace(string(out))
+	if s == "" {
+		return nil, nil
+	}
+	if strings.HasPrefix(s, "{") {
+		s = "[" + s + "]"
+	}
+	var vms []hostVMID
+	if err := json.Unmarshal([]byte(s), &vms); err != nil {
+		return nil, fmt.Errorf("parse VM list: %w", err)
+	}
+	return vms, nil
+}
+
+type hostVMID struct {
+	ID        string `json:"id"`
+	Clustered bool   `json:"clustered"`
+}
+
+// getVMs describes the given VMs in one PowerShell call. A VM that is gone
+// meanwhile fails the call; the caller then lists everything.
+func getVMs(ctx context.Context, ids []string) ([]vmInfo, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	quoted := make([]string, len(ids))
+	for i, id := range ids {
+		if !guidRe.MatchString(id) {
+			return nil, fmt.Errorf("invalid VM id %q", id)
+		}
+		quoted[i] = psq(id)
+	}
+	out, err := ps(ctx, `@(@(`+strings.Join(quoted, ",")+`) | ForEach-Object { $vm = Get-VM -Id $_; `+psVMInfo+` }) | ConvertTo-Json -Depth 5 -Compress`)
 	if err != nil {
 		return nil, err
 	}
