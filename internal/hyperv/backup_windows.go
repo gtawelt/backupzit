@@ -639,7 +639,7 @@ func openReaders(path string, n int) (io.ReaderAt, func(), error) {
 	var files []*os.File
 	var handles []io.ReaderAt
 	for range max(n, 1) {
-		f, err := os.Open(path)
+		f, err := os.Open(path) // #nosec G304 -- the device path of the checkpoint disk the agent attached itself (attachVHD)
 		if err != nil {
 			if len(files) == 0 {
 				return nil, nil, err
