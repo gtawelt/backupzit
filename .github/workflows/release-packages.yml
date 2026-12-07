@@ -12,7 +12,7 @@ name: Release packages
 # package, signs the manifest and publishes the release.
 #
 # Pull requests that touch packaging only run it as a build test (version
-# 0.0.0-ci).
+# 0.0.3-gtawelt.7, a fork version, so the version handling is tested too).
 
 on:
   push:
@@ -49,7 +49,7 @@ jobs:
         env:
           INPUT_VERSION: ${{ inputs.version }}
         run: |
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then v=0.0.0-ci.1; else v="${INPUT_VERSION:-${GITHUB_REF_NAME#v}}"; fi
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then v=0.0.3-gtawelt.7; else v="${INPUT_VERSION:-${GITHUB_REF_NAME#v}}"; fi
           case "$v" in *[!0-9A-Za-z.-]* | '') echo "bad version: $v" >&2; exit 1 ;; esac
           echo "version=$v" >> "$GITHUB_OUTPUT"
       - name: Install WiX 5.0.2 (MS-RL; newer versions carry a maintenance-fee EULA)
@@ -61,6 +61,28 @@ jobs:
       - name: Build the MSI
         shell: pwsh
         run: ./packaging/windows/build-msi.ps1 -Version '${{ steps.v.outputs.version }}'
+      - name: MSI version orders fork releases
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          # Windows Installer compares major.minor.build only: every fork
+          # release needs its own build field (patch*100+serial), or an update
+          # keeps the old agent (0.71.2-gtawelt.3 -> .4 did).
+          if ($env:VERSION -notmatch '^(\d+)\.(\d+)\.(\d+)') { throw "bad version $env:VERSION" }
+          $major = $Matches[1]; $minor = $Matches[2]; $patch = [int]$Matches[3]
+          $serial = 0
+          if ($env:VERSION -match '-gtawelt\.(\d+)') { $serial = [int]$Matches[1] }
+          $want = "$major.$minor.$($patch * 100 + $serial)"
+          $msi = Get-ChildItem dist\*.msi | Select-Object -First 1
+          $wi = New-Object -ComObject WindowsInstaller.Installer
+          $db = $wi.GetType().InvokeMember("OpenDatabase", "InvokeMethod", $null, $wi, @($msi.FullName, 0))
+          $view = $db.GetType().InvokeMember("OpenView", "InvokeMethod", $null, $db, @("SELECT Value FROM Property WHERE Property='ProductVersion'"))
+          $view.GetType().InvokeMember("Execute", "InvokeMethod", $null, $view, $null)
+          $rec = $view.GetType().InvokeMember("Fetch", "InvokeMethod", $null, $view, $null)
+          $got = $rec.GetType().InvokeMember("StringData", "GetProperty", $null, $rec, 1)
+          Write-Output "$($msi.Name): ProductVersion $got (want $want)"
+          if ($got -ne $want) { throw "MSI ProductVersion $got, want $want" }
       - name: Checksums
         shell: bash
         run: cd dist && sha256sum ./*.msi | sed 's| \./| |' > SHA256SUMS && cat SHA256SUMS
@@ -88,7 +110,7 @@ jobs:
         env:
           INPUT_VERSION: ${{ inputs.version }}
         run: |
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then v=0.0.0-ci.1; else v="${INPUT_VERSION:-${GITHUB_REF_NAME#v}}"; fi
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then v=0.0.3-gtawelt.7; else v="${INPUT_VERSION:-${GITHUB_REF_NAME#v}}"; fi
           case "$v" in *[!0-9A-Za-z.-]* | '') echo "bad version: $v" >&2; exit 1 ;; esac
           echo "version=$v" >> "$GITHUB_OUTPUT"
       - name: Build agent and repository packages, the server binary

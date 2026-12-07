@@ -43,9 +43,23 @@ $dist = Join-Path $root "dist"
 $work = Join-Path $root "bin\msi"
 New-Item -ItemType Directory -Force $dist, $work | Out-Null
 
-# MSI versions must be numeric major.minor.build.
-$msiVersion = ($Version -replace '[^0-9.].*$', '')
-if ($msiVersion -notmatch '^\d+\.\d+\.\d+$') { throw "Version must start with major.minor.patch, got '$Version'" }
+# MSI versions must be numeric major.minor.build, and Windows Installer
+# compares only these three fields. The serial of a fork release
+# (0.71.2-gtawelt.4) therefore goes into the build field, patch*100+serial
+# (0.71.204), or every release of one base would get the same MSI version:
+# then an update installs a second product next to the old one and keeps the
+# old program files (same file version), and the agent stays on the old
+# release. Plain versions keep patch*100 (0.72.0 -> 0.72.0, 0.71.3 ->
+# 0.71.300), so the order of all releases is kept. The files carry the
+# readable version major.minor.patch.serial.
+$base = ($Version -replace '[^0-9.].*$', '')
+if ($base -notmatch '^(\d+)\.(\d+)\.(\d+)$') { throw "Version must start with major.minor.patch, got '$Version'" }
+$major = [int]$Matches[1]; $minor = [int]$Matches[2]; $patch = [int]$Matches[3]
+$serial = 0
+if ($Version -match '-gtawelt\.(\d+)') { $serial = [int]$Matches[1] }
+if ($major -gt 255 -or $minor -gt 255 -or $patch -gt 655 -or $serial -gt 99) { throw "Version '$Version' does not fit an MSI version (major, minor <= 255, patch <= 655, serial <= 99)" }
+$msiVersion = "$major.$minor.$($patch * 100 + $serial)"
+$fileVersion = "$base.$serial"
 
 Push-Location $root
 try {
@@ -64,7 +78,7 @@ try {
     $icon = Join-Path $PSScriptRoot "backupzit.ico"
     $cmdDir = [IO.Path]::Combine($root, 'cmd', 'backupzit-agent'); Push-Location $cmdDir
     try {
-        go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --manifest cli --icon $icon --product-name "BackupZit Agent" --file-description "BackupZit Agent" --copyright "MaxZit" --original-filename backupzit-agent.exe --product-version "$msiVersion.0" --file-version "$msiVersion.0"
+        go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --manifest cli --icon $icon --product-name "BackupZit Agent" --file-description "BackupZit Agent" --copyright "MaxZit" --original-filename backupzit-agent.exe --product-version "$fileVersion" --file-version "$fileVersion"
         if ($LASTEXITCODE -ne 0) { throw "go-winres failed" }
     } finally { Pop-Location }
     try {
@@ -76,7 +90,7 @@ try {
     $tray = Join-Path $work "backupzit-tray.exe"
     $trayDir = [IO.Path]::Combine($root, 'cmd', 'backupzit-tray'); Push-Location $trayDir
     try {
-        go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --manifest gui --icon $icon --product-name "BackupZit Agent" --file-description "BackupZit Agent tray" --copyright "MaxZit" --original-filename backupzit-tray.exe --product-version "$msiVersion.0" --file-version "$msiVersion.0"
+        go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --manifest gui --icon $icon --product-name "BackupZit Agent" --file-description "BackupZit Agent tray" --copyright "MaxZit" --original-filename backupzit-tray.exe --product-version "$fileVersion" --file-version "$fileVersion"
         if ($LASTEXITCODE -ne 0) { throw "go-winres failed" }
     } finally { Pop-Location }
     try {
