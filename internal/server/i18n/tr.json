@@ -2607,6 +2607,12 @@
   "the last restore test failed": "son geri yükleme testi başarısız oldu",
   "no successful restore test yet": "henüz başarılı bir geri yükleme testi yok",
   "last successful restore test %s ago": "son başarılı geri yükleme testi %s önce",
+  "Slack, Teams, Discord, Telegram, ntfy, any HTTP endpoint": "Slack, Teams, Discord, Telegram, ntfy, herhangi bir HTTP uç noktası",
+  "Discord, Telegram and ntfy (push messages to your phone) work too.": "Discord, Telegram ve ntfy de (telefona anlık bildirim) çalışır.",
+  "Discord: a channel webhook (https://discord.com/api/webhooks/…). Telegram: https://api.telegram.org/bot<token>/sendMessage?chat_id=<id>. ntfy: the topic URL (https://ntfy.sh/<topic>), a token for protected topics goes into the secret field.": "Discord: bir kanal webhook'u (https://discord.com/api/webhooks/…). Telegram: https://api.telegram.org/bot<token>/sendMessage?chat_id=<id>. ntfy: konu URL'si (https://ntfy.sh/<konu>); korumalı konular için jeton gizli alana yazılır.",
+  "Discord": "Discord",
+  "Telegram": "Telegram",
+  "ntfy": "ntfy",
   "Restore the lost data from the copy first": "Önce kayıp verileri kopyadan geri yükle",
   "The copy job %s holds copies of these backups. Repair reads what the damaged packs lost from there; only what the copy lacks stays lost.": "%s kopyalama işi bu yedeklerin kopyalarını tutar. Onarım, hasarlı paketlerin kaybettiğini oradan okur; yalnızca kopyada olmayan kayıp kalır.",
   "To restore lost data from a backup copy, repair needs a copy job with this job as its source, run by an agent that is up to date. Without one, repair can only take the damaged data out of the index.": "Kayıp verileri bir yedek kopyadan geri yüklemek için onarımın, bu işi kaynak alan ve güncel bir agent tarafından çalıştırılan bir kopyalama işine ihtiyacı vardır. Bu olmadan onarım hasarlı verileri yalnızca dizinden çıkarabilir."

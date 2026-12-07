@@ -68,7 +68,7 @@
 {{define "settingstabs"}}<nav class="sidetabs" aria-label="{{T "Settings"}}">
   <span class="tabgroup">{{T "Notifications"}}</span>
   <a href="/settings/email" class="{{if eq .Data.Tab "email"}}on{{end}}">{{template "icon" "mail"}}<span>{{T "Email notifications"}}<small>{{T "Alerts and daily report"}}</small></span></a>
-  <a href="/settings/chat" class="{{if eq .Data.Tab "chat"}}on{{end}}">{{template "icon" "activity"}}<span>{{T "Chat & webhooks"}}<small>{{T "Slack, Teams, any HTTP endpoint"}}</small></span></a>
+  <a href="/settings/chat" class="{{if eq .Data.Tab "chat"}}on{{end}}">{{template "icon" "activity"}}<span>{{T "Chat & webhooks"}}<small>{{T "Slack, Teams, Discord, Telegram, ntfy, any HTTP endpoint"}}</small></span></a>
   <span class="tabgroup">{{T "Security"}}</span>
   <a href="/settings/security" class="{{if eq .Data.Tab "security"}}on{{end}}">{{template "icon" "lock"}}<span>{{T "Sign-in & security"}}<small>{{T "Sessions, two-factor, four-eyes, secrets"}}</small></span></a>
   <a href="/settings/ldap" class="{{if eq .Data.Tab "ldap"}}on{{end}}">{{template "icon" "users"}}<span>{{T "LDAP / Active Directory"}}<small>{{T "Directory sign-in and roles"}}</small></span></a>

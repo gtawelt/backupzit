@@ -2607,6 +2607,12 @@
   "the last restore test failed": "上次恢复测试失败",
   "no successful restore test yet": "尚无成功的恢复测试",
   "last successful restore test %s ago": "上次成功的恢复测试在%s前",
+  "Slack, Teams, Discord, Telegram, ntfy, any HTTP endpoint": "Slack、Teams、Discord、Telegram、ntfy、任意 HTTP 端点",
+  "Discord, Telegram and ntfy (push messages to your phone) work too.": "也支持 Discord、Telegram 和 ntfy(推送到手机)。",
+  "Discord: a channel webhook (https://discord.com/api/webhooks/…). Telegram: https://api.telegram.org/bot<token>/sendMessage?chat_id=<id>. ntfy: the topic URL (https://ntfy.sh/<topic>), a token for protected topics goes into the secret field.": "Discord:频道 Webhook(https://discord.com/api/webhooks/…)。Telegram:https://api.telegram.org/bot<令牌>/sendMessage?chat_id=<id>。ntfy:主题 URL(https://ntfy.sh/<主题>);受保护主题的令牌填入密钥字段。",
+  "Discord": "Discord",
+  "Telegram": "Telegram",
+  "ntfy": "ntfy",
   "Restore the lost data from the copy first": "先从副本恢复丢失的数据",
   "The copy job %s holds copies of these backups. Repair reads what the damaged packs lost from there; only what the copy lacks stays lost.": "复制任务 %s 保存着这些备份的副本。修复会从那里读取损坏数据包丢失的内容；只有副本中也没有的内容才会保持丢失。",
   "To restore lost data from a backup copy, repair needs a copy job with this job as its source, run by an agent that is up to date. Without one, repair can only take the damaged data out of the index.": "要从备份副本恢复丢失的数据，修复需要一个以此任务为源、并由最新代理运行的复制任务。没有它，修复只能把损坏的数据从索引中移除。"

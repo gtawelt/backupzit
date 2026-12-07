@@ -2607,6 +2607,12 @@
   "the last restore test failed": "le dernier test de restauration a échoué",
   "no successful restore test yet": "aucun test de restauration réussi pour l'instant",
   "last successful restore test %s ago": "dernier test de restauration réussi il y a %s",
+  "Slack, Teams, Discord, Telegram, ntfy, any HTTP endpoint": "Slack, Teams, Discord, Telegram, ntfy, tout point de terminaison HTTP",
+  "Discord, Telegram and ntfy (push messages to your phone) work too.": "Discord, Telegram et ntfy (notifications push sur le téléphone) fonctionnent aussi.",
+  "Discord: a channel webhook (https://discord.com/api/webhooks/…). Telegram: https://api.telegram.org/bot<token>/sendMessage?chat_id=<id>. ntfy: the topic URL (https://ntfy.sh/<topic>), a token for protected topics goes into the secret field.": "Discord : un webhook de canal (https://discord.com/api/webhooks/…). Telegram : https://api.telegram.org/bot<jeton>/sendMessage?chat_id=<id>. ntfy : l'URL du sujet (https://ntfy.sh/<sujet>) ; un jeton pour les sujets protégés va dans le champ secret.",
+  "Discord": "Discord",
+  "Telegram": "Telegram",
+  "ntfy": "ntfy",
   "Restore the lost data from the copy first": "Restaurer d'abord les données perdues depuis la copie",
   "The copy job %s holds copies of these backups. Repair reads what the damaged packs lost from there; only what the copy lacks stays lost.": "La tâche de copie %s détient des copies de ces sauvegardes. La réparation y lit ce que les paquets endommagés ont perdu ; seul ce que la copie n'a pas reste perdu.",
   "To restore lost data from a backup copy, repair needs a copy job with this job as its source, run by an agent that is up to date. Without one, repair can only take the damaged data out of the index.": "Pour restaurer des données perdues depuis une copie de sauvegarde, la réparation a besoin d'une tâche de copie ayant cette tâche pour source, exécutée par un agent à jour. Sans elle, la réparation ne peut que retirer les données endommagées de l'index."
