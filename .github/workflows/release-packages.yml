@@ -92,7 +92,7 @@ jobs:
           case "$v" in *[!0-9A-Za-z.-]* | '') echo "bad version: $v" >&2; exit 1 ;; esac
           echo "version=$v" >> "$GITHUB_OUTPUT"
       - name: Build agent and repository packages, the server binary
-        run: STAGE_ONLY=1 ./packaging/linux/build-packages.sh '${{ steps.v.outputs.version }}'
+        run: STAGE_ONLY=1 sh ./packaging/linux/build-packages.sh '${{ steps.v.outputs.version }}'
       - name: Everything the server package is made of
         run: |
           tar czf dist/server-stage.tar.gz LICENSE THIRD_PARTY_LICENSES.txt \
