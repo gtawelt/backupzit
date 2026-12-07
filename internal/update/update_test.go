@@ -122,7 +122,7 @@ func TestApply(t *testing.T) {
 		t.Fatalf("%+v %v", res, err)
 	}
 	joined := strings.Join(*calls, "\n")
-	if !strings.Contains(joined, "pg_dump --format=custom") || !strings.Contains(joined, "dpkg -i "+filepath.Join(a.Work, r.name)) ||
+	if !strings.Contains(joined, "pg_dump --format=custom") || !strings.Contains(joined, "dpkg --force-confdef --force-confold -i "+filepath.Join(a.Work, r.name)) ||
 		!strings.Contains(joined, "systemctl restart backupzit-server") {
 		t.Errorf("commands:\n%s", joined)
 	}
