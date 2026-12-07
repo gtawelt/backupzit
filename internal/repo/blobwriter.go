@@ -6,6 +6,7 @@ import (
 	"errors"
 	"runtime"
 	"sync"
+	"time"
 
 	"github.com/klauspost/compress/zstd"
 )
@@ -282,6 +283,7 @@ func (w *BlobWriter) unreserveSize(j *blobJob, size int) {
 func (w *BlobWriter) work() {
 	defer w.wg.Done()
 	for j := range w.jobs {
+		began := time.Now()
 		if w.ctx.Err() == nil && j.packed != nil {
 			j.stored = w.r.seal(j.packed)
 			j.packed = nil
@@ -300,6 +302,7 @@ func (w *BlobWriter) work() {
 			}
 			j.stored, j.rawLen = w.r.seal(stored), rawLen
 		}
+		w.r.compressNanos.Add(int64(time.Since(began)))
 		close(j.ready)
 	}
 }

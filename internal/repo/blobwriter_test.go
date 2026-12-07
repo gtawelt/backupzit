@@ -477,6 +477,37 @@ func BenchmarkBlobWriter(b *testing.B) {
 // which differs from run to run.
 func counts(r *Repository) WriteStats {
 	st := r.Stats()
-	st.UploadBusy = 0
+	st.UploadBusy, st.UploadWait, st.Compress = 0, 0, 0
 	return st
+}
+
+// The session statistics tell how long blobs were compressed and how long
+// writers waited for a free upload slot, for the timing of VM backups.
+func TestWriteStatsTiming(t *testing.T) {
+	// Many small packs on storage that takes 20 ms for each: the writer
+	// fills packs faster than the upload slots take them.
+	be := &slowSaves{memBackend: newMemBackend(), delay: 20 * time.Millisecond}
+	r := newTestRepo(t, be, 64<<10)
+	saveAll(t, r, 4, testBlobs("incompressible", 64, 64<<10, 7))
+	if err := r.Flush(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	st := r.Stats()
+	if st.Compress <= 0 {
+		t.Errorf("no compression time: %+v", st)
+	}
+	if st.UploadWait <= 0 || st.UploadWait > st.UploadBusy {
+		t.Errorf("upload wait %v, upload busy %v", st.UploadWait, st.UploadBusy)
+	}
+}
+
+// slowSaves is storage where every upload takes a while.
+type slowSaves struct {
+	*memBackend
+	delay time.Duration
+}
+
+func (s *slowSaves) Save(ctx context.Context, name string, data []byte) error {
+	time.Sleep(s.delay)
+	return s.memBackend.Save(ctx, name, data)
 }

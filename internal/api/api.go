@@ -456,6 +456,10 @@ type Repository struct {
 	Compression string `json:"compression,omitempty"`
 	// VMBlockSizeKiB applies to new virtual disk images only (0 = 1024).
 	VMBlockSizeKiB int `json:"vm_block_size_kib,omitempty"`
+	// DiskReaders is how many areas of a virtual disk the agent reads at
+	// once (0 = automatic, repo.DefaultDiskReaders). Agents that do not
+	// know it read one after another.
+	DiskReaders int `json:"disk_readers,omitempty"`
 	// NeedsVMBlocks is server-side only: the job uses, or once used, a
 	// block size other than 1 MiB, so only agents with
 	// ConfigurableVMBlocks may run it.

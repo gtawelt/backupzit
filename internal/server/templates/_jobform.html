@@ -136,6 +136,7 @@
         </select>
         <small>{{T "Smaller blocks may save space but increase metadata. Changing size reads each disk in full once; existing backups remain restorable. Update agents before choosing a smaller size."}}</small>
       </label>
+      <label class="mt" {{if not .Edit}}data-jobkind="vm" data-hvonly hidden{{end}}>{{T "Disk areas read at once"}} <small>{{T "Hyper-V: how many changed areas of a virtual disk an incremental backup reads at the same time. Empty: automatic (8); 1 reads one after another. More makes backups with many small changes spread over a disk faster on arrays and SSDs; on a single hard disk more than 4 rarely helps. It never changes what is stored."}}</small><input type="number" name="disk_readers" min="0" max="32" value="{{if .J.Options.DiskReaders}}{{.J.Options.DiskReaders}}{{end}}"></label>
       {{end}}
       {{if and .ReplicaAgents (or (not .Edit) (and (eq .J.Kind "vm") (not .J.VMwareHostID)))}}{{$ra := .J.Options.ReplicaAgentID}}{{$rs := .J.Options.ReplicaStorage}}
       <div {{if not .Edit}}data-jobkind="vm" hidden{{end}} class="stack">

@@ -18,6 +18,8 @@
   "last backup %v": "ultimo backup %v",
   "the agent was removed: Find backups can add the repository again, or delete its folder on the storage.": "l’agent è stato rimosso: Trova backup può aggiungere di nuovo il repository, oppure eliminate la sua cartella sullo storage.",
   "kept for this agent: its next backup to this storage continues in it.": "conservato per questo agent: il suo prossimo backup su questo storage continua lì.",
+  "Disk areas read at once": "Aree del disco lette contemporaneamente",
+  "Hyper-V: how many changed areas of a virtual disk an incremental backup reads at the same time. Empty: automatic (8); 1 reads one after another. More makes backups with many small changes spread over a disk faster on arrays and SSDs; on a single hard disk more than 4 rarely helps. It never changes what is stored.": "Hyper-V: quante aree modificate di un disco virtuale un backup incrementale legge contemporaneamente. Vuoto: automatico (8); 1 le legge una dopo l'altra. Un valore maggiore rende più veloci i backup con molte piccole modifiche sparse sul disco su array RAID e SSD; su un singolo disco rigido più di 4 serve raramente. Non cambia mai ciò che viene memorizzato.",
   "Files read at once": "File letti contemporaneamente",
   "empty: automatic (half of the computer's CPUs, 1 to 8); 1 reads one file after another; more makes large backups faster on fast storage and lines but uses more CPU": "vuoto: automatico (metà delle CPU del computer, da 1 a 8); 1 legge un file dopo l’altro; di più velocizza i backup grandi su storage e linee veloci, ma usa più CPU",
   "Access data of %v": "Dati di accesso di %v",

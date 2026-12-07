@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/max-zit/backupzit/internal/repo"
 )
@@ -129,9 +130,65 @@ type Area struct{ Offset, Length uint64 }
 // StoreAreas saves a disk like Store but reads only the blocks that overlap
 // areas (the allocated or changed regions reported by changed block
 // tracking). Blocks outside the areas are taken from prev, the image of the
-// same disk in an earlier backup, or are empty when prev is nil.
+// same disk in an earlier backup, or are empty when prev is nil. It reads
+// one run ahead; see StoreAreasOpt for sources that take several reads at
+// once.
 func StoreAreas(ctx context.Context, r *repo.Repository, f io.ReaderAt, size uint64, areas []Area, prev *repo.DiskImage,
 	number int, model, source string, progress func(uint64)) (repo.DiskImage, error) {
+	return StoreAreasOpt(ctx, r, f, size, areas, prev, number, model, source, Options{Progress: progress, Readers: 1})
+}
+
+// Options tune StoreAreasOpt.
+type Options struct {
+	// Progress is called with the bytes of each run once it is saved.
+	Progress func(uint64)
+	// Planned is called once, before the first read, with the bytes that
+	// will be read: with changed block tracking far less than the disk.
+	Planned func(uint64)
+	// Readers is how many runs are read at once (<= 0: the session setting,
+	// repo.Repository.DiskReaders). f.ReadAt must be safe for that many
+	// calls at once.
+	Readers int
+	// Timing, if set, receives where the time went.
+	Timing *Timing
+}
+
+// Timing tells where the time of a StoreAreasOpt call went, to see what
+// held a backup up: the disk (ReadWait high), the processor (Hash) or
+// compression and storage (Save high: the writer takes blocks only as fast
+// as they are compressed and the packs uploaded).
+type Timing struct {
+	Readers int    // runs read at once
+	Runs    int    // reads
+	Bytes   uint64 // bytes read
+	// Read is the time inside ReadAt, summed over the readers (it exceeds
+	// the wall time when several reads overlap).
+	Read time.Duration
+	// ReadWait is how long the pipeline had nothing to do but wait for the
+	// disk.
+	ReadWait time.Duration
+	// Hash is the zero check and hashing of the blocks read.
+	Hash time.Duration
+	// Save is the deduplication lookup and handing new blocks to the
+	// compressing writer, including waiting for it.
+	Save time.Duration
+	// Total is the wall time of the call.
+	Total time.Duration
+}
+
+// smallRunBlocks is the longest run that counts as scattered: such runs
+// are read Readers at once into small buffers. Longer runs are sequential
+// reads, where two at once are enough and their buffers are large.
+const smallRunBlocks = 4
+
+// StoreAreasOpt is StoreAreas with options. Runs of blocks are read by
+// several goroutines at once and processed in disk order, so block
+// boundaries, deduplication and the order of blobs in the packs are the
+// same for every number of readers.
+func StoreAreasOpt(ctx context.Context, r *repo.Repository, f io.ReaderAt, size uint64, areas []Area, prev *repo.DiskImage,
+	number int, model, source string, opt Options) (repo.DiskImage, error) {
+	began := time.Now()
+	progress := opt.Progress
 	if size == 0 {
 		return repo.DiskImage{}, errors.New("disk is empty")
 	}
@@ -244,60 +301,132 @@ func StoreAreas(ctx context.Context, r *repo.Repository, f io.ReaderAt, size uin
 		runs = append(runs, run{i, j, min(j*blockSize, size) - i*blockSize})
 		i = j
 	}
-	// A goroutine reads the runs into two buffers in turn, so the disk reads
-	// the next run while this one is checked for zeros and hashed (#71).
+	var toRead uint64
+	for _, rn := range runs {
+		toRead += rn.n
+	}
+	if opt.Planned != nil {
+		opt.Planned(toRead)
+	}
+	// Readers goroutines read the runs, each into a buffer of its own, and
+	// the loop below takes them in disk order: the disk works on the next
+	// runs while this one is checked for zeros and hashed (#71). Scattered
+	// changes are many short runs far apart, where one read at a time left
+	// the disk idle most of the time.
+	readers := opt.Readers
+	if readers <= 0 {
+		readers = r.DiskReaders()
+	}
+	readers = max(1, min(readers, len(runs)))
+	smallSize := smallRunBlocks * blockSize
+	// Buffers are made when first used: a nil entry is a buffer not made yet.
+	smallFree := make(chan []byte, readers+1)
+	for range cap(smallFree) {
+		smallFree <- nil
+	}
+	bigFree := make(chan []byte, min(readers, 2)+1)
+	for range cap(bigFree) {
+		bigFree <- nil
+	}
 	type filled struct {
 		run
-		buf []byte
-		err error
+		buf  []byte
+		free chan []byte // where buf returns to
+		err  error
 	}
+	type job struct {
+		run
+		buf  []byte
+		free chan []byte
+		res  chan filled
+	}
+	var readNanos atomic.Int64
 	rctx, stopReading := context.WithCancel(ctx)
-	free := make(chan []byte, 2)
-	for k := 0; k < min(len(runs), 2); k++ {
-		free <- make([]byte, runSize)
-	}
-	full := make(chan filled)
-	defer func() { // on every return the reader has stopped: the caller may close f
+	jobs := make(chan job)
+	order := make(chan chan filled, readers) // results in disk order
+	var rg sync.WaitGroup
+	defer func() { // on every return the readers have stopped: the caller may close f
 		stopReading()
-		for range full {
-		}
+		rg.Wait()
 	}()
-	go func() {
-		defer close(full)
+	rg.Add(1 + readers)
+	go func() { // hands out the runs in disk order
+		defer rg.Done()
+		defer close(order)
+		defer close(jobs)
 		for _, rn := range runs {
+			free, bufSize := bigFree, runSize
+			if rn.n <= smallSize {
+				free, bufSize = smallFree, smallSize
+			}
 			var buf []byte
 			select {
 			case buf = <-free:
 			case <-rctx.Done():
 				return
 			}
-			start := rn.i * blockSize
-			got, err := f.ReadAt(buf[:rn.n], int64(start)) // #nosec G115 -- disk sizes are below 2^63
-			got = max(0, min(got, int(rn.n)))              // #nosec G115 -- a run is 32 blocks
-			switch {
-			case got == int(rn.n): // #nosec G115 -- a run is 32 blocks
-				err = nil
-			case errors.Is(err, io.EOF) && rn.j == p.Blocks:
-				// The disk ends early: zeros, not bytes of an earlier run.
-				clear(buf[got:rn.n])
-				err = nil
-			default:
-				if err == nil {
-					err = io.ErrUnexpectedEOF
-				}
-				err = fmt.Errorf("read at %d: %w", start, err)
+			if buf == nil {
+				buf = make([]byte, bufSize)
 			}
+			res := make(chan filled, 1)
 			select {
-			case full <- filled{rn, buf, err}:
+			case jobs <- job{rn, buf, free, res}:
 			case <-rctx.Done():
 				return
 			}
-			if err != nil {
+			select {
+			case order <- res:
+			case <-rctx.Done():
 				return
 			}
 		}
 	}()
-	for fr := range full {
+	for range readers {
+		go func() {
+			defer rg.Done()
+			for j := range jobs {
+				if err := rctx.Err(); err != nil {
+					j.res <- filled{j.run, j.buf, j.free, err}
+					continue
+				}
+				rn, buf := j.run, j.buf
+				start := rn.i * blockSize
+				t := time.Now()
+				got, err := f.ReadAt(buf[:rn.n], int64(start)) // #nosec G115 -- disk sizes are below 2^63
+				readNanos.Add(int64(time.Since(t)))
+				got = max(0, min(got, int(rn.n))) // #nosec G115 -- a run is 32 blocks
+				switch {
+				case got == int(rn.n): // #nosec G115 -- a run is 32 blocks
+					err = nil
+				case errors.Is(err, io.EOF) && rn.j == p.Blocks:
+					// The disk ends early: zeros, not bytes of an earlier run.
+					clear(buf[got:rn.n])
+					err = nil
+				default:
+					if err == nil {
+						err = io.ErrUnexpectedEOF
+					}
+					err = fmt.Errorf("read at %d: %w", start, err)
+				}
+				j.res <- filled{rn, buf, j.free, err} // never blocks: res holds one
+			}
+		}()
+	}
+	var readWait, hashTime, saveTime time.Duration
+	if opt.Timing != nil {
+		defer func() {
+			*opt.Timing = Timing{Readers: readers, Runs: len(runs), Bytes: toRead, Read: time.Duration(readNanos.Load()),
+				ReadWait: readWait, Hash: hashTime, Save: saveTime, Total: time.Since(began)}
+		}()
+	}
+	for {
+		t := time.Now()
+		res, ok := <-order
+		if !ok {
+			break
+		}
+		fr := <-res
+		readWait += time.Since(t)
 		if fr.err != nil {
 			return img, fr.err
 		}
@@ -315,6 +444,7 @@ func StoreAreas(ctx context.Context, r *repo.Repository, f io.ReaderAt, size uin
 		// goroutines (one core hashed about 400 MB/s on a CPU without SHA
 		// extensions, #71), then saved in disk order.
 		blk := func(b uint64) []byte { return buf[(b-i)*blockSize : min((b-i+1)*blockSize, n)] }
+		t = time.Now()
 		hashed := make([]repo.ID, j-i) // null: a block of zeros
 		var next atomic.Uint64
 		next.Store(i)
@@ -331,6 +461,8 @@ func StoreAreas(ctx context.Context, r *repo.Repository, f io.ReaderAt, size uin
 			}()
 		}
 		wg.Wait()
+		hashTime += time.Since(t)
+		t = time.Now()
 		for b := i; b < j; b++ {
 			if hashed[b-i].IsNull() {
 				ids[b] = repo.ID{}
@@ -342,8 +474,9 @@ func StoreAreas(ctx context.Context, r *repo.Repository, f io.ReaderAt, size uin
 			}
 			ids[b] = id
 		}
+		saveTime += time.Since(t)
 		progress(n)
-		free <- buf // SaveHashed copied what it keeps
+		fr.free <- buf // SaveHashed copied what it keeps
 	}
 	if err := ctx.Err(); err != nil { // the reader stops early on a cancel
 		return img, err

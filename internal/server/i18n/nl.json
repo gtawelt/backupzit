@@ -18,6 +18,8 @@
   "last backup %v": "laatste back-up %v",
   "the agent was removed: Find backups can add the repository again, or delete its folder on the storage.": "de agent is verwijderd: Back-ups zoeken kan de repository opnieuw toevoegen, of verwijder de map op de opslag.",
   "kept for this agent: its next backup to this storage continues in it.": "bewaard voor deze agent: zijn volgende back-up naar deze opslag gaat erin verder.",
+  "Disk areas read at once": "Schijfgebieden tegelijk gelezen",
+  "Hyper-V: how many changed areas of a virtual disk an incremental backup reads at the same time. Empty: automatic (8); 1 reads one after another. More makes backups with many small changes spread over a disk faster on arrays and SSDs; on a single hard disk more than 4 rarely helps. It never changes what is stored.": "Hyper-V: hoeveel gewijzigde gebieden van een virtuele schijf een incrementele back-up tegelijk leest. Leeg: automatisch (8); 1 leest ze na elkaar. Meer maakt back-ups met veel kleine, over de schijf verspreide wijzigingen sneller op RAID-arrays en SSD's; op één harde schijf helpt meer dan 4 zelden. Het verandert nooit wat er wordt opgeslagen.",
   "Files read at once": "Bestanden tegelijk gelezen",
   "empty: automatic (half of the computer's CPUs, 1 to 8); 1 reads one file after another; more makes large backups faster on fast storage and lines but uses more CPU": "leeg: automatisch (de helft van de CPU’s van de computer, 1 tot 8); 1 leest het ene bestand na het andere; meer maakt grote back-ups sneller op snelle opslag en lijnen, maar gebruikt meer CPU",
   "Access data of %v": "Toegangsgegevens van %v",

@@ -18,6 +18,8 @@
   "last backup %v": "son yedek %v",
   "the agent was removed: Find backups can add the repository again, or delete its folder on the storage.": "ajan kaldırıldı: Yedekleri bul depoyu yeniden ekleyebilir veya depolamadaki klasörünü silin.",
   "kept for this agent: its next backup to this storage continues in it.": "bu ajan için tutuluyor: bu depolamaya bir sonraki yedeği bunun içinde devam eder.",
+  "Disk areas read at once": "Aynı anda okunan disk alanı",
+  "Hyper-V: how many changed areas of a virtual disk an incremental backup reads at the same time. Empty: automatic (8); 1 reads one after another. More makes backups with many small changes spread over a disk faster on arrays and SSDs; on a single hard disk more than 4 rarely helps. It never changes what is stored.": "Hyper-V: artımlı bir yedeklemenin sanal diskin değişen alanlarından kaçını aynı anda okuduğu. Boş: otomatik (8); 1 birini diğerinden sonra okur. Daha yüksek değer, diske dağılmış çok sayıda küçük değişiklik içeren yedeklemeleri RAID dizilerinde ve SSD'lerde hızlandırır; tek bir sabit diskte 4'ten fazlası nadiren işe yarar. Depolanan veriyi asla değiştirmez.",
   "Files read at once": "Aynı anda okunan dosya",
   "empty: automatic (half of the computer's CPUs, 1 to 8); 1 reads one file after another; more makes large backups faster on fast storage and lines but uses more CPU": "boş: otomatik (bilgisayarın işlemcilerinin yarısı, 1 ile 8 arası); 1 dosyaları tek tek okur; daha fazlası hızlı depolama ve hatlarda büyük yedekleri hızlandırır ama daha çok işlemci kullanır",
   "Access data of %v": "%v erişim bilgileri",

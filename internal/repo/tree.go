@@ -85,6 +85,29 @@ type Snapshot struct {
 }
 
 // SnapshotStats summarises a backup run.
+// DiskTiming sums, over the disks of a VM backup, where the time went, in
+// seconds: it tells whether the disks, the processor or the storage held
+// the run up.
+type DiskTiming struct {
+	// Read is the time inside disk reads, summed over the parallel readers.
+	Read float64 `json:"read_s"`
+	// ReadWait is how long the backup had nothing to do but wait for the
+	// disk: high when the disk is the limit.
+	ReadWait float64 `json:"read_wait_s"`
+	// Hash is the zero check and hashing of the blocks read.
+	Hash float64 `json:"hash_s"`
+	// Save is the deduplication lookup and handing blocks to the writer,
+	// including waiting for compression and uploads.
+	Save float64 `json:"save_s"`
+	// Compress is compression and encryption, summed over the workers.
+	Compress float64 `json:"compress_s"`
+	// Upload is the time with at least one pack upload running.
+	Upload float64 `json:"upload_s"`
+	// UploadWait is how long the backup stood still because every upload
+	// slot was taken: high when the storage or the line is the limit.
+	UploadWait float64 `json:"upload_wait_s"`
+}
+
 type SnapshotStats struct {
 	Files        uint64        `json:"files"`
 	Dirs         uint64        `json:"dirs"`
@@ -108,6 +131,9 @@ type SnapshotStats struct {
 	CloudOnlyFiles uint64            `json:"cloud_only_files,omitempty"`
 	CloudOnlyBytes uint64            `json:"cloud_only_bytes,omitempty"`
 	CloudOnly      []CloudOnlyFolder `json:"cloud_only,omitempty"`
+	// Timing says where the time of a VM backup went (Hyper-V, agents
+	// with parallel disk reads); nil in other snapshots.
+	Timing *DiskTiming `json:"timing,omitempty"`
 }
 
 // MaxCloudOnlyFolders bounds SnapshotStats.CloudOnly; files of further
