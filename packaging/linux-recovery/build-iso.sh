@@ -1,7 +1,10 @@
 #!/bin/sh
 # Builds the BackupZit Linux recovery ISO: a small Debian 12 live system
 # (BIOS and UEFI, CD or USB) that starts the agent in recovery mode, with the
-# tools a Linux system restore needs (gdisk, LVM, ext4/XFS/FAT tools).
+# tools a Linux system restore needs (gdisk, LVM, ext4/XFS/FAT tools) and the
+# guest services of Hyper-V and QEMU/Proxmox, so that the hypervisor shows the
+# live system's IP address (Hyper-V manager, Get-VMNetworkAdapter, Proxmox
+# summary). The services only start in their own hypervisor.
 #
 #   sudo ./build-iso.sh <version> <path/to/backupzit-agent (linux/amd64)>
 #
@@ -66,6 +69,8 @@ ca-certificates
 less
 nano
 openssh-client
+hyperv-daemons
+qemu-guest-agent
 PKGS
 
 mkdir -p config/includes.chroot/usr/local/bin config/includes.chroot/etc/systemd/network \
@@ -116,6 +121,12 @@ cat > config/hooks/live/0100-backupzit.hook.chroot <<'HOOK'
 #!/bin/sh
 set -e
 systemctl enable systemd-networkd
+# Hyper-V data exchange (KVP: IP address, host name) and VSS. The units only
+# start in a Hyper-V VM (ConditionVirtualization); the QEMU agent starts by
+# udev when the VM has its channel.
+for u in hv-kvp-daemon.service hv-vss-daemon.service; do
+    systemctl enable "$u"
+done
 echo "BackupZit recovery @VERSION@" > /etc/backupzit-recovery
 dpkg-query -W -f '${Package} ${Version}\n' > /usr/share/doc/backupzit/debian-packages.txt
 HOOK
