@@ -1,5 +1,9 @@
 # Releasing BackupZit
 
+## Version scheme
+
+This fork is not the official BackupZit line, so its versions must never equal an upstream version. A release is `<upstream base>-gtawelt.N`, for example `0.71.2-gtawelt.1`; the tag is `v0.71.2-gtawelt.1` and the release title is "BackupZit (unofficial fork) 0.71.2-gtawelt.1". The base must be above the last released base, because the updater orders by base version first and by N only between releases of the same base.
+
 ## Channels
 
 | Channel | Update source | Who should use it |

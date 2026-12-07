@@ -154,7 +154,29 @@ func Older(agentVersion, min string) bool {
 // count as the oldest there is, as the console and release comparisons
 // always have.
 func Newer(a, b string) bool {
-	return lenient(b).Less(lenient(a))
+	la, lb := lenient(a), lenient(b)
+	if la == lb {
+		return forkSerial(a) > forkSerial(b)
+	}
+	return lb.Less(la)
+}
+
+// forkSerial reads N from the "-gtawelt.N" suffix of a fork release such as
+// "0.71.2-gtawelt.3". It breaks the tie between two fork releases of the
+// same base version; every other version has serial 0.
+func forkSerial(v string) int {
+	_, rest, ok := strings.Cut(v, "-gtawelt.")
+	if !ok {
+		return 0
+	}
+	n := 0
+	for _, c := range rest {
+		if c < '0' || c > '9' {
+			break
+		}
+		n = n*10 + int(c-'0')
+	}
+	return n
 }
 
 // lenient reads a version the way the release comparisons always have:
