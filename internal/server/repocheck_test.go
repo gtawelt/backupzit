@@ -39,8 +39,27 @@ func TestRepoCheck(t *testing.T) {
 	if _, loc, _ := admin.do("POST", fmt.Sprintf("/jobs/%d/check", jobID), nil); !strings.Contains(loc, "err=") {
 		t.Error("check without a backup accepted")
 	}
+	// A backup stores the folders above the source (here the temp folders)
+	// with their times as well. Another process that adds a file next to
+	// them changes those, and with them the trees of the next backup.
+	above := func() map[string]time.Time {
+		m := map[string]time.Time{}
+		for d := filepath.Dir(src); ; d = filepath.Dir(d) {
+			if fi, err := os.Stat(d); err == nil {
+				m[d] = fi.ModTime()
+			}
+			if filepath.Dir(d) == d {
+				return m
+			}
+		}
+	}
+	aboveFirst := above()
 	e.store.QueueBackup(ctx, jobID, "manual")
 	runAgent(t, ag)
+	first, _ := e.store.ListRuns(ctx, server.RunFilter{JobID: jobID, Limit: 1})
+	if first[0].Kind != "backup" || first[0].SnapshotID == "" {
+		t.Fatalf("first backup: %s %s %q", first[0].Kind, first[0].Status, first[0].Message)
+	}
 	if _, _, body := admin.do("GET", fmt.Sprintf("/jobs/%d", jobID), nil); !strings.Contains(body, fmt.Sprintf(`action="/jobs/%d/check"`, jobID)) {
 		t.Error("job page lacks Check data")
 	}
@@ -109,10 +128,46 @@ func TestRepoCheck(t *testing.T) {
 	// The next backup (even with the lost parent tree) stores the data again.
 	// The source did not change, so the content-addressed data and trees are
 	// the same: the old backup is complete again and the check passes.
+	// Only if a folder above the source changed in between (another process
+	// on a shared /tmp) are its trees different: the old backup then still
+	// lacks those, and nothing else (the new backup is complete).
 	e.store.QueueBackup(ctx, jobID, "manual")
 	runAgent(t, ag)
+	aboveChanged, lostAbove := false, false
+	for d, mt := range above() {
+		if !aboveFirst[d].Equal(mt) {
+			aboveChanged = true
+		}
+	}
 	if r = check(); r.Status != "success" {
-		t.Fatalf("check after repair and a new backup: %s %q %v", r.Status, r.Message, r.Errors)
+		lostAbove = aboveChanged && len(r.Errors) > 0
+		for _, msg := range r.Errors {
+			if !strings.Contains(msg, "(snapshot "+first[0].SnapshotID[:8]+")") || !strings.Contains(msg, "tree blob") {
+				lostAbove = false
+			}
+		}
+		if !lostAbove {
+			t.Fatalf("check after repair and a new backup (folders above the source changed: %v): %s %q %v", aboveChanged, r.Status, r.Message, r.Errors)
+		}
+		// The incomplete old backup goes, as a user would remove it, so that
+		// the steps below find one backup less that needs lost data.
+		t.Logf("a folder above the source changed between the backups: the old backup still lacks its trees and is removed: %v", r.Errors)
+		gone := false
+		filepath.WalkDir(store, func(p string, d fs.DirEntry, err error) error {
+			if err == nil && d.Name() == first[0].SnapshotID && strings.Contains(filepath.ToSlash(p), "/snapshots/") {
+				gone = os.Remove(p) == nil
+			}
+			return nil
+		})
+		if !gone {
+			t.Fatal("the old backup could not be removed from the storage")
+		}
+		if _, err := e.pool.Exec(ctx, `UPDATE runs SET expired=true WHERE snapshot_id=$1`, first[0].SnapshotID); err != nil {
+			t.Fatal(err)
+		}
+		if r = check(); r.Status != "success" {
+			t.Fatalf("check after removing the incomplete old backup: %s %q %v", r.Status, r.Message, r.Errors)
+		}
 	}
 
 	// The source changes, a new backup stores only new data, then the packs
@@ -184,9 +239,13 @@ func TestRepoCheck(t *testing.T) {
 		t.Fatalf("approve the repair: %s", loc)
 	}
 	runAgent(t, ag)
+	removed := "Removed 2 of the 2 backups"
+	if lostAbove {
+		removed = "Removed 1 of the 1 backups"
+	}
 	runs, _ = e.store.ListRuns(ctx, server.RunFilter{JobID: jobID, Limit: 1})
 	rep = runs[0]
-	if rep.Kind != "repo-repair" || rep.Status != "warning" || !strings.Contains(rep.Message, "Removed 2 of the 2 backups") {
+	if rep.Kind != "repo-repair" || rep.Status != "warning" || !strings.Contains(rep.Message, removed) {
 		t.Fatalf("repair with forget: %s %s %q %v", rep.Kind, rep.Status, rep.Message, rep.Errors)
 	}
 	runs, _ = e.store.ListRuns(ctx, server.RunFilter{JobID: jobID, Limit: 50})
