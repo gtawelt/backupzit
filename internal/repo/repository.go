@@ -50,6 +50,17 @@ type Config struct {
 // ErrNotInitialized means no config exists at the location.
 var ErrNotInitialized = errors.New("repository not initialized")
 
+// ErrUnreadable marks a repository whose config or key files were read but
+// cannot be used: damaged, or not a BackupZit repository of a known
+// version. Unlike a storage error, trying again does not help. The
+// message of the error stays that of the cause.
+var ErrUnreadable = errors.New("repository config or key files cannot be used")
+
+// unreadable marks err as ErrUnreadable.
+type unreadable struct{ error }
+
+func (e unreadable) Unwrap() []error { return []error{e.error, ErrUnreadable} }
+
 // Repository stores deduplicated, compressed blobs in pack files.
 type Repository struct {
 	snapMu    sync.Mutex
@@ -253,10 +264,10 @@ func Open(ctx context.Context, be backend.Backend, opts ...Option) (*Repository,
 	}
 	var cfg Config
 	if err := json.Unmarshal(b, &cfg); err != nil {
-		return nil, fmt.Errorf("parse config: %w", err)
+		return nil, unreadable{fmt.Errorf("parse config: %w", err)}
 	}
 	if cfg.Version != FormatVersion {
-		return nil, fmt.Errorf("unsupported repository version %d", cfg.Version)
+		return nil, unreadable{fmt.Errorf("unsupported repository version %d", cfg.Version)}
 	}
 	polStr, key := cfg.ChunkerPolynomial, []byte(nil)
 	switch cfg.Encryption {
@@ -275,11 +286,11 @@ func Open(ctx context.Context, be backend.Backend, opts ...Option) (*Repository,
 		}
 		polStr, key = mk.ChunkerPolynomial, mk.Key
 	default:
-		return nil, fmt.Errorf("unsupported encryption %q", cfg.Encryption)
+		return nil, unreadable{fmt.Errorf("unsupported encryption %q", cfg.Encryption)}
 	}
 	r, err := newRepository(be, cfg, polStr, key)
 	if err != nil {
-		return nil, err
+		return nil, unreadable{err} // a bad chunker polynomial
 	}
 	r.log = o.log
 	if err := r.loadIndex(ctx, o.indexProgress); err != nil {
@@ -455,6 +466,12 @@ func (r *Repository) loadIndex(ctx context.Context, progress func(done, total in
 
 func (r *Repository) loadIndexFile(ctx context.Context, n string) error {
 	sealed, err := backend.LoadMax(ctx, r.be, n, maxIndexSize)
+	if errors.Is(err, backend.ErrTooLarge) {
+		// Larger than any version ever wrote one (planted or damaged on the
+		// storage): damaged, its packs are recovered from their headers
+		// instead of the repository failing to open (0.71 S3).
+		return fmt.Errorf("load %s: %w: %w", n, errIndexDamaged, err)
+	}
 	if err != nil {
 		return fmt.Errorf("load %s: %w", n, err)
 	}
@@ -763,9 +780,9 @@ func (r *Repository) LoadBlob(ctx context.Context, t BlobType, id ID) ([]byte, e
 	}
 	// The length comes from the index, which in an unencrypted repository
 	// anyone with write access can change: the backends allocate it in one
-	// piece.
+	// piece (0.71 S9).
 	if loc.Length > maxStoredBlob {
-		return nil, fmt.Errorf("%s blob %s: the index gives it a length of %d bytes, more than any blob this program writes", t, id.Short(), loc.Length)
+		return nil, fmt.Errorf("%s blob %s: invalid stored size %d: the index gives it more than any blob this program writes", t, id.Short(), loc.Length)
 	}
 	stored, err := r.be.LoadRange(ctx, packName(loc.Pack), int64(loc.Offset), int(loc.Length))
 	if err != nil {
@@ -1044,9 +1061,16 @@ func (r *Repository) LoadSnapshot(ctx context.Context, ref string) (*Snapshot, e
 	if err != nil {
 		return nil, err
 	}
+	// A full ID names exactly one file: a planted "<id>x" next to it must
+	// not make the restore of a real backup "ambiguous" (0.71 S4).
+	_, perr := ParseID(ref)
+	full := perr == nil
 	var match string
 	for _, n := range names {
 		base := n[strings.LastIndex(n, "/")+1:]
+		if full && base != ref {
+			continue
+		}
 		if strings.HasPrefix(base, ref) {
 			if match != "" {
 				return nil, fmt.Errorf("snapshot prefix %q is ambiguous", ref)
@@ -1079,6 +1103,13 @@ func (r *Repository) loadSnapshotFile(ctx context.Context, name string) (*Snapsh
 	var sn Snapshot
 	if err := json.Unmarshal(b, &sn); err != nil {
 		return nil, fmt.Errorf("parse %s: %w", name, err)
+	}
+	// Every writer sets both. A file without them is no snapshot, e.g. an
+	// index file (sealed with the same key, named by its hash as well)
+	// moved into snapshots/ by someone with write access to the storage
+	// (0.71 S5).
+	if sn.Tree.IsNull() || sn.Time.IsZero() {
+		return nil, fmt.Errorf("snapshot %s: not a snapshot (no file tree or time)", id.Short())
 	}
 	sn.ID = id
 	return &sn, nil
@@ -1125,9 +1156,27 @@ const snapshotLoaders = 8
 
 // ListSnapshots returns all snapshots sorted by time (oldest first).
 func (r *Repository) ListSnapshots(ctx context.Context) ([]*Snapshot, error) {
+	sns, _, err := r.listSnapshots(ctx, true)
+	return sns, err
+}
+
+// ListReadableSnapshots is ListSnapshots without the snapshot files that
+// cannot be read (garbage planted in snapshots/, a damaged file), for
+// backups that only look for an earlier backup to read less: one bad file
+// must not stop them (0.71 S2, like A11 for file backups). It still fails
+// when the folder cannot be listed or ctx ends. Prune, check and repair use
+// ListSnapshots and stay strict.
+func (r *Repository) ListReadableSnapshots(ctx context.Context) (sns []*Snapshot, skipped []string, err error) {
+	return r.listSnapshots(ctx, false)
+}
+
+// listSnapshots reads the snapshot files, snapshotLoaders at once. Strict,
+// the first file that cannot be read ends it with that error; otherwise
+// such files are skipped and returned as "name: error".
+func (r *Repository) listSnapshots(ctx context.Context, strict bool) ([]*Snapshot, []string, error) {
 	names, err := r.be.List(ctx, "snapshots")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	out := make([]*Snapshot, len(names))
 	errs := make([]error, len(names))
@@ -1140,7 +1189,7 @@ func (r *Repository) ListSnapshots(ctx context.Context) ([]*Snapshot, error) {
 		go func() {
 			defer wg.Done()
 			for i := range next {
-				if out[i], errs[i] = r.loadSnapshotFile(lctx, names[i]); errs[i] != nil {
+				if out[i], errs[i] = r.loadSnapshotFile(lctx, names[i]); errs[i] != nil && strict {
 					cancel() // the first error ends the listing, as it did before
 				}
 			}
@@ -1151,17 +1200,27 @@ func (r *Repository) ListSnapshots(ctx context.Context) ([]*Snapshot, error) {
 	}
 	close(next)
 	wg.Wait()
-	// The error of the first name that failed, as when they were read in order.
-	for _, err := range errs {
-		if err != nil && !errors.Is(err, context.Canceled) {
-			return nil, err
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	var skipped []string
+	sns := out[:0]
+	for i, err := range errs {
+		switch {
+		case err == nil:
+			sns = append(sns, out[i])
+		case strict:
+			// The error of the first name that failed, as when they were
+			// read in order.
+			if !errors.Is(err, context.Canceled) {
+				return nil, nil, err
+			}
+		default:
+			skipped = append(skipped, fmt.Sprintf("%s: %v", names[i], err))
 		}
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Time.Before(out[j].Time) })
-	return out, nil
+	sort.Slice(sns, func(i, j int) bool { return sns[i].Time.Before(sns[j].Time) })
+	return sns, skipped, nil
 }
 
 // SaveTree stores a directory tree blob.

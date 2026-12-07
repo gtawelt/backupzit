@@ -14,12 +14,15 @@ import (
 	"net/url"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/max-zit/backupzit/internal/api"
+	"github.com/max-zit/backupzit/internal/fsutil"
 	"github.com/max-zit/backupzit/internal/imaging"
 	"github.com/max-zit/backupzit/internal/repo"
 	"golang.org/x/crypto/bcrypt"
@@ -363,10 +366,10 @@ func (s *Store) EnrollAgent(ctx context.Context, req api.EnrollRequest) (api.Enr
 	if strings.TrimSpace(req.Hostname) == "" {
 		return api.EnrollResponse{}, enrollRefusal{"hostname is required"}
 	}
-	req.Hostname, req.OS, req.Arch, req.Version = clip(req.Hostname, 255), clip(req.OS, 255), clip(req.Arch, 32), clip(req.Version, 64)
+	req.Hostname, req.OS, req.Arch, req.Version = clipAgentNames(req.Hostname, req.OS, req.Arch, req.Version)
 	resp := api.EnrollResponse{AgentUUID: newUUID(), Secret: randomToken(32)}
-	_, err = s.db.Exec(ctx, `INSERT INTO agents(uuid, secret_hash, hostname, repo_dir, os, arch, version, last_seen_at, recovery)
-		VALUES($1,$2,$3,$4,$5,$6,$7,now(),$8)`,
+	_, err = s.db.Exec(ctx, `INSERT INTO agents(uuid, secret_hash, hostname, repo_dir, os, arch, version, last_seen_at, recovery, enroll_hostname)
+		VALUES($1,$2,$3,$4,$5,$6,$7,now(),$8,$3)`,
 		resp.AgentUUID, hashToken(resp.Secret), req.Hostname, agentRepoDir(req.Hostname, resp.AgentUUID), req.OS, req.Arch, req.Version, req.Recovery)
 	return resp, err
 }
@@ -377,6 +380,29 @@ func clip(s string, n int) string {
 		return strings.ToValidUTF8(s[:n], "")
 	}
 	return s
+}
+
+// clipName bounds a name an agent reports (host name, system, version)
+// and drops its control characters: a CR or LF in it would start a forged
+// line in the syslog copy of the audit log and in other logs (0.71 S27).
+func clipName(s string, n int) string {
+	return clip(mapControl(s, -1), n)
+}
+
+// mapControl replaces the control characters of s (also the Unicode line
+// and paragraph separators) with to, or drops them when to is -1.
+func mapControl(s string, to rune) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || r == ' ' || r == ' ' {
+			return to
+		}
+		return r
+	}, s)
+}
+
+// clipAgentNames applies clipName to the names in an agent's report.
+func clipAgentNames(host, os, arch, version string) (string, string, string, string) {
+	return clipName(host, 255), clipName(os, 255), clipName(arch, 32), clipName(version, 64)
 }
 
 func newUUID() string {
@@ -426,6 +452,25 @@ type Agent struct {
 	// before it counts as missing (#84): 0 the default (15 minutes), -1
 	// never. See Missing.
 	MissingAfter int
+	// OSFamily is GroupWindows, GroupLinux or GroupMacOS as the agent
+	// reported it with its first poll ("" until then): jobs
+	// for several agents go by it, so an agent cannot join the jobs of
+	// another system by reporting another one later (0.71 X1).
+	OSFamily string
+	// HVClusterOK is the Hyper-V failover cluster the agent is trusted as a
+	// node of: a trusted node of the cluster lists it, or a user confirmed
+	// it. Cluster jobs take only trusted nodes (0.71 X1).
+	HVClusterOK string
+	// EnrollHostname is the host name the agent enrolled with ("" for
+	// agents imported from storage); the pages show when it reports another
+	// one later (0.71 S25).
+	EnrollHostname string
+}
+
+// Renamed reports whether the agent reports another host name than the one
+// it enrolled with.
+func (a Agent) Renamed() bool {
+	return a.EnrollHostname != "" && !strings.EqualFold(a.EnrollHostname, a.Hostname)
 }
 
 // Disks decodes the reported disk inventory.
@@ -442,11 +487,11 @@ func (a Agent) Online() bool {
 	return a.LastSeen != nil && time.Since(*a.LastSeen) < 3*time.Minute
 }
 
-const agentCols = `id, uuid, hostname, repo_dir, os, arch, version, enrolled_at, last_seen_at, inventory, inventory_at, recovery, local_ips, remote_addr, hypervisor, hypervisor_at, max_runs, removed_at, display_name, tags, full_disk_access, missing_after`
+const agentCols = `id, uuid, hostname, repo_dir, os, arch, version, enrolled_at, last_seen_at, inventory, inventory_at, recovery, local_ips, remote_addr, hypervisor, hypervisor_at, max_runs, removed_at, display_name, tags, full_disk_access, missing_after, os_family, hv_cluster_ok, enroll_hostname`
 
 func scanAgent(r pgx.Row, extra ...any) (Agent, error) {
 	var a Agent
-	dest := append([]any{&a.ID, &a.UUID, &a.Hostname, &a.RepoDir, &a.OS, &a.Arch, &a.Version, &a.EnrolledAt, &a.LastSeen, &a.Inventory, &a.InventoryAt, &a.Recovery, &a.LocalIPs, &a.RemoteAddr, &a.Hypervisor, &a.HypervisorAt, &a.MaxRuns, &a.RemovedAt, &a.DisplayName, &a.Tags, &a.FullDiskAccess, &a.MissingAfter}, extra...)
+	dest := append([]any{&a.ID, &a.UUID, &a.Hostname, &a.RepoDir, &a.OS, &a.Arch, &a.Version, &a.EnrolledAt, &a.LastSeen, &a.Inventory, &a.InventoryAt, &a.Recovery, &a.LocalIPs, &a.RemoteAddr, &a.Hypervisor, &a.HypervisorAt, &a.MaxRuns, &a.RemovedAt, &a.DisplayName, &a.Tags, &a.FullDiskAccess, &a.MissingAfter, &a.OSFamily, &a.HVClusterOK, &a.EnrollHostname}, extra...)
 	err := r.Scan(dest...)
 	return a, err
 }
@@ -465,38 +510,70 @@ func (s *Store) AuthenticateAgent(ctx context.Context, uuid, secret string) (Age
 }
 
 func (s *Store) TouchAgent(ctx context.Context, id int64, req api.PollRequest, remote string) error {
-	req.Hostname, req.OS, req.Arch, req.Version = clip(req.Hostname, 255), clip(req.OS, 255), clip(req.Arch, 32), clip(req.Version, 64)
-	if len(req.Disks) > 0 {
-		if _, err := s.db.Exec(ctx, `UPDATE agents SET inventory=$2, inventory_at=now() WHERE id=$1`, id, req.Disks); err != nil {
-			return err
+	_, err := s.touchAgent(ctx, id, req, remote)
+	return err
+}
+
+// agentChange is what a poll changed of an agent, for the audit log.
+type agentChange struct {
+	OldOS, OS             string
+	OldHostname, Hostname string
+	// OSFamily is the family pinned at the first report (0.71 X1).
+	OSFamily string
+}
+
+// touchAgent is TouchAgent; it returns the reported facts before and after.
+func (s *Store) touchAgent(ctx context.Context, id int64, req api.PollRequest, remote string) (agentChange, error) {
+	var ch agentChange
+	req.Hostname, req.OS, req.Arch, req.Version = clipAgentNames(req.Hostname, req.OS, req.Arch, req.Version)
+	// The disk list is written when it changed, and only of a sane size (S26).
+	if len(req.Disks) > 0 && len(req.Disks) <= maxDiskInventory {
+		if _, err := s.db.Exec(ctx, `UPDATE agents SET inventory=$2, inventory_at=now() WHERE id=$1 AND inventory IS DISTINCT FROM $2::jsonb`, id, req.Disks); err != nil {
+			return ch, err
 		}
 	}
 	if len(req.Hypervisor) > 0 && len(req.Hypervisor) < 4<<20 {
 		if _, err := s.db.Exec(ctx, `UPDATE agents SET hypervisor=$2, hypervisor_at=now() WHERE id=$1`, id, req.Hypervisor); err != nil {
-			return err
+			return ch, err
 		}
 	}
 	if err := s.saveLeftovers(ctx, id, req.Leftovers); err != nil {
-		return err
+		return ch, err
 	}
 	if len(req.IPs) > 16 {
 		req.IPs = req.IPs[:16]
 	}
 	for i := range req.IPs {
-		req.IPs[i] = clip(req.IPs[i], 64)
+		req.IPs[i] = clipName(req.IPs[i], 64)
 	}
 	if req.IPs == nil {
 		req.IPs = []string{}
 	}
 	if _, err := s.db.Exec(ctx, `UPDATE agents SET local_ips=$2, remote_addr=$3 WHERE id=$1`, id, req.IPs, clip(remote, 64)); err != nil {
-		return err
+		return ch, err
 	}
-	_, err := s.db.Exec(ctx, `UPDATE agents SET last_seen_at=now(),
-		hostname=COALESCE(NULLIF($2,''),hostname), os=COALESCE(NULLIF($3,''),os),
-		arch=COALESCE(NULLIF($4,''),arch), version=COALESCE(NULLIF($5,''),version),
-		machine_uuid=COALESCE(NULLIF($6,''),machine_uuid) WHERE id=$1`,
-		id, req.Hostname, req.OS, req.Arch, req.Version, strings.ToLower(clip(req.MachineUUID, 64)))
-	return err
+	// The OS family is pinned at the first report: a later one is stored
+	// as the agent's system, but jobs for several agents keep going by the
+	// first (0.71 X1).
+	err := s.db.QueryRow(ctx, `UPDATE agents a SET last_seen_at=now(),
+		hostname=COALESCE(NULLIF($2,''),a.hostname), os=COALESCE(NULLIF($3,''),a.os),
+		arch=COALESCE(NULLIF($4,''),a.arch), version=COALESCE(NULLIF($5,''),a.version),
+		machine_uuid=COALESCE(NULLIF($6,''),a.machine_uuid),
+		os_family=CASE WHEN a.os_family='' THEN $7 ELSE a.os_family END
+		FROM (SELECT os AS old_os, hostname AS old_host FROM agents WHERE id=$1 FOR UPDATE) o
+		WHERE a.id=$1 RETURNING o.old_os, a.os, a.os_family, o.old_host, a.hostname`,
+		id, req.Hostname, req.OS, req.Arch, req.Version, strings.ToLower(clip(req.MachineUUID, 64)), osFamily(req.OS)).Scan(&ch.OldOS, &ch.OS, &ch.OSFamily, &ch.OldHostname, &ch.Hostname)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ch, nil
+	}
+	return ch, err
+}
+
+// reportsOtherOS reports whether the poll changed the reported system to
+// one of another family than the pinned one (the first poll that does).
+func (c agentChange) reportsOtherOS() bool {
+	now := osFamily(c.OS)
+	return now != "" && c.OSFamily != "" && now != c.OSFamily && osFamily(c.OldOS) != now
 }
 
 // setFullDiskAccess stores the Full Disk Access a macOS agent reported and
@@ -954,6 +1031,11 @@ func (s *Store) QueueRestore(ctx context.Context, backupRunID, agentID int64, ta
 	if target == "" && s.isM365Run(ctx, b) {
 		return 0, errors.New("Microsoft 365 backups are restored into a folder (as .eml messages and files) or downloaded; enter a folder")
 	}
+	for _, p := range includes {
+		if comps, err := fsutil.ParseSnapshotPath(p); err == nil && fsutil.IsAgentConfigPath(comps) {
+			return 0, errAgentConfig
+		}
+	}
 	if includes == nil {
 		includes = []string{}
 	}
@@ -1095,14 +1177,20 @@ func (s *Store) ClaimRun(ctx context.Context, agentID int64) (*Run, error) {
 // claimRun hands out the next queued run; onlyUpdate limits it to agent
 // updates (an agent whose other runs are held).
 func (s *Store) claimRun(ctx context.Context, agentID int64, onlyUpdate bool) (*Run, error) {
-	return s.claimRunIdle(ctx, agentID, onlyUpdate, true)
+	return s.claimRunIdle(ctx, agentID, onlyUpdate, true, nil)
 }
+
+// jobBackupKinds are the runs that write a job's backups (one at a time).
+const jobBackupKinds = `('backup','image-backup','vm-backup','system-backup','sql-backup','sql-log','copy')`
 
 // claimRunIdle is claimRun for an agent that is idle or already runs
 // something (then no agent update, which restarts the agent, and no
 // uninstall, which stops it in the middle of its runs: LOW, agents that
-// run several jobs at once).
-func (s *Store) claimRunIdle(ctx context.Context, agentID int64, onlyUpdate, idle bool) (*Run, error) {
+// run several jobs at once). active are the runs the agent reports it is
+// working on: a backup of a job whose run the console failed as stale but
+// the agent still works on waits until that one ends, or the job had two
+// backups at once (0.71 S30).
+func (s *Store) claimRunIdle(ctx context.Context, agentID int64, onlyUpdate, idle bool, active []int64) (*Run, error) {
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return nil, err
@@ -1119,8 +1207,10 @@ func (s *Store) claimRunIdle(ctx context.Context, agentID int64, onlyUpdate, idl
 	err = tx.QueryRow(ctx, `UPDATE runs SET status='running', started_at=now()
 		WHERE id = (SELECT r.id FROM runs r LEFT JOIN jobs j ON j.id=r.job_id WHERE r.agent_id=$1 AND r.status='queued' AND (NOT $2 OR r.kind='agent-update')
 			AND ($3 OR r.kind NOT IN ('agent-update','agent-uninstall')) AND NOT `+windowClosed(4)+` AND NOT `+vmwareBusySQL+`
+			AND NOT (r.kind IN `+jobBackupKinds+` AND EXISTS (SELECT 1 FROM runs o WHERE o.id = ANY($5) AND o.agent_id=$1
+				AND o.job_id=r.job_id AND o.kind IN `+jobBackupKinds+` AND o.status='failed' AND o.stale_failed))
 			ORDER BY r.kind IN ('verify','repo-check'), r.queued_at LIMIT 1 FOR UPDATE OF r SKIP LOCKED)
-		RETURNING id`, agentID, onlyUpdate, idle, time.Now().Hour()).Scan(&id)
+		RETURNING id`, agentID, onlyUpdate, idle, time.Now().Hour(), active).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -1154,6 +1244,7 @@ func (s *Store) finishRun(ctx context.Context, agentID, runID int64, res api.Run
 		// A data check of immutable storage: backups missing there fail it (#99).
 		s.compareCheckedSnapshots(ctx, agentID, runID, &res)
 	}
+	capResult(&res)
 	if res.Errors == nil {
 		res.Errors = []string{}
 	}
@@ -1190,6 +1281,18 @@ func (s *Store) finishRun(ctx context.Context, agentID, runID int64, res api.Run
 			old.was_chat AND NOT old.was_stale`,
 		agentID, runID, res.Status, stats, res.Errors, res.Message, res.SnapshotID, details, commands).Scan(&failChained, &notified, &chatNotified)
 	if errors.Is(err, pgx.ErrNoRows) {
+		// The console ended the run already (a stop the agent did not
+		// confirm in time, a run it gave up). The result is not taken, but
+		// the backups its retention removed are gone from the storage all
+		// the same: they must not stay listed as restore points (0.71 S16).
+		if len(res.Forgotten) > 0 {
+			if _, err := s.db.Exec(ctx, `UPDATE runs r SET expired=true FROM runs e
+				WHERE e.id=$2 AND e.agent_id=$3 AND e.status IN ('failed','cancelled')
+				AND r.snapshot_id = ANY($1) AND r.repo_url IS NOT DISTINCT FROM e.repo_url
+				AND r.target_id IS NOT DISTINCT FROM e.target_id`, res.Forgotten, runID, agentID); err != nil {
+				slog.Error("mark the backups retention removed in a run the console ended", "run", runID, "err", err)
+			}
+		}
 		return false, ErrNotFound
 	}
 	if err != nil {
@@ -1353,6 +1456,58 @@ func (r Run) CommandResults() []api.CommandResult {
 		_ = json.Unmarshal(r.Commands, &c)
 	}
 	return c
+}
+
+// commandOutputPrefix starts the run errors in which agents report the
+// output of a failed command before or after the backup.
+const commandOutputPrefix = "command output: "
+
+// withoutCommandOutput is the run as users see it who may not see the
+// commands (S22): the commands only ran and succeeded or failed, their
+// output (which may print what the commands hold, such as passwords) is
+// left out, also from the errors.
+func (r Run) withoutCommandOutput() Run {
+	if c := r.CommandResults(); len(c) > 0 {
+		for i := range c {
+			c[i].Output = ""
+		}
+		r.Commands, _ = json.Marshal(c)
+	}
+	if slices.ContainsFunc(r.Errors, func(e string) bool { return strings.HasPrefix(e, commandOutputPrefix) }) {
+		errs := make([]string, 0, len(r.Errors))
+		for _, e := range r.Errors {
+			if !strings.HasPrefix(e, commandOutputPrefix) {
+				errs = append(errs, e)
+			}
+		}
+		r.Errors = errs
+	}
+	return r
+}
+
+// commandOutputNote stands in notifications for the output of a failed
+// command (S22). English catalog key.
+const commandOutputNote = "command output: see the run in the console"
+
+// notifiedErrors are the run errors for notifications (mail, chat,
+// webhooks): the output of a failed command before or after the backup,
+// which may print what the command holds (such as passwords) and goes to
+// people and services that may not see the commands, is replaced by one
+// note.
+func (r Run) notifiedErrors(note string) []string {
+	if !slices.ContainsFunc(r.Errors, func(e string) bool { return strings.HasPrefix(e, commandOutputPrefix) }) {
+		return r.Errors
+	}
+	out := make([]string, 0, len(r.Errors))
+	noted := false
+	for _, e := range r.Errors {
+		if !strings.HasPrefix(e, commandOutputPrefix) {
+			out = append(out, e)
+		} else if !noted {
+			out, noted = append(out, note), true
+		}
+	}
+	return out
 }
 
 // RecoveryAgentTTL is how long an agent started from recovery media stays in

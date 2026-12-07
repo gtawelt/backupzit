@@ -34,7 +34,8 @@ func (s *slowSnapshots) Load(ctx context.Context, name string) ([]byte, error) {
 func saveSnapshots(t *testing.T, r *Repository, n int) {
 	t.Helper()
 	for i := range n {
-		sn := &Snapshot{Time: time.Unix(int64(1000+i), 0).UTC(), Hostname: "h", Paths: []string{"/x"}}
+		// A snapshot needs a file tree and a time (0.71 S5).
+		sn := &Snapshot{Time: time.Unix(int64(1000+i), 0).UTC(), Hostname: "h", Paths: []string{"/x"}, Tree: Hash([]byte{byte(i)})}
 		if _, err := r.SaveSnapshot(context.Background(), sn); err != nil {
 			t.Fatal(err)
 		}
@@ -95,4 +96,32 @@ func TestListSnapshotsError(t *testing.T) {
 		t.Fatalf("canceled listing: %v", err)
 	}
 	_ = backend.ErrNotFound
+}
+
+// ListReadableSnapshots reads in parallel as well and skips a file that
+// cannot be read instead of failing.
+func TestListReadableSnapshotsParallelSkipsBad(t *testing.T) {
+	be := &slowSnapshots{memBackend: newMemBackend(), delay: 25 * time.Millisecond}
+	r := newTestRepo(t, be, 1<<20)
+	const n = 40
+	saveSnapshots(t, r, n)
+	names, _ := be.List(context.Background(), "snapshots")
+	be.fail = names[7][strings.LastIndex(names[7], "/")+1:][:12]
+	start := time.Now()
+	sns, skipped, err := r.ListReadableSnapshots(context.Background())
+	took := time.Since(start)
+	if err != nil || len(sns) != n-1 || len(skipped) != 1 || !strings.Contains(skipped[0], "storage unavailable") {
+		t.Fatalf("%d snapshots, skipped %q, %v", len(sns), skipped, err)
+	}
+	for i := 1; i < len(sns); i++ {
+		if sns[i].Time.Before(sns[i-1].Time) {
+			t.Fatal("not sorted by time")
+		}
+	}
+	if took > 500*time.Millisecond {
+		t.Errorf("listing %d snapshots took %v: not read in parallel", n, took)
+	}
+	if _, err := r.ListSnapshots(context.Background()); err == nil {
+		t.Error("ListSnapshots must stay strict")
+	}
 }

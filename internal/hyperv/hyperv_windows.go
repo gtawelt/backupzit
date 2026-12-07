@@ -302,6 +302,9 @@ func GetInventory(ctx context.Context) (*hypinv.Inventory, error) {
 		return nil, err
 	}
 	inv.ClusterName = cluster
+	if inv.ClusterName != "" {
+		inv.ClusterNodes = clusterNodes(ctx)
+	}
 	for _, vm := range vms {
 		status := "stopped"
 		switch vm.State {
@@ -356,4 +359,20 @@ func clusterName(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("failover cluster: %w", err)
 	}
 	return strings.TrimSpace(string(v)), nil
+}
+
+// clusterNodes lists the node names of the failover cluster (none when the
+// query fails: the console then waits for a user's OK for new nodes).
+func clusterNodes(ctx context.Context) []string {
+	v, err := ps(ctx, `Get-ClusterNode -ErrorAction Stop | ForEach-Object { $_.Name }`)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, n := range strings.Split(string(v), "\n") {
+		if n = strings.TrimSpace(n); n != "" && len(out) < 64 {
+			out = append(out, n)
+		}
+	}
+	return out
 }

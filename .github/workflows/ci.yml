@@ -215,7 +215,7 @@ jobs:
         include:
           - group: 1
             targets: >-
-              api:FuzzDecodeEnrollCode repo:FuzzDecodeBlob sysbackup:FuzzLsblkNum update:FuzzNewer vmfs:FuzzVolumes hardened:FuzzParseKeyLine server:FuzzParseMFAToken server:FuzzCheckSAMLResponse hyperv:FuzzRestoredDiskPath
+              api:FuzzDecodeEnrollCode repo:FuzzDecodeBlob sysbackup:FuzzLsblkNum update:FuzzNewer vmfs:FuzzVolumes hardened:FuzzParseKeyLine server:FuzzParseMFAToken server:FuzzCheckSAMLResponse hyperv:FuzzRestoredDiskPath repo:FuzzLoadSnapshotFile
           - group: 2
             targets: >-
               repo:FuzzParsePackHeader repo:FuzzLockFile vmware:FuzzParseVMX fsutil:FuzzParseSnapshotPath vmfs:FuzzLZO1X server:FuzzParseSchedule server:FuzzParseIdPMetadata recovery:FuzzParseAccessEnvelope imaging/ntfsresize:FuzzOpen

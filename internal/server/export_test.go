@@ -177,3 +177,28 @@ func (s *Store) CoverageLastForTest(ctx context.Context) (int, error) {
 	l, err := s.coverageLast(ctx)
 	return len(l), err
 }
+
+// HoldConsoleBackup holds the lock of a running console backup (tests);
+// it returns the function that releases it.
+func (s *Server) HoldConsoleBackup() func() {
+	s.consoleBackupMu.Lock()
+	return s.consoleBackupMu.Unlock
+}
+
+// LearnSAMLBase is learnSAMLBase for tests.
+func (s *Server) LearnSAMLBase(ctx context.Context, base string) { s.learnSAMLBase(ctx, base) }
+
+// SaveConsoleBackupResult is saveConsoleBackupResult for tests.
+func (s *Server) SaveConsoleBackupResult(ctx context.Context, cfg ConsoleBackupSettings, ok bool) error {
+	return s.saveConsoleBackupResult(ctx, cfg, ok)
+}
+
+// LiveProgressRuns is how many runs the console holds progress of (tests).
+func (s *Server) LiveProgressRuns() int {
+	s.live.mu.Lock()
+	defer s.live.mu.Unlock()
+	return len(s.live.m)
+}
+
+// SyncGroups is syncGroups for tests.
+func (s *Store) SyncGroups(ctx context.Context) error { return s.syncGroups(ctx) }

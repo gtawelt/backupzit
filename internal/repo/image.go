@@ -159,7 +159,10 @@ func (r *Repository) LoadBlockMap(ctx context.Context, p *PartitionImage) ([]ID,
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	ids := make([]ID, 0, p.Blocks)
+	// Blocks comes from the snapshot: reserve for at most 1 Mi entries up
+	// front (a 1 TiB disk in 1 MiB blocks), the rest grows with what the maps
+	// really hold (0.71 S9).
+	ids := make([]ID, 0, min(p.Blocks, 1<<20))
 	for _, b := range blobs {
 		for i := 0; i < len(b); i += len(ID{}) {
 			var id ID

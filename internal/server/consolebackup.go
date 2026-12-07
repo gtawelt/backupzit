@@ -207,6 +207,11 @@ func consoleRepoURL(t Target) string { return repoURL(t, Agent{RepoDir: "backupz
 
 // BackupConsole stores a console backup on the configured target.
 func (s *Server) BackupConsole(ctx context.Context) error {
+	// The daily backup and Backup now share the staging folder (S13).
+	if !s.consoleBackupMu.TryLock() {
+		return errConsoleBackupRunning
+	}
+	defer s.consoleBackupMu.Unlock()
 	cfg := s.consoleBackupSettings(ctx)
 	err := s.backupConsole(ctx, &cfg)
 	cfg.LastAt = time.Now().UTC()
@@ -214,7 +219,7 @@ func (s *Server) BackupConsole(ctx context.Context) error {
 	if err != nil {
 		cfg.LastError = err.Error()
 	}
-	if serr := s.store.SetSetting(ctx, settingConsoleBackup, cfg); serr != nil && err == nil {
+	if serr := s.saveConsoleBackupResult(ctx, cfg, err == nil); serr != nil && err == nil {
 		err = serr
 	}
 	detail := "backup " + cfg.LastSnapshot
@@ -226,6 +231,27 @@ func (s *Server) BackupConsole(ctx context.Context) error {
 		})
 	}
 	s.auditLogged(ctx, "", "console.backup", detail, "")
+	return err
+}
+
+var errConsoleBackupRunning = errors.New("a console backup is running already; try again when it has finished")
+
+// saveConsoleBackupResult stores the result of a console backup: only the
+// fields the backup owns, merged into the stored settings, so that an
+// administrator's change saved during the run (target, hour, keep, on/off)
+// is not undone (S14). The snapshot, size and repository change only after
+// a backup that worked.
+func (s *Server) saveConsoleBackupResult(ctx context.Context, cfg ConsoleBackupSettings, ok bool) error {
+	res := map[string]any{"last_at": cfg.LastAt, "last_error": cfg.LastError}
+	if ok {
+		res["last_snapshot"], res["last_bytes"], res["last_repo"] = cfg.LastSnapshot, cfg.LastBytes, cfg.LastRepo
+	}
+	b, err := json.Marshal(res)
+	if err != nil {
+		return err
+	}
+	_, err = s.store.db.Exec(ctx, `INSERT INTO settings(key, value, updated_at) VALUES($1, $2, now())
+		ON CONFLICT (key) DO UPDATE SET value = settings.value || EXCLUDED.value, updated_at = now()`, settingConsoleBackup, b)
 	return err
 }
 
@@ -280,10 +306,15 @@ func (s *Server) backupConsole(ctx context.Context, cfg *ConsoleBackupSettings) 
 	if err != nil {
 		return err
 	}
-	sn, err := archiver.Run(ctx, r, archiver.Options{Paths: []string{stage}, Hostname: "backupzit-console", Version: s.Version, Tags: []string{consoleTag}})
+	// A console backup that could not read a file is no backup: it is not
+	// saved, and the run fails (S13).
+	sn, err := archiver.Run(ctx, r, archiver.Options{Paths: []string{stage}, Hostname: "backupzit-console", Version: s.Version, Tags: []string{consoleTag}, CompleteOnly: true})
 	_ = lock.Unlock()
 	if err != nil {
 		return err
+	}
+	if len(sn.Stats.Errors) > 0 {
+		return fmt.Errorf("the console backup is incomplete and was not stored: %s", sn.Stats.Errors[0])
 	}
 	if _, err := r.KeepImmutable(ctx, sn); err != nil {
 		return fmt.Errorf("extend immutability: %w", err)
@@ -422,19 +453,62 @@ func restoreConsoleRoot(ctx context.Context, dbURL, dataDir, root string, logf f
 		if err != nil {
 			return err
 		}
-		dst := filepath.Join(dataDir, filepath.FromSlash(name))
-		_ = os.MkdirAll(filepath.Dir(dst), 0o700)
 		mode := os.FileMode(0o600)
 		if strings.HasSuffix(name, "cert.pem") {
 			mode = 0o644
 		}
-		if err := os.WriteFile(dst, data, mode); err != nil { // #nosec G703 -- fixed names below the console's data directory or the unpacked console backup
+		if err := writeDataFile(dataDir, name, data, mode); err != nil {
 			return err
 		}
-		matchOwner(dst, dataDir)
 		logf("restored %s", name)
 	}
 	return nil
+}
+
+// writeDataFile writes a file of the console's data directory as a new
+// file, owned like the directory (S18). The restore runs as root, but the
+// directory belongs to the service user: a link the service user put in
+// place of the file (or of the folder web) must not make root write, and
+// then give to the service user, a file elsewhere (/etc/shadow). Whatever
+// is in the file's place is removed (a link itself, not what it points to),
+// the file is created exclusively inside the opened directory, which never
+// leads out of it, and its owner is set on the open file.
+func writeDataFile(dataDir, name string, data []byte, mode os.FileMode) error {
+	root, err := os.OpenRoot(dataDir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	rel := filepath.FromSlash(name)
+	if d := filepath.Dir(rel); d != "." {
+		if fi, err := root.Lstat(d); err == nil && !fi.IsDir() {
+			// Not a folder (a link): set aside, a new folder is made.
+			if err := root.Remove(d); err != nil {
+				return fmt.Errorf("%s is not a folder: %w", filepath.Join(dataDir, d), err)
+			}
+		}
+		if err := root.Mkdir(d, 0o700); err == nil {
+			if f, err := root.Open(d); err == nil {
+				matchOwnerFile(f, dataDir)
+				_ = f.Close()
+			}
+		} else if !errors.Is(err, fs.ErrExist) {
+			return err
+		}
+	}
+	if err := root.Remove(rel); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("replace %s: %w", filepath.Join(dataDir, rel), err)
+	}
+	f, err := root.OpenFile(rel, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+	if err != nil {
+		return err
+	}
+	matchOwnerFile(f, dataDir)
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		return err
+	}
+	return f.Close()
 }
 
 // importConsoleDB replaces the database's contents with the backup.

@@ -61,7 +61,7 @@ func (g JobGroup) Matches(a Agent) bool {
 		return false
 	}
 	if g.Scope == GroupHVCluster || g.Kind == JobVM {
-		return g.Scope == GroupHVCluster && g.Kind == JobVM && g.Options.HVCluster != "" &&
+		return g.Scope == GroupHVCluster && g.Kind == JobVM && g.Options.HVCluster != "" && a.HVClusterTrusted() &&
 			strings.EqualFold(a.HVCluster(), g.Options.HVCluster) && !slices.Contains(g.ExcludeIDs, a.ID)
 	}
 	// Disk images are made of Windows computers, system backups of Linux
@@ -94,11 +94,20 @@ func (g JobGroup) Matches(a Agent) bool {
 // IsWindows reports whether the agent runs on Windows (job forms).
 func (a Agent) IsWindows() bool { return agentPlatform(a) == GroupWindows }
 
-// agentPlatform is GroupWindows, GroupLinux or GroupMacOS for the
-// operating system an agent reports: "Windows 11 Pro (build …)", the
-// PRETTY_NAME of a Linux distribution ("Ubuntu 24.04.1 LTS") or "darwin".
+// agentPlatform is GroupWindows, GroupLinux or GroupMacOS for the agent:
+// the family it reported first (OSFamily), else that of its system.
 func agentPlatform(a Agent) string {
-	os := strings.ToLower(a.OS)
+	if a.OSFamily != "" {
+		return a.OSFamily
+	}
+	return osFamily(a.OS)
+}
+
+// osFamily is GroupWindows, GroupLinux or GroupMacOS for the operating
+// system an agent reports: "Windows 11 Pro (build …)", the PRETTY_NAME of
+// a Linux distribution ("Ubuntu 24.04.1 LTS") or "darwin".
+func osFamily(name string) string {
+	os := strings.ToLower(name)
 	switch {
 	case os == "":
 		return ""
@@ -324,6 +333,14 @@ func (s *Store) reconcileGroups(ctx context.Context) ([]groupChange, error) {
 
 // syncGroups runs reconcileGroups and writes its changes to the audit log.
 func (s *Store) syncGroups(ctx context.Context) error {
+	// Nodes a trusted node of their Hyper-V cluster lists join first (X1).
+	joined, err := s.trustClusterNodes(ctx)
+	for _, j := range joined {
+		_, _ = s.AppendAudit(ctx, "", "agent.hvcluster", j, "")
+	}
+	if err != nil {
+		return err
+	}
 	changes, err := s.reconcileGroups(ctx)
 	for _, c := range changes {
 		what := "added"
@@ -340,6 +357,9 @@ type groupMemberRow struct {
 	Agent Agent
 	Job   *Job
 	Issue string // why the agent has no member job
+	// WaitsOK: the agent reports the job's Hyper-V cluster but is not a
+	// trusted node of it yet; a user can confirm it (X1).
+	WaitsOK bool
 }
 
 // groupRows lists the agents of a group with their member jobs, and the
@@ -355,6 +375,11 @@ func (s *Store) groupRows(ctx context.Context, g JobGroup) ([]groupMemberRow, er
 	}
 	var rows []groupMemberRow
 	for _, a := range agents {
+		if g.Scope == GroupHVCluster && a.HVClusterWaits() && strings.EqualFold(a.HVCluster(), g.Options.HVCluster) && !slices.Contains(g.ExcludeIDs, a.ID) {
+			rows = append(rows, groupMemberRow{Agent: a, WaitsOK: true,
+				Issue: "waits for your OK: no trusted node of the cluster lists it as a node"})
+			continue
+		}
 		if !g.Matches(a) {
 			continue
 		}
@@ -417,6 +442,10 @@ func (s *Server) handleGroupCreate(w http.ResponseWriter, r *http.Request, sched
 	}
 	g := groupFromForm(r, JobGroup{Kind: k, TargetID: formID(r, "target_id"), Schedule: sched, Retention: retentionFromForm(r),
 		Options: optionsFromForm(r, JobOptions{}, canCommands(r))})
+	if err := s.confirmCommands(r, JobOptions{}, g.Options); err != nil {
+		redirectErr(w, r, "/jobs", err)
+		return
+	}
 	id, err := s.store.CreateJobGroup(r.Context(), g)
 	if err != nil {
 		redirectErr(w, r, "/jobs", err)
@@ -533,6 +562,10 @@ func (s *Server) handleGroupEdit(w http.ResponseWriter, r *http.Request, _ strin
 	g := groupFromForm(r, old)
 	g.Schedule, g.Retention = sched, retentionFromForm(r)
 	g.Options = optionsFromForm(r, old.Options, canCommands(r))
+	if err := s.confirmCommands(r, old.Options, g.Options); err != nil {
+		redirectErr(w, r, back+"/edit", err)
+		return
+	}
 	if err := g.check(); err != nil {
 		redirectErr(w, r, back+"/edit", err)
 		return
