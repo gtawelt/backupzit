@@ -75,8 +75,10 @@ NFPM="$WORK/dl/linux/tools/nfpm-$OS$EXT"
 chmod +x "$TOOL" "$NFPM"
 "$TOOL" sign-agents -key "$KEY" -version "$VERSION" -dir "$AGENTS"
 # nfpm runs in the stage directory (its config uses relative paths).
+# File names with the plain version (see packaging/linux/pkgname.sh).
+. packaging/linux/pkgname.sh
 ( cd "$WORK/stage" && for fmt in deb rpm; do
-    VERSION=$VERSION ARCH=amd64 "../dl/linux/tools/nfpm-$OS$EXT" package --config packaging/linux/nfpm-server.yaml --packager "$fmt" --target ../../
+    VERSION=$VERSION ARCH=amd64 "../dl/linux/tools/nfpm-$OS$EXT" package --config packaging/linux/nfpm-server.yaml --packager "$fmt" --target "../../$(VERSION=$VERSION ARCH=amd64 pkgfile backupzit-server "$fmt")"
 done )
 
 # Notes: the given file, or generated from the merged pull requests.

@@ -15,9 +15,14 @@ for cmd in backupzit-agent backupzit-server backupzit-repo; do
 done
 export VERSION ARCH
 NFPM="go run github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.43.0"
+# Explicit file names: for a version with a suffix (0.71.2-gtawelt.1) nfpm
+# would name the files 0.71.2~gtawelt.1 (the package version inside keeps the
+# ~, which sorts right for dpkg and rpm), but the release tools, the console
+# and the updater look the files up by the plain version.
+. packaging/linux/pkgname.sh
 for pkg in agent repo; do
     for fmt in deb rpm; do
-        $NFPM package --config "packaging/linux/nfpm-$pkg.yaml" --packager "$fmt" --target dist/
+        $NFPM package --config "packaging/linux/nfpm-$pkg.yaml" --packager "$fmt" --target "dist/$(pkgfile "backupzit-$pkg" "$fmt")"
     done
 done
 # STAGE_ONLY=1 (the "Release packages" workflow): stop here. The MSI and the
@@ -59,6 +64,6 @@ elif [ -z "${NO_AGENT_LIST:-}" ]; then
     exit 1
 fi
 for fmt in deb rpm; do
-    $NFPM package --config packaging/linux/nfpm-server.yaml --packager "$fmt" --target dist/
+    $NFPM package --config packaging/linux/nfpm-server.yaml --packager "$fmt" --target "dist/$(pkgfile backupzit-server "$fmt")"
 done
 ls -l dist/

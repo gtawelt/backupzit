@@ -49,7 +49,7 @@ jobs:
         env:
           INPUT_VERSION: ${{ inputs.version }}
         run: |
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then v=0.0.0-ci; else v="${INPUT_VERSION:-${GITHUB_REF_NAME#v}}"; fi
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then v=0.0.0-ci.1; else v="${INPUT_VERSION:-${GITHUB_REF_NAME#v}}"; fi
           case "$v" in *[!0-9A-Za-z.-]* | '') echo "bad version: $v" >&2; exit 1 ;; esac
           echo "version=$v" >> "$GITHUB_OUTPUT"
       - name: Install WiX 5.0.2 (MS-RL; newer versions carry a maintenance-fee EULA)
@@ -88,11 +88,19 @@ jobs:
         env:
           INPUT_VERSION: ${{ inputs.version }}
         run: |
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then v=0.0.0-ci; else v="${INPUT_VERSION:-${GITHUB_REF_NAME#v}}"; fi
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then v=0.0.0-ci.1; else v="${INPUT_VERSION:-${GITHUB_REF_NAME#v}}"; fi
           case "$v" in *[!0-9A-Za-z.-]* | '') echo "bad version: $v" >&2; exit 1 ;; esac
           echo "version=$v" >> "$GITHUB_OUTPUT"
       - name: Build agent and repository packages, the server binary
         run: STAGE_ONLY=1 sh ./packaging/linux/build-packages.sh '${{ steps.v.outputs.version }}'
+      - name: Package files carry the plain version
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          for f in "backupzit-agent_${VERSION}_amd64.deb" "backupzit-agent-${VERSION}-1.x86_64.rpm" \
+                   "backupzit-repo_${VERSION}_amd64.deb" "backupzit-repo-${VERSION}-1.x86_64.rpm"; do
+            [ -f "dist/$f" ] || { echo "::error::missing dist/$f (tools/release and the console look packages up by this name)"; ls dist; exit 1; }
+          done
       - name: Everything the server package is made of
         run: |
           tar czf dist/server-stage.tar.gz LICENSE THIRD_PARTY_LICENSES.txt \
