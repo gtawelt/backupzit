@@ -105,6 +105,10 @@ type JobOptions struct {
 	Compression string `json:"compression,omitempty"`
 	// VMBlockSizeKiB is the block size of new VM disk images (0 = 1024).
 	VMBlockSizeKiB int `json:"vm_block_size_kib,omitempty"`
+	// DiskReaders: how many changed areas of a virtual disk a Hyper-V
+	// backup reads at once; 0: automatic (repo.DefaultDiskReaders), 1: one
+	// after another.
+	DiskReaders int `json:"disk_readers,omitempty"`
 	// VMBlocksCustom stays set once a size other than 1 MiB was chosen:
 	// the repository may then hold such images, which agents without
 	// configurable block sizes cannot use as a base, even after the job
@@ -177,6 +181,9 @@ func (o JobOptions) Validate() error {
 		return errors.New("unknown compression level")
 	}
 	if err := repo.ValidateVMBlockSizeKiB(o.VMBlockSizeKiB); err != nil {
+		return err
+	}
+	if err := repo.ValidateDiskReaders(o.DiskReaders); err != nil {
 		return err
 	}
 	if len(o.CrashConsistentOK) > 200 {
@@ -263,6 +270,7 @@ func (o JobOptions) apply(ar *api.Run, kind string) {
 	}
 	if kind == api.KindVMBackup {
 		ar.Repository.VMBlockSizeKiB = o.VMBlockSizeKiB
+		ar.Repository.DiskReaders = o.DiskReaders
 		ar.Repository.NeedsVMBlocks = o.VMBlocksCustom || (o.VMBlockSizeKiB != 0 && o.VMBlockSizeKiB != 1024)
 	}
 	if kind != api.KindCopy && o.HasCommands() {
@@ -502,6 +510,17 @@ func optionsFromForm(r *http.Request, old JobOptions, canCommands bool) JobOptio
 		}
 	}
 	o.VMBlocksCustom = old.VMBlocksCustom || (o.VMBlockSizeKiB > 0 && o.VMBlockSizeKiB != 1024)
+	// A form without the field keeps the setting; an empty field is automatic.
+	o.DiskReaders = old.DiskReaders
+	if v, ok := r.Form["disk_readers"]; ok && len(v) > 0 {
+		o.DiskReaders = 0
+		if s := strings.TrimSpace(v[0]); s != "" {
+			var err error
+			if o.DiskReaders, err = strconv.Atoi(s); err != nil {
+				o.DiskReaders = -1 // rejected by Validate
+			}
+		}
+	}
 	o.NASURL = strings.TrimSpace(r.FormValue("nas_url"))
 	o.NASUser = strings.TrimSpace(r.FormValue("nas_user"))
 	o.NASDomain = strings.TrimSpace(r.FormValue("nas_domain"))

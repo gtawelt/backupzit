@@ -125,6 +125,9 @@ backupzit-agent hyperv restore --repo ... --vmid N [--new] [--name NAME] [--fold
 <ul>
   <li><b>某些磁盘类型。</b> 共享 VHDX、VHD Set 和直通（pass-through）磁盘不会备份。运行会针对每个此类磁盘发出警告，原位还原会让它们保持连接且不作改动。</li>
 </ul>
+<h2 id="speed">增量备份的速度</h2>
+<p>借助更改跟踪，备份只读取磁盘上已更改的区域。在文件服务器和数据库上，这些往往是分散在磁盘各处的大量小区域；逐个读取时磁盘每次都要等待，几 GB 更改的备份可能需要数小时。从此版本起，代理同时读取多个区域（默认 8 个），并在读取后续区域的同时检查、压缩和传输它们。<b>同时读取的磁盘区域数</b>（编辑 → 高级，Hyper-V 作业）将数量设为 1 到 32；CLI：<code>hyperv backup --disk-readers N</code>。无论数量多少，备份存储的数据完全相同。运行的进度按将要读取的字节数（已更改的区域）计算，而不是按磁盘大小。</p>
+<p>时间花在哪里: <code>hyperv disk read planned</code> 按磁盘给出 <code>bytes_to_read</code> 和 <code>areas</code>, <code>hyperv disk read complete</code> 增加 <code>seconds</code>, <code>mib_per_s</code>, <code>reads</code>, <code>readers</code> 以及以秒为单位的 <code>read_s</code> (读取所用时间，按读取器累加), <code>read_wait_s</code> (无其他工作时等待磁盘), <code>hash_s</code>, <code>save_s</code> (将块交给压缩和传输，包括等待), <code>compress_s</code>, <code>upload_s</code> 和 <code>upload_wait_s</code> (所有传输槽位均被占用). <code>hyperv backup timing</code> 汇总整个运行；运行统计中保留相同的值。 <code>read_wait_s</code> 高表示磁盘是瓶颈（可尝试更多读取器），<code>upload_wait_s</code> 高表示存储或线路是瓶颈。</p>
 <h2 id="rct-diagnostics">诊断完整磁盘读取</h2>
 <p>代理日志（代理 → 获取日志）和 CLI 输出会为每个磁盘记录 <code>hyperv disk read</code>，包含 <code>vm_id</code>、<code>disk</code>、<code>mode</code>（full 或 incremental）、<code>reason</code> 和 <code>disk_bytes</code>。成功读取后，<code>hyperv disk read complete</code> 会添加 <code>bytes_read</code>：按完整备份块从源读取的字节数，而非去重后的传输量。首次备份或不可用的跟踪可能需要完整读取；从代理 0.58 起，已关闭的虚拟机以增量方式读取（此前，每次备份都会重新读取自该虚拟机上次运行以来更改的所有内容）。RCT API 错误会记录在 <code>error</code> 中，并安全地回退到完整读取；仅此回退不会导致备份失败或添加警告。更换磁盘可能导致 RCT 查询错误，但该错误不能证明发生了更换。原因代码：</p>
 <p><code>rct_not_requested</code> · <code>rct_state_failed</code> · <code>rct_disabled</code> · <code>no_previous_backup</code> · <code>disk_size_changed</code> · <code>previous_id_missing</code> · <code>rct_query_failed</code> · <code>rct_changes</code></p>

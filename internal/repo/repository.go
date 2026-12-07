@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/klauspost/compress/zstd"
@@ -101,6 +102,8 @@ type Repository struct {
 	stats          WriteStats
 	noCompress     bool // store new blobs uncompressed (SetCompression("off"))
 	vmBlockSizeKiB int  // session option; zero keeps the historical 1 MiB
+	diskReaders    int  // session option; zero is DefaultDiskReaders
+	compressNanos  atomic.Int64
 
 	// Packs are uploaded in the background, uploads at once
 	// (backend.UploadConcurrency: 4 on object stores, 2 on shares and
@@ -160,6 +163,12 @@ type WriteStats struct {
 	// UploadBusy is the time with at least one pack upload in flight
 	// (0.62): with the bytes stored, how fast the storage takes data.
 	UploadBusy time.Duration
+	// UploadWait is how long writers stood still because every upload
+	// slot was taken: the storage, or the line to it, held the backup up.
+	UploadWait time.Duration
+	// Compress is the time BlobWriter workers spent compressing and
+	// sealing, summed over the workers.
+	Compress time.Duration
 }
 
 // Init creates a new repository at the backend location. With Password
@@ -354,6 +363,7 @@ func (r *Repository) Stats() WriteStats {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	st := r.stats
+	st.Compress = time.Duration(r.compressNanos.Load())
 	if r.uploading > 0 {
 		st.UploadBusy += time.Since(r.busySince)
 	}
@@ -566,8 +576,12 @@ func (r *Repository) flushPackLocked(ctx context.Context) error {
 	// Wait for a free upload slot (Wait releases mu meanwhile, so other
 	// writers keep filling the next pack).
 	slots := max(r.uploads, 1)
-	for (r.uploading >= slots || r.inflight >= maxWaitingPacks*slots) && r.upErr == nil {
-		r.upDone.Wait()
+	if (r.uploading >= slots || r.inflight >= maxWaitingPacks*slots) && r.upErr == nil {
+		waited := time.Now()
+		for (r.uploading >= slots || r.inflight >= maxWaitingPacks*slots) && r.upErr == nil {
+			r.upDone.Wait()
+		}
+		r.stats.UploadWait += time.Since(waited)
 	}
 	if r.upErr != nil {
 		// Sticky: the blobs of the failed pack stay pending, so a later save

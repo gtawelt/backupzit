@@ -781,6 +781,9 @@ func (a *Agent) openRepo(ctx context.Context, rs api.Repository, create bool) (*
 		cleanup()
 		return nil, nil, err
 	}
+	if err := r.SetDiskReaders(rs.DiskReaders); err != nil {
+		a.log.Warn("disk areas read at once ignored", "err", err)
+	}
 	return r, func() { _ = r.Close(); cleanup() }, nil
 }
 

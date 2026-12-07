@@ -129,6 +129,11 @@ type repoFlags struct {
 	opts           backend.Options
 	asOf           string
 	vmBlockSizeKiB int
+	diskReaders    int
+}
+
+func (rf *repoFlags) addDiskReadersFlag(fs *flag.FlagSet) {
+	fs.IntVar(&rf.diskReaders, "disk-readers", 0, "changed areas of a virtual disk read at once: 1 to 32 (default 8); 1 reads one after another")
 }
 
 func (rf *repoFlags) addVMBlockSizeFlag(fs *flag.FlagSet) {
@@ -199,6 +204,10 @@ func (rf *repoFlags) open(ctx context.Context) (*repo.Repository, error) {
 		return nil, err
 	}
 	if err := r.SetVMBlockSizeKiB(rf.vmBlockSizeKiB); err != nil {
+		_ = r.Close()
+		return nil, err
+	}
+	if err := r.SetDiskReaders(rf.diskReaders); err != nil {
 		_ = r.Close()
 		return nil, err
 	}

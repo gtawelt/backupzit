@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"math"
 	"os"
 	"strings"
 	"time"
@@ -105,15 +107,25 @@ func Backup(ctx context.Context, r *repo.Repository, opts BackupOptions) (*repo.
 	if err != nil {
 		return nil, fmt.Errorf("read earlier backups: %w", err)
 	}
-	var total, done uint64
+	// The total of the progress is what the run will read, not the size of
+	// the disks: see readTotal.
+	var done uint64
+	rs := &runState{total: newReadTotal()}
 	for _, vm := range sel {
-		total += vm.DiskSize
+		for _, d := range vm.Disks {
+			_, incremental := prev[diskimg.PreviousKey(vm.ID, d.key())]
+			rs.total.expect(diskimg.PreviousKey(vm.ID, d.key()), d.Size, incremental)
+		}
 	}
+	report := func() {
+		if opts.Progress != nil {
+			opts.Progress(done, max(rs.total.total(), done))
+		}
+	}
+	rs.planned = report
 	progress := func(n uint64) {
 		done += n
-		if opts.Progress != nil {
-			opts.Progress(done, max(total, done))
-		}
+		report()
 	}
 	start := time.Now()
 	before := r.Stats()
@@ -138,7 +150,10 @@ func Backup(ctx context.Context, r *repo.Repository, opts BackupOptions) (*repo.
 		if opts.VMStarted != nil {
 			opts.VMStarted(vm.Name, len(sel))
 		}
-		g, warns, err := backupVM(ctx, r, vm, sn, prev, progress, opts.RequireAppConsistent, CrashConsistentExpected(vm.Name, opts.CrashConsistentOK), opts.ExcludeDisks, opts.Log)
+		g, warns, err := backupVM(ctx, r, vm, sn, prev, rs, progress, opts.RequireAppConsistent, CrashConsistentExpected(vm.Name, opts.CrashConsistentOK), opts.ExcludeDisks, opts.Log)
+		for _, d := range vm.Disks { // disks left out or not reached no longer count
+			rs.total.drop(diskimg.PreviousKey(vm.ID, d.key()))
+		}
 		for _, w := range warns {
 			addErr(vm.Name, errors.New(w))
 		}
@@ -188,6 +203,13 @@ func Backup(ctx context.Context, r *repo.Repository, opts BackupOptions) (*repo.
 	stats.BytesAdded = after.RawBytes - before.RawBytes
 	stats.BytesStored = after.StoredBytes - before.StoredBytes
 	stats.Duration = time.Since(start)
+	rs.timing.Compress = (after.Compress - before.Compress).Seconds()
+	rs.timing.Upload = (after.UploadBusy - before.UploadBusy).Seconds()
+	rs.timing.UploadWait = (after.UploadWait - before.UploadWait).Seconds()
+	stats.Timing = &rs.timing
+	opts.Log("hyperv backup timing", "seconds", round1(stats.Duration.Seconds()), "bytes_read", done, "bytes_added", stats.BytesAdded, "bytes_stored", stats.BytesStored,
+		"read_s", round1(rs.timing.Read), "read_wait_s", round1(rs.timing.ReadWait), "hash_s", round1(rs.timing.Hash), "save_s", round1(rs.timing.Save),
+		"compress_s", round1(rs.timing.Compress), "upload_s", round1(rs.timing.Upload), "upload_wait_s", round1(rs.timing.UploadWait))
 	sn.Tree, sn.Stats = treeID, stats
 	if _, err := r.SaveSnapshot(ctx, sn); err != nil {
 		return nil, fmt.Errorf("save snapshot: %w", err)
@@ -448,7 +470,7 @@ func lastLine(s string) string {
 	return strings.TrimSpace(l[len(l)-1])
 }
 
-func backupVM(ctx context.Context, r *repo.Repository, vm vmInfo, sn *repo.Snapshot, prev map[string]diskimg.Previous, progress func(uint64), requireApp, crashOK bool, excludeDisks []string, log func(string, ...any)) (_ *repo.Guest, warns []string, _ error) {
+func backupVM(ctx context.Context, r *repo.Repository, vm vmInfo, sn *repo.Snapshot, prev map[string]diskimg.Previous, rs *runState, progress func(uint64), requireApp, crashOK bool, excludeDisks []string, log func(string, ...any)) (_ *repo.Guest, warns []string, _ error) {
 	if len(vm.Disks) == 0 {
 		return nil, nil, errNoDisks
 	}
@@ -581,7 +603,7 @@ func backupVM(ctx context.Context, r *repo.Repository, vm vmInfo, sn *repo.Snaps
 		if _, ok := excluded[d.key()]; ok {
 			continue
 		}
-		gd, err := backupDisk(ctx, r, vm, d, rct, prev, sn, progress, log)
+		gd, err := backupDisk(ctx, r, vm, d, rct, prev, sn, rs, progress, log)
 		if err != nil {
 			return nil, warns, fmt.Errorf("%s: %w", d.key(), err)
 		}
@@ -600,9 +622,44 @@ func backupVM(ctx context.Context, r *repo.Repository, vm vmInfo, sn *repo.Snaps
 	return g, warns, nil
 }
 
+// runState is what the disks of a run add up: the estimate of the bytes
+// to read, for the progress, and where the time went.
+type runState struct {
+	total   *readTotal
+	planned func() // reports the progress after the estimate changed
+	timing  repo.DiskTiming
+}
+
+func round1(v float64) float64 { return math.Round(v*10) / 10 }
+
+// openReaders opens the disk n times: Windows runs the reads on one handle
+// one after another, so each parallel read needs a handle of its own (see
+// diskimg.ReaderPool). Fewer handles than asked for are fine.
+func openReaders(path string, n int) (io.ReaderAt, func(), error) {
+	var files []*os.File
+	var handles []io.ReaderAt
+	for range max(n, 1) {
+		f, err := os.Open(path) // #nosec G304 -- the device path of the checkpoint disk the agent attached itself (attachVHD)
+		if err != nil {
+			if len(files) == 0 {
+				return nil, nil, err
+			}
+			break
+		}
+		files = append(files, f)
+		handles = append(handles, f)
+	}
+	return diskimg.NewReaderPool(handles...), func() {
+		for _, f := range files {
+			_ = f.Close()
+		}
+	}, nil
+}
+
 // backupDisk stores one disk; with change tracking only what changed since
-// the previous backup is read.
-func backupDisk(ctx context.Context, r *repo.Repository, vm vmInfo, d vmDisk, rct bool, prev map[string]diskimg.Previous, sn *repo.Snapshot, progress func(uint64), log func(string, ...any)) (repo.GuestDisk, error) {
+// the previous backup is read. Changed areas are read several at once (the
+// job's "disk areas read at once").
+func backupDisk(ctx context.Context, r *repo.Repository, vm vmInfo, d vmDisk, rct bool, prev map[string]diskimg.Previous, sn *repo.Snapshot, rs *runState, progress func(uint64), log func(string, ...any)) (repo.GuestDisk, error) {
 	ad, err := attachVHD(d.Path, true)
 	if err != nil {
 		return repo.GuestDisk{}, err
@@ -614,27 +671,58 @@ func backupDisk(ctx context.Context, r *repo.Repository, vm vmInfo, d vmDisk, rc
 	}
 	plan := planDiskRead(ad.size, rct, previous, ad)
 	plan.log(log, vm.ID, d.key(), ad.size)
-	f, err := os.Open(ad.path)
+	readers := r.DiskReaders()
+	f, closeReaders, err := openReaders(ad.path, readers)
 	if err != nil {
 		return repo.GuestDisk{}, err
 	}
-	defer f.Close()
+	defer closeReaders()
 	src := "checkpoint"
 	if vm.State == "Off" {
 		src = "offline"
 	}
 	var bytesRead uint64
-	img, err := diskimg.StoreAreas(ctx, r, f, ad.size, plan.areas, plan.base, len(sn.Images), fmt.Sprintf("hyperv %s %s %s (%s)", vm.Name, d.key(), d.Path, plan.method), src, func(n uint64) {
-		bytesRead += n
-		if progress != nil {
-			progress(n)
-		}
-	})
+	var tm diskimg.Timing
+	before := r.Stats()
+	img, err := diskimg.StoreAreasOpt(ctx, r, f, ad.size, plan.areas, plan.base, len(sn.Images), fmt.Sprintf("hyperv %s %s %s (%s)", vm.Name, d.key(), d.Path, plan.method), src, diskimg.Options{
+		Readers: readers,
+		Timing:  &tm,
+		Planned: func(n uint64) {
+			rs.total.plan(diskimg.PreviousKey(vm.ID, d.key()), ad.size, n, plan.base != nil)
+			if log != nil {
+				log("hyperv disk read planned", "vm_id", vm.ID, "disk", d.key(), "mode", plan.mode(), "disk_bytes", ad.size, "bytes_to_read", n, "areas", len(plan.areas), "readers", readers)
+			}
+			if rs.planned != nil {
+				rs.planned()
+			}
+		},
+		Progress: func(n uint64) {
+			bytesRead += n
+			if progress != nil {
+				progress(n)
+			}
+		}})
+	rs.timing.Read += tm.Read.Seconds()
+	rs.timing.ReadWait += tm.ReadWait.Seconds()
+	rs.timing.Hash += tm.Hash.Seconds()
+	rs.timing.Save += tm.Save.Seconds()
 	if err != nil {
 		return repo.GuestDisk{}, err
 	}
 	if log != nil {
-		log("hyperv disk read complete", "vm_id", vm.ID, "disk", d.key(), "mode", plan.mode(), "reason", plan.reason, "disk_bytes", ad.size, "bytes_read", bytesRead)
+		// Where the time went. Packs are uploaded in the background, so the
+		// upload figures of a disk include the tail of the disk before.
+		after := r.Stats()
+		mibps := 0.0
+		if s := tm.Total.Seconds(); s > 0 {
+			mibps = float64(bytesRead) / (1 << 20) / s
+		}
+		log("hyperv disk read complete", "vm_id", vm.ID, "disk", d.key(), "mode", plan.mode(), "reason", plan.reason, "disk_bytes", ad.size, "bytes_read", bytesRead,
+			"seconds", round1(tm.Total.Seconds()), "mib_per_s", round1(mibps), "reads", tm.Runs, "readers", tm.Readers,
+			"read_s", round1(tm.Read.Seconds()), "read_wait_s", round1(tm.ReadWait.Seconds()), "hash_s", round1(tm.Hash.Seconds()), "save_s", round1(tm.Save.Seconds()),
+			"compress_s", round1((after.Compress - before.Compress).Seconds()), "upload_s", round1((after.UploadBusy - before.UploadBusy).Seconds()),
+			"upload_wait_s", round1((after.UploadWait - before.UploadWait).Seconds()),
+			"bytes_added", after.RawBytes-before.RawBytes, "bytes_stored", after.StoredBytes-before.StoredBytes)
 	}
 	sn.Images = append(sn.Images, img)
 	return repo.GuestDisk{Key: d.key(), Volume: d.Path, Storage: dirOf(d.Path), Format: formatOf(d.Path),

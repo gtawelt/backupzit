@@ -85,3 +85,65 @@ func (p diskReadPlan) log(log func(string, ...any), vmID, disk string, size uint
 	}
 	log("hyperv disk read", kv...)
 }
+
+// readTotal estimates how many bytes a backup will read, for its progress.
+// A disk read in full counts with its size. A disk with change tracking
+// counts with what its changed areas come to once they are known (the
+// checkpoint must exist first); until then it counts with the share of
+// their size that the incremental disks planned so far had to read, and
+// with its size before the first of them is planned. Adding up the disk
+// sizes instead showed a run that read 60 GiB of changes as 1 % of 8 TiB.
+type readTotal struct {
+	planned uint64            // bytes to read of the disks planned so far
+	full    map[string]uint64 // disks not planned yet, expected in full
+	inc     map[string]uint64 // disks not planned yet, expected incremental
+	// Of the incremental disks planned so far: their sizes and what they read.
+	incSize, incRead uint64
+}
+
+func newReadTotal() *readTotal {
+	return &readTotal{full: map[string]uint64{}, inc: map[string]uint64{}}
+}
+
+// expect announces a disk of the run; incremental says that an earlier
+// backup with a change tracking position exists.
+func (t *readTotal) expect(key string, size uint64, incremental bool) {
+	if incremental {
+		t.inc[key] = size
+	} else {
+		t.full[key] = size
+	}
+}
+
+// plan records that the disk will read toRead bytes of its size.
+func (t *readTotal) plan(key string, size, toRead uint64, incremental bool) {
+	t.drop(key)
+	t.planned += toRead
+	if incremental {
+		t.incSize += size
+		t.incRead += toRead
+	}
+}
+
+// drop forgets a disk that will not be read (excluded, or its VM failed).
+func (t *readTotal) drop(key string) {
+	delete(t.full, key)
+	delete(t.inc, key)
+}
+
+// total is the estimate.
+func (t *readTotal) total() uint64 {
+	n := t.planned
+	for _, size := range t.full {
+		n += size
+	}
+	var inc uint64
+	for _, size := range t.inc {
+		inc += size
+	}
+	if t.incSize > 0 {
+		// The share read so far, in floating point: sizes are terabytes.
+		inc = uint64(float64(inc) * float64(t.incRead) / float64(t.incSize))
+	}
+	return n + inc
+}
