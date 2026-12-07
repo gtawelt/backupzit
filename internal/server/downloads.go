@@ -94,6 +94,12 @@ func (s *Server) downloads() []download {
 
 var pkgVersionRe = regexp.MustCompile(`^backupzit-agent[-_](\d+)\.(\d+)\.(\d+)`)
 
+// pkgReleaseRe reads the full release version from an installer name, with
+// the suffix of a fork release ("0.71.2-gtawelt.2"): an update run names
+// that version, and the signed list of the agent installers is named and
+// signed for exactly it.
+var pkgReleaseRe = regexp.MustCompile(`^backupzit-agent[-_](\d+\.\d+\.\d+(?:-gtawelt\.\d+)?)`)
+
 // agentUpdate is the newest installer that fits an agent and is newer than
 // the version it runs.
 type agentUpdate struct {
@@ -168,20 +174,16 @@ func (s *Server) availableUpdates(agents []Agent) map[int64]agentUpdate {
 	if err != nil {
 		return out
 	}
-	type pkg struct {
-		name string
-		v    agentcap.Version
-	}
+	type pkg struct{ name, v string }
 	best := map[string]pkg{}
 	for _, e := range entries {
 		k := fileKind(e.Name())
-		m := pkgVersionRe.FindStringSubmatch(e.Name())
+		m := pkgReleaseRe.FindStringSubmatch(e.Name())
 		if k == "" || m == nil || !e.Type().IsRegular() {
 			continue
 		}
-		v, _ := agentcap.Parse(m[1] + "." + m[2] + "." + m[3])
-		if old, ok := best[k]; !ok || old.v.Less(v) {
-			best[k] = pkg{e.Name(), v}
+		if old, ok := best[k]; !ok || agentcap.Newer(m[1], old.v) {
+			best[k] = pkg{e.Name(), m[1]}
 		}
 	}
 	for _, a := range agents {
@@ -189,9 +191,8 @@ func (s *Server) availableUpdates(agents []Agent) map[int64]agentUpdate {
 		if !ok {
 			continue
 		}
-		cur, ok := agentcap.Parse(a.Version)
-		if !ok || cur.Less(p.v) {
-			out[a.ID] = agentUpdate{File: p.name, Version: p.v.String()}
+		if _, ok := agentcap.Parse(a.Version); !ok || agentcap.Newer(p.v, strings.TrimSuffix(a.Version, "-legacy")) {
+			out[a.ID] = agentUpdate{File: p.name, Version: p.v}
 		}
 	}
 	return out

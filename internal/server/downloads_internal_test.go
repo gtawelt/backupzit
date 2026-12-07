@@ -92,3 +92,36 @@ func TestDownloadsOrderStable(t *testing.T) {
 		}
 	}
 }
+
+// A fork release keeps its full version (0.71.2-gtawelt.2) in the update
+// run: the signed list of the agent installers is named for it, so an
+// update offered as "0.71.2" found no list and agents refused it.
+func TestAvailableUpdatesForkVersion(t *testing.T) {
+	dir := t.TempDir()
+	for _, n := range []string{
+		"backupzit-agent_0.71.2-gtawelt.1_amd64.deb", "backupzit-agent_0.71.2-gtawelt.2_amd64.deb",
+		"backupzit-agent-0.71.2-gtawelt.2-x64.msi", "backupzit-agent-0.70.1-x64.msi",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, n), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := &Server{DistDir: dir}
+	deb := Agent{ID: 1, OS: "Debian GNU/Linux 12", Arch: "amd64", Version: "0.70.1"}
+	win := Agent{ID: 2, OS: "Windows Server 2025", Arch: "amd64", Version: "0.70.1"}
+	same := Agent{ID: 3, OS: "Debian GNU/Linux 12", Arch: "amd64", Version: "0.71.2-gtawelt.2"}
+	older := Agent{ID: 4, OS: "Debian GNU/Linux 12", Arch: "amd64", Version: "0.71.2-gtawelt.1"}
+	got := s.availableUpdates([]Agent{deb, win, same, older})
+	if u := got[1]; u.File != "backupzit-agent_0.71.2-gtawelt.2_amd64.deb" || u.Version != "0.71.2-gtawelt.2" {
+		t.Errorf("Debian agent: %+v", u)
+	}
+	if u := got[2]; u.File != "backupzit-agent-0.71.2-gtawelt.2-x64.msi" || u.Version != "0.71.2-gtawelt.2" {
+		t.Errorf("Windows agent: %+v", u)
+	}
+	if u, ok := got[3]; ok {
+		t.Errorf("up-to-date agent offered %+v", u)
+	}
+	if u := got[4]; u.Version != "0.71.2-gtawelt.2" {
+		t.Errorf("agent of the previous fork release: %+v", u)
+	}
+}
