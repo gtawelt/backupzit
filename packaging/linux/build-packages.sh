@@ -20,6 +20,14 @@ for pkg in agent repo; do
         $NFPM package --config "packaging/linux/nfpm-$pkg.yaml" --packager "$fmt" --target dist/
     done
 done
+# STAGE_ONLY=1 (the "Release packages" workflow): stop here. The MSI and the
+# macOS package are built on other runners, and the server package is made
+# later by packaging/fetch-and-publish.sh, on the machine that holds the
+# release key, so the key never has to be on GitHub.
+if [ -n "${STAGE_ONLY:-}" ]; then
+    ls -l dist/
+    exit 0
+fi
 # The server package carries the agent installers of this version, so the
 # console offers them for download right after installation. Build the MSIs
 # first on Windows: packaging/windows/build-msi.ps1 [-Legacy].

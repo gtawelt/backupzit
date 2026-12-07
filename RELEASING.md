@@ -10,8 +10,9 @@
 ## Steps of a release
 
 1. **Develop on `develop`.** CI (`ci.yml`) must be green: vet, tests, race detector, fuzzing, gosec, staticcheck, govulncheck.
-2. **Tag and build** `vX.Y.Z` on that commit: Windows MSI (`packaging/windows/build-msi.ps1`), Linux packages (`packaging/linux/build-packages.sh`), recovery ISO (`packaging/linux-recovery/build-iso.sh`). The release gate (`release-gate.yml`) refuses a commit on `main` or a tag without a green CI run of that exact commit.
-3. **Publish a candidate:** `CANDIDATE=1 ./packaging/publish-release.sh X.Y.Z /path/to/release.key notes.md` (pre-release, also copied to the testing channel).
+2. **Tag** `vX.Y.Z` on that commit and push it. GitHub builds the packages (workflows `release-packages.yml`: Windows MSI, Linux .deb/.rpm, prebuilt signing tools; `macos-pkg.yml`: macOS package). The release gate (`release-gate.yml`) refuses a commit on `main` or a tag without a green CI run of that exact commit. The recovery ISO (`packaging/linux-recovery/build-iso.sh`) is still built by hand.
+3. **Publish a candidate** on the machine that holds the release key, in a checkout of the tag (no Go, .NET or WiX needed, Git Bash on Windows works): `CANDIDATE=1 ./packaging/fetch-and-publish.sh X.Y.Z /path/to/release.key [notes.md]` (pre-release, also copied to the testing channel). It waits for the builds, checks their SHA-256 sums, signs the list of agent installers, builds the server package, signs the manifest and publishes. Without a notes file, GitHub generates the notes from the merged pull requests. The release key never goes to GitHub: only this step signs.
+   Building everything by hand (on a machine with Go, WiX and a Mac package from `packaging/macos/fetch-pkg.sh`) still works: `packaging/windows/build-msi.ps1`, `KEY=... packaging/linux/build-packages.sh X.Y.Z`, then `packaging/publish-release.sh`.
 4. **Test the candidate** in the lab (see the checklist below) on the testing channel.
 5. **Soak time before promotion.** From 1.0: a minor release stays on *testing* for at least **7 days** with no open `blocker` issue; a patch release for at least **48 hours**, or less only for an actively exploited security problem (then say so in the notes).
 6. **Promote:** `./packaging/promote-release.sh X.Y.Z` (refuses without the recovery ISO), then `git merge --ff-only vX.Y.Z` into `main`.
