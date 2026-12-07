@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -50,5 +51,16 @@ func TestVMBackupResult(t *testing.T) {
 
 	if res, retention := vmBackupResult(nil, errors.New("no VM could be backed up")); res.Status != api.StatusFailed || retention {
 		t.Errorf("nothing backed up: %s retention=%v", res.Status, retention)
+	}
+}
+
+// A cancelled Hyper-V backup that kept the VMs it finished reports them
+// with its snapshot, names the others and runs no retention.
+func TestVMBackupResultCancelled(t *testing.T) {
+	sn := &repo.Snapshot{Guests: make([]repo.Guest, 2), Stats: repo.SnapshotStats{
+		Errors: []string{"docker: not backed up: the run was cancelled"}, Failed: []string{"docker"}}}
+	res, retention := vmBackupResult(sn, context.Canceled)
+	if res.Status != api.StatusFailed || retention || res.SnapshotID == "" || !strings.HasPrefix(res.Message, "Cancelled. No backup of docker") {
+		t.Fatalf("%s %q retention=%v snapshot=%q", res.Status, res.Message, retention, res.SnapshotID)
 	}
 }
