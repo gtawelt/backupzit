@@ -65,9 +65,13 @@ func (a *Applier) logf(format string, args ...any) {
 	}
 }
 
-// installPackage installs a deb or rpm package.
+// installPackage installs a deb or rpm package. dpkg never asks about a
+// changed configuration file (it has no terminal here and would fail): it
+// keeps the file on the system, as an unattended update must. This matters
+// after a rollback, whose repacked package does not mark /etc files as
+// configuration files, so the next update would otherwise stop at a prompt.
 func (a *Applier) installPackage(ctx context.Context, format, path string) error {
-	name, args := "dpkg", []string{"-i", path}
+	name, args := "dpkg", []string{"--force-confdef", "--force-confold", "-i", path}
 	if format == "rpm" {
 		name, args = "rpm", []string{"-U", "--replacepkgs", path}
 	}

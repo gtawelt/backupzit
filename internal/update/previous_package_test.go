@@ -83,7 +83,7 @@ func TestInstallPackageCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	joined := strings.Join(calls, "\n")
-	if !strings.Contains(joined, "dpkg -i /tmp/x.deb") || !strings.Contains(joined, "rpm -U --replacepkgs /tmp/x.rpm") {
+	if !strings.Contains(joined, "dpkg --force-confdef --force-confold -i /tmp/x.deb") || !strings.Contains(joined, "rpm -U --replacepkgs /tmp/x.rpm") {
 		t.Errorf("commands:\n%s", joined)
 	}
 }
