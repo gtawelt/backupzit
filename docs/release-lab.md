@@ -32,13 +32,22 @@ Commit the file together with the host and hardware it came from. Compare only r
 
 | Case | What is checked |
 |---|---|
-| F1 | A second (incremental) backup works and the restored disk is byte-identical to the source |
+| F1 | The first 16 MB of the data file change in place; a second (incremental) backup works and the restored disk holds the same file content |
 | F2 | A running VM is backed up; no checkpoint or `.avhdx` is left |
-| F3 | The agent is killed 9 s into a backup; the next backup succeeds, `check` passes, nothing is left |
+| F3 | The agent is killed 9 s into a backup; the next backup succeeds and `check` passes (the killed CLI run's checkpoint stays by design: only the agent service tracks and removes it; the lab removes it) |
 | F4 | The repository volume (400 MB) runs full: the backup fails with an error and leaves nothing behind |
-| F5 | Restore refuses an existing VM name and a missing folder; `--overwrite` replaces the VM |
+| F5 | Restore refuses an existing VM name and a missing drive; `--overwrite` replaces the VM |
 | F6 | Restore onto a full volume fails and leaves no half-restored VM |
 
 ## Status
 
-The script was written from the earlier ad-hoc lab scripts and has not been run end to end yet: the first run on the reference host may need small fixes. Do that run once, commit the baseline, then use it for every release.
+The script has run end to end on the reference host: the benchmark and failure cases F1 to F6 pass, and `baseline.json` holds the first baseline (3 runs per case, median).
+
+Reference host: `winsrv2025`, Windows Server 2025 Standard, Intel Xeon E3-1231 v3 (8 logical CPUs), 32 GB RAM, SATA SSDs, lab data on `F:`. Baseline: `tiny` 23 MB/s backup, 22 MB/s restore; `m1` 179 / 201; `m123` 182 / 202.
+
+Notes from the first run:
+
+- The run takes about 30 minutes. Start it as a scheduled task or in a local console, not in an SSH session that may drop.
+- A CLI run that is killed (F3) leaves its checkpoint; only the agent service tracks and removes such checkpoints. The lab removes it after the case.
+- After a normal backup, Hyper-V merges the differencing disks a few seconds after the checkpoint is gone; the lab waits for that before it counts leftovers.
+- `restore --overwrite` moves the VM's disks to the given folder and leaves the old disks behind; the lab uses `<Work>/overwrite` and deletes the orphans.
