@@ -9,3 +9,7 @@
 .zapdata/
 /.zapdata/
 /packaging/appliance/vmdkstream
+/.scratch/
+/dist-*/
+*.key
+*.sig.tmp

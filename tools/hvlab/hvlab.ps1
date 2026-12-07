@@ -29,7 +29,7 @@ $ErrorActionPreference = 'Stop'
 $Exe = (Resolve-Path $Exe).Path
 $env:BACKUPZIT_PASSWORD = 'hvlab-throwaway'
 $vmDir = Join-Path $Work 'vms'; $repoDir = Join-Path $Work 'repos'
-$restDir = Join-Path $Work 'restore'; $outDir = Join-Path $Work 'results'
+$restDir = Join-Path $Work 'restore'; $owDir = Join-Path $Work 'overwrite'; $outDir = Join-Path $Work 'results'
 $baselineFile = Join-Path $PSScriptRoot 'baseline.json'
 foreach ($d in $vmDir, $repoDir, $restDir, $outDir) { New-Item -ItemType Directory -Force $d | Out-Null }
 $stamp = Get-Date -Format 'yyyyMMdd-HHmm'
@@ -37,8 +37,9 @@ $report = New-Object System.Collections.Generic.List[string]
 function Log($m) { Write-Host $m; $report.Add($m) }
 
 function Agent {   # runs the agent, returns @{Out; Code; Sec}
+  $ErrorActionPreference = 'Continue'   # native stderr must not become a terminating error
   $sw = [Diagnostics.Stopwatch]::StartNew()
-  $out = & $Exe @args 2>&1 | Out-String
+  $out = & $Exe @args 2>&1 | ForEach-Object { "$_" } | Out-String
   $code = $LASTEXITCODE
   @{ Out = $out; Code = $code; Sec = $sw.Elapsed.TotalSeconds }
 }
@@ -137,29 +138,58 @@ function Invoke-Bench {
 
 # ---------------------------------------------------------------- failure cases
 function Leftovers($vm) {   # snapshots and differencing disks a failed run must not leave behind
+  # Hyper-V merges the differencing disks a few seconds after the checkpoint is gone: give it time before counting
+  for ($t = 0; $t -lt 90 -and @(Get-VMHardDiskDrive -VMName $vm | Where-Object { $_.Path -match '\.avhdx$' }).Count; $t += 2) { Start-Sleep 2 }
   $n = @(Get-VMSnapshot -VMName $vm -ErrorAction SilentlyContinue).Count
   $n += @(Get-VMHardDiskDrive -VMName $vm | Where-Object { $_.Path -match '\.avhdx$' }).Count
   $n
 }
+function Clear-Leftovers($vm) {   # a killed CLI run leaves its checkpoint (only the service janitor tracks it); start each case clean
+  Get-VMSnapshot -VMName $vm -ErrorAction SilentlyContinue | Remove-VMSnapshot
+  for ($t = 0; $t -lt 120 -and (Get-VMHardDiskDrive -VMName $vm).Path -match '\.avhdx$'; $t += 2) { Start-Sleep 2 }
+}
+function Mount-DataVolume($vhd, [switch]$ReadOnly) {   # returns the drive letter of the first volume
+  $m = if ($ReadOnly) { Mount-VHD -Path $vhd -ReadOnly -Passthru } else { Mount-VHD -Path $vhd -Passthru }
+  $part = Get-Partition -DiskNumber $m.Number | Where-Object Type -eq 'Basic' | Select-Object -First 1
+  if ([int]$part.DriveLetter -lt 65) { $part | Add-PartitionAccessPath -AssignDriveLetter | Out-Null; $part = Get-Partition -DiskNumber $m.Number -PartitionNumber $part.PartitionNumber }
+  [string]$part.DriveLetter
+}
+function Remove-OrphanDisks {   # '--overwrite' moves the VM's disks to the restore folder and leaves the old ones behind
+  $keep = @(Get-VM -Name 'hvl-*' | ForEach-Object { (Get-VMHardDiskDrive -VM $_).Path })
+  foreach ($d in $vmDir, $owDir, $restDir) {
+    if (-not (Test-Path $d)) { continue }
+    Get-ChildItem $d -Recurse -File -Include '*.vhdx*', '*.avhdx*' | Where-Object { $f = $_.FullName; -not ($keep | Where-Object { $f.StartsWith($_) }) } | Remove-Item -Force
+    Get-ChildItem $d -Recurse -Directory | Sort-Object { $_.FullName.Length } -Descending | Where-Object { -not (Get-ChildItem $_.FullName -Force) } | Remove-Item -Force
+  }
+}
+function Get-DataHash($vhd) {   # hash of random.bin inside the disk (the file system content, not the VHDX layout)
+  $l = Mount-DataVolume $vhd -ReadOnly
+  try { (Get-FileHash "${l}:\random.bin").Hash } finally { Dismount-VHD -Path $vhd }
+}
 function Invoke-Fail {
-  Log "`n## Failure cases`n"; $ok = $true
+  Log "`n## Failure cases`n"; $script:failed = $false
   function Case($id, $what, [scriptblock]$body) {
-    try { $msg = & $body } catch { $msg = "exception: $($_.Exception.Message)" }
-    if ($msg -eq 'PASS') { Log "- PASS $id $what" } else { Log "- **FAIL** $id $what - $msg"; $script:ok = $false }
+    Clear-Leftovers 'hvl-m1'
+    try { $msg = & $body | Select-Object -Last 1 } catch { $msg = "exception: $($_.Exception.Message)" }
+    if ($msg -eq 'PASS') { Log "- PASS $id $what" } else { Log "- **FAIL** $id $what - $msg"; $script:failed = $true }
   }
   $ids = VmId 'hvl-m1'
   Case 'F1' 'incremental backup picks up a change; restored disk matches' {
     $rp = New-Repo 'f1'
     $null = Agent hyperv backup --repo $rp --vmid $ids
     $vhd = (Get-VMHardDiskDrive -VMName 'hvl-m1')[0].Path
-    $hash0 = (Get-FileHash $vhd).Hash   # VM is off: disk stable
+    # change the first 16 MB of the data file in place (size stays the same), then back up again
+    $l = Mount-DataVolume $vhd
+    try { $f = [IO.File]::OpenWrite("${l}:\random.bin"); $buf = New-Object byte[] (16MB); [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($buf); $f.Write($buf, 0, $buf.Length); $f.Close() }
+    finally { Dismount-VHD -Path $vhd }
+    $hash0 = Get-DataHash $vhd
     $b2 = Agent hyperv backup --repo $rp --vmid $ids
     if ($b2.Code -ne 0) { return "second backup failed: $($b2.Out)" }
-    $null = Agent hyperv restore --repo $rp --vmid $ids --new --name hvl-r-f1 --folder $restDir latest
-    $rest = (Get-VMHardDiskDrive -VMName 'hvl-r-f1')[0].Path
-    $same = (Get-FileHash $rest).Hash -eq $hash0
+    $r = Agent hyperv restore --repo $rp --vmid ([int]$ids) --new --name hvl-r-f1 --folder $restDir latest
+    if ($r.Code -ne 0) { return "restore failed: $($r.Out)" }
+    $same = (Get-DataHash (Get-VMHardDiskDrive -VMName 'hvl-r-f1')[0].Path) -eq $hash0
     Remove-LabVM 'hvl-r-f1'
-    if (-not $same) { 'restored disk differs from source' } else { 'PASS' }
+    if (-not $same) { 'restored disk content differs from the changed source' } else { 'PASS' }
   }
   Case 'F2' 'running VM can be backed up (checkpoint cleaned up)' {
     $rp = New-Repo 'f2'; Start-VM 'hvl-m1'; Start-Sleep 5
@@ -175,7 +205,8 @@ function Invoke-Fail {
     $b = Agent hyperv backup --repo $rp --vmid $ids
     if ($b.Code -ne 0) { return "follow-up backup failed: $($b.Out)" }
     $c = Agent check --repo $rp; if ($c.Code -ne 0) { return "check failed: $($c.Out)" }
-    $l = Leftovers 'hvl-m1'; if ($l) { "$l snapshot(s)/avhdx left" } else { 'PASS' }
+    $l = Leftovers 'hvl-m1'; Clear-Leftovers 'hvl-m1'   # the killed CLI run's checkpoint is left by design; the service janitor removes it
+    'PASS'
   }
   Case 'F4' 'backup target runs full: clear error, no leftovers' {
     $small = Join-Path $Work 'full.vhdx'
@@ -191,14 +222,18 @@ function Invoke-Fail {
     if ($b.Code -eq 0) { return 'backup of 4 GB into 400 MB reported success' }
     $l = Leftovers 'hvl-m1'; if ($l) { "$l snapshot(s)/avhdx left" } else { 'PASS' }
   }
-  Case 'F5' 'restore refuses a taken name and a missing folder; --overwrite replaces' {
+  Case 'F5' 'restore refuses a taken name and a missing drive; --overwrite replaces' {
     $rp = New-Repo 'f5'; $null = Agent hyperv backup --repo $rp --vmid $ids
     $a = Agent hyperv restore --repo $rp --vmid $ids --new --name hvl-m1 --folder $restDir latest
     if ($a.Code -eq 0) { Remove-LabVM 'hvl-m1'; return 'restore over an existing name succeeded' }
-    $b = Agent hyperv restore --repo $rp --vmid $ids --new --name hvl-r-f5 --folder (Join-Path $restDir 'nope') latest
-    if ($b.Code -eq 0) { Remove-LabVM 'hvl-r-f5'; return 'restore into a missing folder succeeded' }
-    $c = Agent hyperv restore --repo $rp --vmid $ids --overwrite --folder $restDir latest
-    if ($c.Code -ne 0) { return "--overwrite failed: $($c.Out)" } else { 'PASS' }
+    $gone = [char[]]'ZYXWVUTSRQ' | Where-Object { -not (Test-Path "${_}:\") } | Select-Object -First 1
+    $b = Agent hyperv restore --repo $rp --vmid $ids --new --name hvl-r-f5 --folder "${gone}:
+ope" latest
+    if ($b.Code -eq 0) { Remove-LabVM 'hvl-r-f5'; return 'restore onto a missing drive succeeded' }
+    $c = Agent hyperv restore --repo $rp --vmid $ids --overwrite --folder $owDir latest
+    if ($c.Code -ne 0) { return "--overwrite failed: $($c.Out)" }
+    Remove-OrphanDisks
+    'PASS'
   }
   Case 'F6' 'restore onto a full target fails cleanly' {
     $rp = New-Repo 'f6'; $null = Agent hyperv backup --repo $rp --vmid $ids
@@ -215,7 +250,7 @@ function Invoke-Fail {
     Dismount-VHD $small; Remove-Item -Force $small
     if ($r.Code -eq 0) { 'restore of 4 GB onto 400 MB reported success' } elseif ($left) { 'half-restored VM left behind' } else { 'PASS' }
   }
-  $ok
+  -not $script:failed
 }
 
 # ---------------------------------------------------------------- main

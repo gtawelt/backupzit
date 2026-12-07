@@ -1,4 +1,5 @@
 {
+  "active": "aktiv",
   "Monitoring": "Überwachung",
   "Administration": "Verwaltung",
   "Data protection": "Datenschutz & Sicherung",
@@ -1180,7 +1181,7 @@
   "Recovery ISOs": "Wiederherstellungs-ISOs",
   "Recovery code": "Wiederherstellungscode",
   "Recovery key": "Wiederherstellungsschlüssel",
-  "Recovery media": "Wiederherstellungsmedien",
+  "Recovery media": "Rettungsmedien",
   "Recovery model": "Wiederherstellungsmodell",
   "Recovery point objective (RPO), hours": "Wiederherstellungspunktziel (RPO), Stunden",
   "Recreates partitions, LVM and file systems with their original UUIDs, restores all files and makes the disk bootable.": "Erstellt Partitionen, LVM und Dateisysteme mit ihren ursprünglichen UUIDs neu, stellt alle Dateien wieder her und macht die Festplatte bootfähig.",
@@ -2358,7 +2359,7 @@
   "recovery": "Wiederherstellung",
   "recovery ISO for Linux system backups.": "Wiederherstellungs-ISO für Linux-Systemsicherungen.",
   "recovery ISO for disk images of Windows machines, the": "Wiederherstellungs-ISO für Datenträgerabbilder von Windows-Rechnern, das",
-  "recovery media": "Wiederherstellungsmedien",
+  "recovery media": "Rettungsmedien",
   "recovery sheet": "Wiederherstellungsblatt",
   "redirects http:// to https:// and answers Let's Encrypt's HTTP check": "leitet http:// auf https:// um und beantwortet die HTTP-Prüfung von Let's Encrypt",
   "rejected": "abgelehnt",

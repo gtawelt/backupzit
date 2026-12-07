@@ -90,9 +90,9 @@ func ResolvePeriod(key, from, to string, now time.Time) (Period, error) {
 	}
 	last := p.To.AddDate(0, 0, -1)
 	if p.From.Equal(last) {
-		p.Label = p.From.Format("Mon 2 Jan 2006")
+		p.Label = p.From.Format("2006-01-02")
 	} else {
-		p.Label = p.From.Format("2 Jan 2006") + " – " + last.Format("2 Jan 2006")
+		p.Label = p.From.Format("2006-01-02") + " – " + last.Format("2006-01-02")
 	}
 	return p, nil
 }
@@ -751,7 +751,7 @@ func (rep *Report) Bars() []Bar {
 		b.OkY = 180 - b.Ok
 		b.WarnY = b.OkY - b.Warn
 		b.FailY = b.WarnY - b.Fail
-		b.Label = d.Date.Format("2 Jan")
+		b.Label = d.Date.Format("01-02")
 		b.ShowLabel = i%every == 0
 		b.Title = fmt.Sprintf("%s: %d ok, %d warnings, %d failed", d.Date.Format("Mon 2 Jan"), d.Success, d.Warning, d.Failed)
 		out = append(out, b)

@@ -1,5 +1,7 @@
 {{define "content"}}
-<h1>{{T "Storage"}}</h1>
+<div class="pagehead"><h1>{{T "Storage"}}</h1>
+  {{if $.Me.Can "storage"}}<div class="actions"><a class="btn" href="#newtarget" data-open="#newtarget">{{template "icon" "plus"}}{{T "Add storage target"}}</a></div>{{end}}
+</div>
 <div class="panel">
   {{if .Data.Targets}}
   <div class="table-wrap"><table>
@@ -49,8 +51,8 @@
   </div>
 </div>{{end}}
 
-{{if $.Me.Can "storage"}}<div class="panel">
-  <h2>{{T "Add storage target"}}</h2>
+{{if $.Me.Can "storage"}}<details class="newjob" id="newtarget" {{if or (not .Data.Targets) .Error}}open{{end}}>
+  <summary><h2>{{T "Add storage target"}}</h2></summary>
   <form method="post" action="/targets" class="stack">
     <label>{{T "Name"}} <input name="name" required placeholder="{{T "Office NAS"}}"></label>
     <label>{{T "Type"}}
@@ -155,5 +157,5 @@
     <label>{{T "Existing recovery key (optional)"}} <small>{{T "only to read backups made earlier with this key, e.g. after reinstalling the console; empty creates a new key"}}</small><input name="recovery_key" autocomplete="off" placeholder="K7QM-2XRD-…"></label>
     <div><button>{{T "Add target"}}</button></div>
   </form>
-</div>{{end}}
+</details>{{end}}
 {{end}}

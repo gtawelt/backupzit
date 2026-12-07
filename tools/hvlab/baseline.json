@@ -1,0 +1,20 @@
+{
+    "tiny":  {
+                 "backup_sec":  8.6,
+                 "backup_mbps":  23,
+                 "restore_sec":  8.9,
+                 "restore_mbps":  22
+             },
+    "m1":  {
+               "backup_sec":  24.1,
+               "backup_mbps":  179,
+               "restore_sec":  21.4,
+               "restore_mbps":  201
+           },
+    "m123":  {
+                 "backup_sec":  70.9,
+                 "backup_mbps":  182,
+                 "restore_sec":  21.3,
+                 "restore_mbps":  202
+             }
+}
