@@ -26,6 +26,9 @@ VERSION=${1:?usage: publish-release.sh <version> <release.key> [notes file]}
 KEY=${2:?path to the release signing key}
 NOTES=${3:-}
 cd "$(dirname "$0")/.."
+# The signing tool: built from source by default; RELEASE_TOOL points to a
+# prebuilt one (packaging/fetch-and-publish.sh, on a machine without Go).
+RELEASE=${RELEASE_TOOL:-go run ./tools/release}
 OUT="dist/release-$VERSION"
 FLAGS=""
 [ -n "${CANDIDATE:-}" ] && FLAGS="--prerelease --latest=false"
@@ -53,14 +56,14 @@ for f in $FILES; do
     sum=$(sha256sum < "$f")
     printf '%s  %s\n' "${sum%% *}" "${f##*/}" >> "$EXTRA/release-files.sha256"
 done
-go run ./tools/release sign-file -key "$KEY" "$EXTRA/release-files.sha256"
+$RELEASE sign-file -key "$KEY" "$EXTRA/release-files.sha256"
 
 if [ -z "${FILES_ONLY:-}" ]; then
     if [ -n "$NOTES" ]; then
-        go run ./tools/release sign -key "$KEY" -version "$VERSION" -dir "$OUT" -notes "$NOTES"
+        $RELEASE sign -key "$KEY" -version "$VERSION" -dir "$OUT" -notes "$NOTES"
         gh release create "v$VERSION" --repo gtawelt/backupzit $FLAGS --title "BackupZit $VERSION" --notes-file "$NOTES" "$OUT"/*
     else
-        go run ./tools/release sign -key "$KEY" -version "$VERSION" -dir "$OUT"
+        $RELEASE sign -key "$KEY" -version "$VERSION" -dir "$OUT"
         gh release create "v$VERSION" --repo gtawelt/backupzit $FLAGS --title "BackupZit $VERSION" --notes "BackupZit $VERSION" "$OUT"/*
     fi
 fi

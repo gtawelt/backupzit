@@ -1,0 +1,131 @@
+name: Release packages
+
+# Builds the release packages on GitHub for every release tag: the Windows
+# MSI (windows-latest) and the Linux .deb/.rpm of agent and repository
+# (ubuntu), plus what the machine that holds the release key needs to finish
+# the release without Go, .NET or WiX: the server package's contents and
+# prebuilt signing and packaging tools. The macOS package has its own
+# workflow (macos-pkg.yml).
+#
+# The release key is NOT here and never is: packaging/fetch-and-publish.sh
+# downloads these artifacts, signs the list of installers, builds the server
+# package, signs the manifest and publishes the release.
+#
+# Pull requests that touch packaging only run it as a build test (version
+# 0.0.0-ci).
+
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths:
+      - '.github/workflows/release-packages.yml'
+      - 'packaging/windows/**'
+      - 'packaging/linux/**'
+      - 'packaging/fetch-and-publish.sh'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to build (an existing tag without the v, e.g. 0.71.0)'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows MSI
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/v{0}', inputs.version) || github.ref }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+      - name: Version
+        id: v
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then v=0.0.0-ci; else v="${INPUT_VERSION:-${GITHUB_REF_NAME#v}}"; fi
+          case "$v" in *[!0-9A-Za-z.-]* | '') echo "bad version: $v" >&2; exit 1 ;; esac
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - name: Install WiX 5.0.2 (MS-RL; newer versions carry a maintenance-fee EULA)
+        shell: pwsh
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          wix extension add -g WixToolset.Util.wixext/5.0.2
+          wix extension add -g WixToolset.UI.wixext/5.0.2
+      - name: Build the MSI
+        shell: pwsh
+        run: ./packaging/windows/build-msi.ps1 -Version '${{ steps.v.outputs.version }}'
+      - name: Checksums
+        shell: bash
+        run: cd dist && sha256sum ./*.msi | sed 's| \./| |' > SHA256SUMS && cat SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-msi
+          path: |
+            dist/*.msi
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
+
+  linux:
+    name: Linux packages and release tools
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/v{0}', inputs.version) || github.ref }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+      - name: Version
+        id: v
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then v=0.0.0-ci; else v="${INPUT_VERSION:-${GITHUB_REF_NAME#v}}"; fi
+          case "$v" in *[!0-9A-Za-z.-]* | '') echo "bad version: $v" >&2; exit 1 ;; esac
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - name: Build agent and repository packages, the server binary
+        run: STAGE_ONLY=1 sh ./packaging/linux/build-packages.sh '${{ steps.v.outputs.version }}'
+      - name: Everything the server package is made of
+        run: |
+          tar czf dist/server-stage.tar.gz LICENSE THIRD_PARTY_LICENSES.txt \
+            bin/linux/backupzit-server packaging/linux packaging/appliance
+      - name: Release tools for the machine that signs
+        run: |
+          mkdir -p dist/tools
+          for t in linux:amd64: windows:amd64:.exe; do
+            os=${t%%:*}; rest=${t#*:}; arch=${rest%%:*}; ext=${rest#*:}
+            CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -o "dist/tools/release-$os$ext" ./tools/release
+          done
+          # nfpm, pinned like in build-packages.sh, built for both.
+          d=$(mktemp -d)
+          (cd "$d" && go mod init nfpmbuild >/dev/null 2>&1 && go get github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.43.0)
+          for t in linux: windows:.exe; do
+            os=${t%%:*}; ext=${t#*:}
+            (cd "$d" && CGO_ENABLED=0 GOOS=$os GOARCH=amd64 go build -trimpath -o "$GITHUB_WORKSPACE/dist/tools/nfpm-$os$ext" github.com/goreleaser/nfpm/v2/cmd/nfpm)
+          done
+      - name: Checksums
+        run: |
+          cd dist
+          sha256sum ./*.deb ./*.rpm server-stage.tar.gz tools/* | sed 's| \./| |' > SHA256SUMS
+          cat SHA256SUMS
+      - name: Test the tools run
+        run: dist/tools/nfpm-linux --version
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-build
+          path: |
+            dist/*.deb
+            dist/*.rpm
+            dist/server-stage.tar.gz
+            dist/tools/
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
