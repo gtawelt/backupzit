@@ -761,33 +761,43 @@ func (r *Repository) LoadBlob(ctx context.Context, t BlobType, id ID) ([]byte, e
 }
 
 func (r *Repository) decodeBlob(id ID, t BlobType, stored []byte, raw uint32) ([]byte, error) {
-	data, err := r.open(stored)
+	data, _, err := r.decodeBlobKeep(id, t, stored, raw)
+	return data, err
+}
+
+// decodeBlobKeep is decodeBlob that also returns the opened (decrypted but
+// still compressed) form of the blob, so that a copy can seal it for another
+// repository without compressing it again. For a blob stored raw both are
+// the same slice.
+func (r *Repository) decodeBlobKeep(id ID, t BlobType, stored []byte, raw uint32) (data, opened []byte, err error) {
+	data, err = r.open(stored)
 	if err != nil {
-		return nil, fmt.Errorf("%s blob %s: %w", t, id.Short(), err)
+		return nil, nil, fmt.Errorf("%s blob %s: %w", t, id.Short(), err)
 	}
+	opened = data
 	if raw > 0 {
 		if raw > maxBlobRaw {
-			return nil, fmt.Errorf("%s blob %s: invalid size %d", t, id.Short(), raw)
+			return nil, nil, fmt.Errorf("%s blob %s: invalid size %d", t, id.Short(), raw)
 		}
 		// A frame that announces another size than the index is not decoded:
 		// the decoder would reserve memory for the announced size.
 		var h zstd.Header
 		if h.Decode(data) == nil && h.HasFCS && h.FrameContentSize != uint64(raw) {
-			return nil, fmt.Errorf("%s blob %s: size does not match the index", t, id.Short())
+			return nil, nil, fmt.Errorf("%s blob %s: size does not match the index", t, id.Short())
 		}
 		// The size comes from the index; reserve at most 16 MiB up front.
 		data, err = r.dec.DecodeAll(data, make([]byte, 0, min(raw, 16<<20)))
 		if err != nil {
-			return nil, fmt.Errorf("%s blob %s: decompress: %w", t, id.Short(), err)
+			return nil, nil, fmt.Errorf("%s blob %s: decompress: %w", t, id.Short(), err)
 		}
 		if len(data) != int(raw) {
-			return nil, fmt.Errorf("%s blob %s: size does not match the index", t, id.Short())
+			return nil, nil, fmt.Errorf("%s blob %s: size does not match the index", t, id.Short())
 		}
 	}
 	if Hash(data) != id {
-		return nil, fmt.Errorf("%s blob %s: hash mismatch (data corrupted)", t, id.Short())
+		return nil, nil, fmt.Errorf("%s blob %s: hash mismatch (data corrupted)", t, id.Short())
 	}
-	return data, nil
+	return data, opened, nil
 }
 
 // errPackHeader marks a pack whose header was read but cannot be used (wrong
