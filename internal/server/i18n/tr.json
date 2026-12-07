@@ -2615,5 +2615,20 @@
   "ntfy": "ntfy",
   "Restore the lost data from the copy first": "Önce kayıp verileri kopyadan geri yükle",
   "The copy job %s holds copies of these backups. Repair reads what the damaged packs lost from there; only what the copy lacks stays lost.": "%s kopyalama işi bu yedeklerin kopyalarını tutar. Onarım, hasarlı paketlerin kaybettiğini oradan okur; yalnızca kopyada olmayan kayıp kalır.",
-  "To restore lost data from a backup copy, repair needs a copy job with this job as its source, run by an agent that is up to date. Without one, repair can only take the damaged data out of the index.": "Kayıp verileri bir yedek kopyadan geri yüklemek için onarımın, bu işi kaynak alan ve güncel bir agent tarafından çalıştırılan bir kopyalama işine ihtiyacı vardır. Bu olmadan onarım hasarlı verileri yalnızca dizinden çıkarabilir."
+  "To restore lost data from a backup copy, repair needs a copy job with this job as its source, run by an agent that is up to date. Without one, repair can only take the damaged data out of the index.": "Kayıp verileri bir yedek kopyadan geri yüklemek için onarımın, bu işi kaynak alan ve güncel bir agent tarafından çalıştırılan bir kopyalama işine ihtiyacı vardır. Bu olmadan onarım hasarlı verileri yalnızca dizinden çıkarabilir.",
+  "Find files": "Dosya bul",
+  "File or folder name": "Dosya veya klasör adı",
+  "a part of the name, or a pattern such as *.docx or report-??.xlsx; capital letters do not matter": "adın bir parçası ya da *.docx veya rapor-??.xlsx gibi bir desen; büyük/küçük harf fark etmez",
+  "Look in": "Şurada ara",
+  "the latest backup of each job": "her işin en son yedeği",
+  "all kept backups (slower)": "saklanan tüm yedekler (daha yavaş)",
+  "Searches file, NAS and Linux system backups. Disk images, VMs and databases are not searched here.": "Dosya, NAS ve Linux sistem yedeklerinde arar. Disk görüntüleri, VM'ler ve veritabanları burada aranmaz.",
+  "There is no file backup to search yet.": "Aranacak dosya yedeği henüz yok.",
+  "The search stopped early (too many hits, too large or too slow). Make the name more specific or choose one computer.": "Arama erken durdu (çok fazla sonuç, çok büyük veya çok yavaş). Adı daha belirgin yapın veya tek bir bilgisayar seçin.",
+  "enter at least two characters": "en az iki karakter girin",
+  "the pattern is not valid": "desen geçerli değil",
+  "this backup is on a disk of an agent; the console cannot read it": "bu yedek bir ajanın diskinde; konsol onu okuyamaz",
+  "%d hits": "%d sonuç|%d sonuç",
+  "%d backups searched": "%d yedek arandı|%d yedek arandı",
+  "%d backups could not be read": "%d yedek okunamadı|%d yedek okunamadı"
 }

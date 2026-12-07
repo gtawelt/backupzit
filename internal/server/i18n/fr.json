@@ -2615,5 +2615,20 @@
   "ntfy": "ntfy",
   "Restore the lost data from the copy first": "Restaurer d'abord les données perdues depuis la copie",
   "The copy job %s holds copies of these backups. Repair reads what the damaged packs lost from there; only what the copy lacks stays lost.": "La tâche de copie %s détient des copies de ces sauvegardes. La réparation y lit ce que les paquets endommagés ont perdu ; seul ce que la copie n'a pas reste perdu.",
-  "To restore lost data from a backup copy, repair needs a copy job with this job as its source, run by an agent that is up to date. Without one, repair can only take the damaged data out of the index.": "Pour restaurer des données perdues depuis une copie de sauvegarde, la réparation a besoin d'une tâche de copie ayant cette tâche pour source, exécutée par un agent à jour. Sans elle, la réparation ne peut que retirer les données endommagées de l'index."
+  "To restore lost data from a backup copy, repair needs a copy job with this job as its source, run by an agent that is up to date. Without one, repair can only take the damaged data out of the index.": "Pour restaurer des données perdues depuis une copie de sauvegarde, la réparation a besoin d'une tâche de copie ayant cette tâche pour source, exécutée par un agent à jour. Sans elle, la réparation ne peut que retirer les données endommagées de l'index.",
+  "Find files": "Rechercher des fichiers",
+  "File or folder name": "Nom de fichier ou de dossier",
+  "a part of the name, or a pattern such as *.docx or report-??.xlsx; capital letters do not matter": "une partie du nom, ou un motif comme *.docx ou rapport-??.xlsx ; la casse n'a pas d'importance",
+  "Look in": "Rechercher dans",
+  "the latest backup of each job": "la dernière sauvegarde de chaque tâche",
+  "all kept backups (slower)": "toutes les sauvegardes conservées (plus lent)",
+  "Searches file, NAS and Linux system backups. Disk images, VMs and databases are not searched here.": "Recherche dans les sauvegardes de fichiers, de NAS et de systèmes Linux. Les images de disque, les VM et les bases de données ne sont pas parcourues ici.",
+  "There is no file backup to search yet.": "Il n'y a pas encore de sauvegarde de fichiers à parcourir.",
+  "The search stopped early (too many hits, too large or too slow). Make the name more specific or choose one computer.": "La recherche s'est arrêtée prématurément (trop de résultats, trop volumineux ou trop lent). Précisez le nom ou choisissez un ordinateur.",
+  "enter at least two characters": "saisissez au moins deux caractères",
+  "the pattern is not valid": "le motif n'est pas valide",
+  "this backup is on a disk of an agent; the console cannot read it": "cette sauvegarde est sur un disque d'un agent ; la console ne peut pas la lire",
+  "%d hits": "%d résultat|%d résultats",
+  "%d backups searched": "%d sauvegarde parcourue|%d sauvegardes parcourues",
+  "%d backups could not be read": "%d sauvegarde n'a pas pu être lue|%d sauvegardes n'ont pas pu être lues"
 }

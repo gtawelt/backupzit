@@ -2615,5 +2615,20 @@
   "ntfy": "ntfy",
   "Restore the lost data from the copy first": "先从副本恢复丢失的数据",
   "The copy job %s holds copies of these backups. Repair reads what the damaged packs lost from there; only what the copy lacks stays lost.": "复制任务 %s 保存着这些备份的副本。修复会从那里读取损坏数据包丢失的内容；只有副本中也没有的内容才会保持丢失。",
-  "To restore lost data from a backup copy, repair needs a copy job with this job as its source, run by an agent that is up to date. Without one, repair can only take the damaged data out of the index.": "要从备份副本恢复丢失的数据，修复需要一个以此任务为源、并由最新代理运行的复制任务。没有它，修复只能把损坏的数据从索引中移除。"
+  "To restore lost data from a backup copy, repair needs a copy job with this job as its source, run by an agent that is up to date. Without one, repair can only take the damaged data out of the index.": "要从备份副本恢复丢失的数据，修复需要一个以此任务为源、并由最新代理运行的复制任务。没有它，修复只能把损坏的数据从索引中移除。",
+  "Find files": "查找文件",
+  "File or folder name": "文件或文件夹名称",
+  "a part of the name, or a pattern such as *.docx or report-??.xlsx; capital letters do not matter": "名称的一部分,或 *.docx、报告-??.xlsx 这样的模式;不区分大小写",
+  "Look in": "搜索范围",
+  "the latest backup of each job": "每个作业的最新备份",
+  "all kept backups (slower)": "所有保留的备份(较慢)",
+  "Searches file, NAS and Linux system backups. Disk images, VMs and databases are not searched here.": "搜索文件、NAS 和 Linux 系统备份。此处不搜索磁盘映像、虚拟机和数据库。",
+  "There is no file backup to search yet.": "还没有可搜索的文件备份。",
+  "The search stopped early (too many hits, too large or too slow). Make the name more specific or choose one computer.": "搜索提前停止(结果过多、体积过大或速度过慢)。请把名称写得更具体,或选择一台计算机。",
+  "enter at least two characters": "请至少输入两个字符",
+  "the pattern is not valid": "模式无效",
+  "this backup is on a disk of an agent; the console cannot read it": "此备份位于代理的磁盘上;控制台无法读取",
+  "%d hits": "%d 个结果",
+  "%d backups searched": "已搜索 %d 个备份",
+  "%d backups could not be read": "%d 个备份无法读取"
 }

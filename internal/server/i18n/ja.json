@@ -2615,5 +2615,20 @@
   "ntfy": "ntfy",
   "Restore the lost data from the copy first": "まずコピーから失われたデータを復元する",
   "The copy job %s holds copies of these backups. Repair reads what the damaged packs lost from there; only what the copy lacks stays lost.": "コピージョブ %s がこれらのバックアップのコピーを保持しています。修復は、破損したパックが失ったデータをそこから読み取ります。コピーにもないデータのみが失われたままになります。",
-  "To restore lost data from a backup copy, repair needs a copy job with this job as its source, run by an agent that is up to date. Without one, repair can only take the damaged data out of the index.": "バックアップのコピーから失われたデータを復元するには、このジョブをソースとし、最新のエージェントで実行されるコピージョブが必要です。ない場合、修復は破損したデータをインデックスから外すことしかできません。"
+  "To restore lost data from a backup copy, repair needs a copy job with this job as its source, run by an agent that is up to date. Without one, repair can only take the damaged data out of the index.": "バックアップのコピーから失われたデータを復元するには、このジョブをソースとし、最新のエージェントで実行されるコピージョブが必要です。ない場合、修復は破損したデータをインデックスから外すことしかできません。",
+  "Find files": "ファイルを探す",
+  "File or folder name": "ファイル名またはフォルダ名",
+  "a part of the name, or a pattern such as *.docx or report-??.xlsx; capital letters do not matter": "名前の一部、または *.docx や report-??.xlsx のようなパターン。大文字と小文字は区別しません",
+  "Look in": "検索対象",
+  "the latest backup of each job": "各ジョブの最新のバックアップ",
+  "all kept backups (slower)": "保存されているすべてのバックアップ(遅い)",
+  "Searches file, NAS and Linux system backups. Disk images, VMs and databases are not searched here.": "ファイル、NAS、Linux システムのバックアップを検索します。ディスクイメージ、VM、データベースはここでは検索しません。",
+  "There is no file backup to search yet.": "検索できるファイルバックアップがまだありません。",
+  "The search stopped early (too many hits, too large or too slow). Make the name more specific or choose one computer.": "検索が途中で止まりました(ヒットが多すぎる、大きすぎる、または遅すぎる)。名前を絞るか、コンピュータを 1 台選んでください。",
+  "enter at least two characters": "2 文字以上入力してください",
+  "the pattern is not valid": "パターンが正しくありません",
+  "this backup is on a disk of an agent; the console cannot read it": "このバックアップはエージェントのディスク上にあり、コンソールでは読めません",
+  "%d hits": "%d 件のヒット",
+  "%d backups searched": "%d 件のバックアップを検索",
+  "%d backups could not be read": "%d 件のバックアップを読み取れませんでした"
 }
