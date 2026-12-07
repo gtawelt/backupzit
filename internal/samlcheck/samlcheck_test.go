@@ -1,4 +1,4 @@
-package server
+package samlcheck
 
 import (
 	"os"
@@ -20,7 +20,7 @@ const samlOK = `<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protoco
 // namespace, or an assertion without a subject, is refused before the
 // library reads it; normal responses pass.
 func TestCheckSAMLXML(t *testing.T) {
-	if err := checkSAMLXML([]byte(samlOK)); err != nil {
+	if err := CheckXML([]byte(samlOK)); err != nil {
 		t.Fatalf("normal response refused: %v", err)
 	}
 	for name, bad := range map[string]string{
@@ -34,28 +34,28 @@ func TestCheckSAMLXML(t *testing.T) {
 		if name == "foreign Attribute" {
 			bad = strings.Replace(bad, `</saml:Attribute></saml:AttributeStatement>`, `</x:Attribute></saml:AttributeStatement>`, 1)
 		}
-		if err := checkSAMLXML([]byte(bad)); err == nil {
+		if err := CheckXML([]byte(bad)); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	if err := checkSAMLResponse([]byte(samlOK), nil); err != nil {
-		t.Fatalf("checkSAMLResponse: %v", err)
+	if err := CheckResponse([]byte(samlOK), nil); err != nil {
+		t.Fatalf("CheckResponse: %v", err)
 	}
 	enc := strings.Replace(samlOK, `</samlp:Response>`, `<saml:EncryptedAssertion><xenc:EncryptedData xmlns:xenc="http://www.w3.org/2001/04/xmlenc#"/></saml:EncryptedAssertion></samlp:Response>`, 1)
-	if err := checkSAMLResponse([]byte(enc), nil); err == nil {
+	if err := CheckResponse([]byte(enc), nil); err == nil {
 		t.Error("an encrypted assertion that does not decrypt was accepted")
 	}
 	// L-N1 (0.56): an encrypted NameID is decrypted and checked too (it was
 	// passed to the library unchecked).
 	encID := strings.Replace(samlOK, `</samlp:Response>`, `<saml:EncryptedID><xenc:EncryptedData xmlns:xenc="http://www.w3.org/2001/04/xmlenc#"/></saml:EncryptedID></samlp:Response>`, 1)
-	if err := checkSAMLResponse([]byte(encID), nil); err == nil {
+	if err := CheckResponse([]byte(encID), nil); err == nil {
 		t.Error("an encrypted NameID that does not decrypt was accepted")
 	}
 }
 
 // A panic in the library's parser is a refused response.
 func TestParseSAMLResponseRecovers(t *testing.T) {
-	if _, err := parseSAMLResponse(func() (*saml.Assertion, error) { var a *saml.Assertion; _ = a.Subject.NameID; return a, nil }); err == nil {
+	if _, err := ParseResponse(func() (*saml.Assertion, error) { var a *saml.Assertion; _ = a.Subject.NameID; return a, nil }); err == nil {
 		t.Fatal("panic not turned into an error")
 	}
 }
@@ -69,7 +69,7 @@ func FuzzCheckSAMLResponse(f *testing.F) {
 	f.Add([]byte(`<saml:EncryptedAssertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion"><EncryptedData/><EncryptedKey/></saml:EncryptedAssertion>`))
 	f.Add([]byte(`<a><b></a>`))
 	f.Fuzz(func(t *testing.T, b []byte) {
-		_ = checkSAMLResponse(b, nil)
+		_ = CheckResponse(b, nil)
 	})
 }
 
@@ -80,12 +80,12 @@ func TestCheckSAMLKeycloakResponse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := checkSAMLResponse(raw, nil); err != nil {
+	if err := CheckResponse(raw, nil); err != nil {
 		t.Fatalf("Keycloak response refused: %v", err)
 	}
 	bad := strings.Replace(string(raw), "<saml:NameID", `<x:NameID xmlns:x="urn:evil"`, 1)
 	bad = strings.Replace(bad, "</saml:NameID>", "</x:NameID>", 1)
-	if checkSAMLResponse([]byte(bad), nil) == nil {
+	if CheckResponse([]byte(bad), nil) == nil {
 		t.Fatal("foreign NameID accepted")
 	}
 }

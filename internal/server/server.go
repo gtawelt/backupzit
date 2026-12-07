@@ -30,6 +30,7 @@ import (
 	"github.com/max-zit/backupzit/internal/api"
 	"github.com/max-zit/backupzit/internal/hypinv"
 	"github.com/max-zit/backupzit/internal/imaging"
+	"github.com/max-zit/backupzit/internal/markdown"
 	"github.com/max-zit/backupzit/internal/repo"
 	"github.com/max-zit/backupzit/internal/restorer"
 	"github.com/max-zit/backupzit/internal/syslogsend"
@@ -282,7 +283,7 @@ var funcs = template.FuncMap{
 		}
 		return *p
 	},
-	"markdown": markdownHTML,
+	"markdown": markdown.HTML,
 	// partref addresses a partition of disk image img of a backup (browse links).
 	"partref": imaging.PartRef,
 	"partkind": func(gpt string, mbr uint8) string {

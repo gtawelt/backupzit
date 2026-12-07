@@ -1,4 +1,6 @@
-package server
+// Package markdown renders the small Markdown subset used by release notes and
+// the docs pages to safe HTML.
+package markdown
 
 import (
 	"html"
@@ -13,10 +15,10 @@ var (
 	mdLink = regexp.MustCompile(`\[([^\]]+)\]\((https://[^\s)]+)\)`)
 )
 
-// markdownHTML renders the small Markdown subset of release notes
+// HTML renders the small Markdown subset of release notes
 // (headings, lists, paragraphs, **bold**, `code`, [links](https://…)).
 // Everything is escaped first, so the notes cannot inject markup.
-func markdownHTML(src string) template.HTML {
+func HTML(src string) template.HTML {
 	var b strings.Builder
 	inList := false
 	closeList := func() {
