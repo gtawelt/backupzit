@@ -543,3 +543,12 @@ a.danger-link:hover { text-decoration: underline; }
 .row-menu .menu button.danger-link { color: var(--bad); border-top: 1px solid var(--line); margin-top: 4px; padding-top: 8px; border-radius: 0 0 6px 6px; }
 .row-menu .menu a.danger-link { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 8px; border-radius: 0 0 6px 6px; }
 @media (max-width: 700px) { .row-menu .menu { left: 0; right: auto; } }
+
+/* collapsible creation form (jobs page) */
+details.newjob { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 16px 22px; margin-top: 16px; }
+details.newjob > summary { list-style: none; }
+details.newjob > summary::-webkit-details-marker { display: none; }
+details.newjob > summary h2 { display: inline; margin: 0; }
+details.newjob > summary::after { content: "▾"; margin-left: 10px; color: var(--muted); }
+details.newjob[open] > summary::after { content: "▴"; }
+details.newjob[open] > summary { margin-bottom: 14px; }
