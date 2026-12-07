@@ -32,6 +32,7 @@ import (
 	"github.com/max-zit/backupzit/internal/imaging"
 	"github.com/max-zit/backupzit/internal/repo"
 	"github.com/max-zit/backupzit/internal/restorer"
+	"github.com/max-zit/backupzit/internal/syslogsend"
 	"github.com/max-zit/backupzit/internal/units"
 )
 
@@ -71,7 +72,7 @@ type Server struct {
 	upd      *updater
 	access   webAccessCache
 	// syslog sends audit entries out; auditState is the last chain check.
-	syslog     *syslogSender
+	syslog     *syslogsend.Sender
 	auditState atomic.Pointer[AuditIntegrity]
 	dataDir    string
 	log        *slog.Logger
@@ -1643,7 +1644,7 @@ func (s *Server) restoreFormData(ctx context.Context, run Run) (map[string]any, 
 		}
 	}
 	return map[string]any{
-		"Run": run, "Agents": agents, "Inventory": inventories(agents), "VMwareHosts": hosts, "Damaged": damagedPacks(run), "DamagedIndex": damagedIndexFiles(run),
+		"Run": run, "Agents": agents, "Inventory": inventories(agents), "VMwareHosts": hosts, "Damaged": damagedPacks(run), "DamagedIndex": damagedIndexFiles(run), "RepairCopy": s.repairCopyOffer(ctx, run),
 		"Missing": s.store.stillMissing(ctx, run), "VM": vm, "PVEAgents": pveAgents(agents), "VMAgents": hypervisorAgents(agents, vm.Platform()), "VMPlatform": vm.Platform(),
 		"System": sysDetails(run), "LinuxAgents": linuxAgents(agents), "SelectedVMID": 0,
 		"SQL": sqlDetails(run), "SQLPoints": s.store.sqlRestorePoints(ctx, run), "WindowsAgents": sqlRestoreAgents(agents, sqlDetails(run)),

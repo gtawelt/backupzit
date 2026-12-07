@@ -360,9 +360,11 @@ Without internet access, upload the release files on the same page. Updating wit
 | Console | Debian 12+, Ubuntu 22.04+, AlmaLinux / Rocky Linux 9+ (x86-64), PostgreSQL 13+; or the ready-made appliance |
 | Windows agent | Windows 10, 11, Server 2016 and newer (MSI); Windows 7 SP1, Server 2008 R2 SP1, 2012 R2 (legacy MSI) |
 | Linux agent | Debian, Ubuntu, AlmaLinux, Rocky Linux (64-bit), Proxmox VE 7, 8 and 9 |
-| macOS agent | macOS 13 and newer on Apple silicon and Intel (one universal package): files and folders. Not on a Mac: system / bare-metal backups (the sealed system volume is reinstalled), disk images, hypervisor hosts and the VMware proxy, NAS share jobs |
+| macOS agent (**beta**) | macOS 13 and newer on Apple silicon and Intel (one universal package): files and folders. Not on a Mac: system / bare-metal backups (the sealed system volume is reinstalled), disk images, hypervisor hosts and the VMware proxy, NAS share jobs |
 | Hypervisors | Proxmox VE 7/8/9, Hyper-V (Windows Server 2016+ including failover clusters, Windows 10/11), VMware ESXi 6.7, 7, 8 (also with the free license), vCenter Server 7, 8 |
 | Microsoft 365 | any tenant with an app registration (application permissions, read-only) |
+
+What is tested, untested and not supported is listed in [docs/SUPPORT_MATRIX.md](docs/SUPPORT_MATRIX.md); the threat model of the console is in [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
 
 **Planned:** instant recovery for Hyper-V, restore directly into Microsoft 365 mailboxes, Teams chats.
 
@@ -521,7 +523,7 @@ BackupZit is meant for organizations that want one free backup product for a mix
 | | BackupZit | Veeam Backup & Replication, NAKIVO | Proxmox Backup Server |
 |---|---|---|---|
 | License | AGPLv3, free without limits on machines or storage | commercial; Veeam Community Edition is free for up to 10 workloads | AGPLv3, free |
-| What it backs up | Windows, Linux and macOS (preview) machines, Proxmox VE, VMware ESXi, Hyper-V, SQL Server, PostgreSQL, MySQL, NAS shares, Microsoft 365 | a very wide range of platforms and applications | Proxmox VE VMs and containers, Linux hosts |
+| What it backs up | Windows, Linux and macOS (beta) machines, Proxmox VE, VMware ESXi, Hyper-V, SQL Server, PostgreSQL, MySQL, NAS shares, Microsoft 365 | a very wide range of platforms and applications | Proxmox VE VMs and containers, Linux hosts |
 | Maturity | young project (first release October 2026) | established for many years, certified support | established, backed by Proxmox |
 
 Where the others are the better choice:

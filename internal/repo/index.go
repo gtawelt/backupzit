@@ -44,6 +44,10 @@ type Index struct {
 	// file was damaged. Their blobs can be read, but are not reused by new
 	// backups (see Reusable) until RebuildIndex has verified the pack.
 	recovered map[ID]struct{}
+	// reissue are blobs whose indexed copy is known to be lost: a save of
+	// one stores it again (it is not reusable), and the pack that then
+	// receives it replaces the indexed location (repair from a copy).
+	reissue map[BlobHandle]struct{}
 }
 
 func newIndex() *Index {
@@ -77,6 +81,9 @@ func (x *Index) RecoveredPacks() []ID {
 func (x *Index) Reusable(h BlobHandle) bool {
 	x.mu.RLock()
 	defer x.mu.RUnlock()
+	if _, ok := x.reissue[h]; ok {
+		return false
+	}
 	l, ok := x.blobs[h]
 	if !ok {
 		return false
@@ -92,6 +99,11 @@ func (x *Index) addPack(pack ID, blobs []PackedBlob) {
 	_, newRec := x.recovered[pack]
 	for _, b := range blobs {
 		h := BlobHandle{Type: b.Type, ID: b.ID}
+		if _, ok := x.reissue[h]; ok && !newRec {
+			x.blobs[h] = slot{pack: no, Offset: b.Offset, Length: b.Length, Raw: b.Raw}
+			delete(x.reissue, h)
+			continue
+		}
 		if old, ok := x.blobs[h]; ok {
 			// Duplicate copy in another pack; first one wins, except that a
 			// copy in a recovered (unverified) pack gives way to a copy in
@@ -185,4 +197,23 @@ func decodeIndexFile(b []byte) (indexFile, error) {
 	var f indexFile
 	err := json.Unmarshal(b, &f)
 	return f, err
+}
+
+// markReissue makes the blobs not reusable until a pack stores them again.
+func (x *Index) markReissue(hs []BlobHandle) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	if x.reissue == nil {
+		x.reissue = map[BlobHandle]struct{}{}
+	}
+	for _, h := range hs {
+		x.reissue[h] = struct{}{}
+	}
+}
+
+// clearReissue forgets blobs that were not stored again.
+func (x *Index) clearReissue() {
+	x.mu.Lock()
+	x.reissue = nil
+	x.mu.Unlock()
 }

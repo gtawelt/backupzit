@@ -1,4 +1,7 @@
 {
+  "Monitoring": "Мониторинг",
+  "Administration": "Администрирование",
+  "Data protection": "Защита данных",
   "Actions": "Действия",
   "VMs missing compared with the previous backup: %s (renamed, moved or excluded?)": "ВМ отсутствуют по сравнению с предыдущей копией: %s (переименованы, перемещены или исключены?)",
   "Removed on purpose": "Удалены намеренно",
@@ -2609,5 +2612,8 @@
   "Discord: a channel webhook (https://discord.com/api/webhooks/…). Telegram: https://api.telegram.org/bot<token>/sendMessage?chat_id=<id>. ntfy: the topic URL (https://ntfy.sh/<topic>), a token for protected topics goes into the secret field.": "Discord: вебхук канала (https://discord.com/api/webhooks/…). Telegram: https://api.telegram.org/bot<токен>/sendMessage?chat_id=<id>. ntfy: URL темы (https://ntfy.sh/<тема>); токен для защищённых тем вводится в поле секрета.",
   "Discord": "Discord",
   "Telegram": "Telegram",
-  "ntfy": "ntfy"
+  "ntfy": "ntfy",
+  "Restore the lost data from the copy first": "Сначала восстановить потерянные данные из копии",
+  "The copy job %s holds copies of these backups. Repair reads what the damaged packs lost from there; only what the copy lacks stays lost.": "Задание копирования %s хранит копии этих резервных копий. Исправление читает оттуда то, что потеряли повреждённые пакеты; потерянным остаётся только то, чего нет в копии.",
+  "To restore lost data from a backup copy, repair needs a copy job with this job as its source, run by an agent that is up to date. Without one, repair can only take the damaged data out of the index.": "Чтобы восстановить потерянные данные из резервной копии, для исправления нужно задание копирования с этим заданием в качестве источника, выполняемое актуальным агентом. Без него исправление может лишь убрать повреждённые данные из индекса."
 }

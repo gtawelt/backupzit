@@ -1,4 +1,7 @@
 {
+  "Monitoring": "Nadzor",
+  "Administration": "Administracija",
+  "Data protection": "Zaštita podataka",
   "Actions": "Akcije",
   "VMs missing compared with the previous backup: %s (renamed, moved or excluded?)": "VM-ovi koji nedostaju u odnosu na prethodni bekap: %s (preimenovani, premešteni ili isključeni?)",
   "Removed on purpose": "Namerno uklonjeni",
@@ -2609,5 +2612,8 @@
   "Discord: a channel webhook (https://discord.com/api/webhooks/…). Telegram: https://api.telegram.org/bot<token>/sendMessage?chat_id=<id>. ntfy: the topic URL (https://ntfy.sh/<topic>), a token for protected topics goes into the secret field.": "Discord: webhook kanala (https://discord.com/api/webhooks/…). Telegram: https://api.telegram.org/bot<token>/sendMessage?chat_id=<id>. ntfy: URL teme (https://ntfy.sh/<tema>); token za zaštićene teme ide u polje tajne.",
   "Discord": "Discord",
   "Telegram": "Telegram",
-  "ntfy": "ntfy"
+  "ntfy": "ntfy",
+  "Restore the lost data from the copy first": "Prvo vrati izgubljene podatke iz kopije",
+  "The copy job %s holds copies of these backups. Repair reads what the damaged packs lost from there; only what the copy lacks stays lost.": "Posao kopiranja %s čuva kopije ovih bekapa. Popravka odatle čita ono što su oštećeni paketi izgubili; izgubljeno ostaje samo ono što kopija nema.",
+  "To restore lost data from a backup copy, repair needs a copy job with this job as its source, run by an agent that is up to date. Without one, repair can only take the damaged data out of the index.": "Da bi vratila izgubljene podatke iz kopije bekapa, popravci je potreban posao kopiranja sa ovim poslom kao izvorom, koji izvršava ažuran agent. Bez njega popravka može samo da izbaci oštećene podatke iz indeksa."
 }

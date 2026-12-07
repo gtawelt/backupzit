@@ -51,7 +51,7 @@ func TestSerbianPlurals(t *testing.T) {
 		t.Errorf("en: %q", got)
 	}
 	every := Schedule{Kind: SchedInterval, EveryMinutes: 120, FromHour: 8, ToHour: 18, Days: []int{1, 2, 3, 4, 5}}
-	if got := every.DescribeIn(sr); got != "Na svaka 2 sata između 08:00 i 18:00, pon–pet" {
+	if got := describeSched(sr, every); got != "Na svaka 2 sata između 08:00 i 18:00, pon–pet" {
 		t.Errorf("interval: %q", got)
 	}
 	if got := (JobCoverage{Unit: "database", Items: []string{"a", "b"}}).SummaryIn(sr); got != "2 baze: a, b" {

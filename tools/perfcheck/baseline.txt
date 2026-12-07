@@ -1,0 +1,9 @@
+# name ns/op  (4 cores, Linux; refresh with tools/perfcheck/perfcheck.sh --update after an intended change)
+BenchmarkBackupSmallFiles 145327210
+BenchmarkBackupLargeFile 223962760
+BenchmarkBackupUnchanged 17848568
+BenchmarkIndexLoad 603048030
+BenchmarkIndexLookup 1165
+BenchmarkBlobWriter/compressible/workers=4 196498043
+BenchmarkBlobWriter/incompressible/workers=4 100017747
+BenchmarkRestoreSmallFiles/one-folder 154189220

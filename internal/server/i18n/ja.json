@@ -1,4 +1,7 @@
 {
+  "Monitoring": "監視",
+  "Administration": "管理",
+  "Data protection": "データ保護",
   "Actions": "操作",
   "VMs missing compared with the previous backup: %s (renamed, moved or excluded?)": "前回のバックアップと比べて欠けている VM：%s（名前変更、移動、または除外？）",
   "Removed on purpose": "意図的に削除",
@@ -2609,5 +2612,8 @@
   "Discord: a channel webhook (https://discord.com/api/webhooks/…). Telegram: https://api.telegram.org/bot<token>/sendMessage?chat_id=<id>. ntfy: the topic URL (https://ntfy.sh/<topic>), a token for protected topics goes into the secret field.": "Discord: チャンネルの Webhook(https://discord.com/api/webhooks/…)。Telegram: https://api.telegram.org/bot<トークン>/sendMessage?chat_id=<id>。ntfy: トピックの URL(https://ntfy.sh/<トピック>)。保護されたトピックのトークンはシークレット欄に入力します。",
   "Discord": "Discord",
   "Telegram": "Telegram",
-  "ntfy": "ntfy"
+  "ntfy": "ntfy",
+  "Restore the lost data from the copy first": "まずコピーから失われたデータを復元する",
+  "The copy job %s holds copies of these backups. Repair reads what the damaged packs lost from there; only what the copy lacks stays lost.": "コピージョブ %s がこれらのバックアップのコピーを保持しています。修復は、破損したパックが失ったデータをそこから読み取ります。コピーにもないデータのみが失われたままになります。",
+  "To restore lost data from a backup copy, repair needs a copy job with this job as its source, run by an agent that is up to date. Without one, repair can only take the damaged data out of the index.": "バックアップのコピーから失われたデータを復元するには、このジョブをソースとし、最新のエージェントで実行されるコピージョブが必要です。ない場合、修復は破損したデータをインデックスから外すことしかできません。"
 }

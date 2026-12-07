@@ -1,4 +1,4 @@
-package server
+package syslogsend
 
 import (
 	"bufio"
@@ -14,10 +14,10 @@ func TestSyslogSenderFailedTLS(t *testing.T) {
 	ln, _ := net.Listen("tcp", "127.0.0.1:0")
 	addr := ln.Addr().String()
 	ln.Close()
-	x := &syslogSender{}
-	x.configure(AuditSyslog{Address: addr, Protocol: "tls"})
+	x := New(1, nil)
+	x.Configure(Config{Address: addr, Protocol: "tls"})
 	for i := 0; i < 2; i++ {
-		if err := x.send("line"); err == nil {
+		if err := x.Send("line"); err == nil {
 			t.Fatal("send to a closed port succeeded")
 		}
 	}
@@ -58,11 +58,11 @@ func TestSyslogSenderReconnect(t *testing.T) {
 			}()
 		}
 	}()
-	x := &syslogSender{}
-	x.configure(AuditSyslog{Address: ln.Addr().String(), Protocol: "tcp"})
+	x := New(1, nil)
+	x.Configure(Config{Address: ln.Addr().String(), Protocol: "tcp"})
 	want := []string{"one", "two", "three"}
 	for _, w := range want {
-		if err := x.send(w + "\n"); err != nil {
+		if err := x.Send(w + "\n"); err != nil {
 			t.Fatal(err)
 		}
 		time.Sleep(100 * time.Millisecond)

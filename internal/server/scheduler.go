@@ -6,11 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"time"
-
-	"github.com/robfig/cron/v3"
 )
-
-var cronParser = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow | cron.Descriptor)
 
 // NextRun returns the next scheduled time after t for a stored schedule,
 // or zero for manual jobs.
@@ -30,7 +26,7 @@ func describeSchedule(l *language, stored string) string {
 	if err != nil {
 		return l.T("invalid schedule")
 	}
-	return s.DescribeIn(l)
+	return describeSched(l, s)
 }
 
 // nextRunText is the next scheduled run, e.g. "Mon 2026-10-05 22:00".

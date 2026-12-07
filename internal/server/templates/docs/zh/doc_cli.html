@@ -26,7 +26,7 @@
   <tr><td><code>ls SNAPSHOT|latest</code></td><td>列出快照中的所有文件。</td></tr>
   <tr><td><code>restore --target DIR [--include PATH]… [--verify] SNAPSHOT|latest</code></td><td>将文件还原到 DIR 下（重建原始文件夹结构）。<code>--original</code> 则将其写回原始位置，覆盖现有文件。</td></tr>
   <tr><td><code>check [--read-data]</code></td><td>检查存储库结构；使用 <code>--read-data</code> 时会下载并校验每个字节。</td></tr>
-  <tr><td><code>repair [--dry-run]</code></td><td>读取所有数据并将损坏的数据包移出索引，使后续备份重新存储这些数据；列出需要丢失数据的备份。<code>--dry-run</code> 仅列出。</td></tr>
+  <tr><td><code>repair [--dry-run] [--from-copy]</code></td><td>读取所有数据并将损坏的数据包移出索引，使后续备份重新存储这些数据；列出需要丢失数据的备份。<code>--dry-run</code> 仅列出。 <code>--from-copy</code>（配合 <code>--copy-repo</code>、<code>--copy-password</code>）先从备份副本恢复丢失的数据；只有副本中也没有的数据才会保持丢失。</td></tr>
   <tr><td><code>snapshot remove [--yes] SNAPSHOT…</code></td><td>删除快照（按 ID，至少前 8 个字符）并释放只有它们使用的空间。不加 <code>--yes</code> 时只显示将删除什么以及会释放多少空间。</td></tr>
   <tr><td><code>prune [--dry-run | --yes]</code></td><td>删除没有任何快照使用的数据，例如在存储已满时失败的备份留下的数据包。不加 <code>--yes</code> 时只显示会释放多少空间。</td></tr>
 </table>
