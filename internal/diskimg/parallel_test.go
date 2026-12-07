@@ -6,6 +6,7 @@ import (
 	"math/rand"
 	"reflect"
 	"sort"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -306,5 +307,41 @@ func TestReaderPool(t *testing.T) {
 		if !bytes.Equal(out.b[i*BlockSize:(i+1)*BlockSize], want) {
 			t.Fatalf("block %d differs", i)
 		}
+	}
+}
+
+// A job that changes its VM block size reads the whole disk once and says
+// why: the log said "incremental" while a 200 GiB disk was read and
+// uploaded in full.
+func TestFallbackBlockSizeChanged(t *testing.T) {
+	ctx := context.Background()
+	const size = 8 * BlockSize
+	b := make([]byte, size)
+	rand.New(rand.NewSource(61)).Read(b)
+	r := testRepo(t)
+	full, err := StoreAreasOpt(ctx, r, &slowDisk{b: b}, size, []Area{{0, size}}, nil, 0, "d", "test", Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Flush(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var reasons []string
+	var planned uint64
+	opt := Options{Fallback: func(reason string) { reasons = append(reasons, reason) }, Planned: func(n uint64) { planned = n }}
+	if _, err := StoreAreasOpt(ctx, r, &slowDisk{b: b}, size, []Area{{0, 16 << 10}}, &full, 0, "d", "test", opt); err != nil {
+		t.Fatal(err)
+	}
+	if len(reasons) != 0 || planned != BlockSize {
+		t.Fatalf("same block size: %v, %d bytes planned", reasons, planned)
+	}
+	if err := r.SetVMBlockSizeKiB(256); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := StoreAreasOpt(ctx, r, &slowDisk{b: b}, size, []Area{{0, 16 << 10}}, &full, 0, "d", "test", opt); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(reasons, ",") != "block_size_changed" || planned != size {
+		t.Fatalf("block size changed: %v, %d bytes planned", reasons, planned)
 	}
 }

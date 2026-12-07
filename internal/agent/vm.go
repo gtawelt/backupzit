@@ -298,6 +298,10 @@ func vmBackupResult(sn *repo.Snapshot, err error) (res api.RunResult, retention 
 		if errors.Is(err, hyperv.ErrNotAppConsistent) {
 			msg = fmt.Sprintf("%v. %s", err, msg)
 		}
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			// A cancelled Hyper-V backup keeps the VMs it finished.
+			msg = "Cancelled. " + msg
+		}
 		return api.RunResult{Status: api.StatusFailed, SnapshotID: sn.ID.String(), Stats: stats, Details: runinfo.Guests(sn), Errors: sn.Stats.Errors, Message: msg}, false
 	}
 	if err != nil {

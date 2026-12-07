@@ -132,6 +132,9 @@ func Backup(ctx context.Context, r *repo.Repository, opts BackupOptions) (*repo.
 	sn := &repo.Snapshot{Time: start.UTC(), Hostname: opts.Hostname, Tags: append([]string{"hyperv"}, opts.Tags...), ProgramVersion: opts.Version}
 	notApp := 0
 	for i, vm := range sel {
+		if ctx.Err() != nil { // cancelled between two VMs
+			return keepFinished(ctx, r, sn, vmNames(sel[i:]), stats, start, before, done, opts.Log)
+		}
 		if r.UploadErr() != nil {
 			// A pack upload failed (a full storage): nothing more can be
 			// saved, and the next VM would only fail with that error after
@@ -162,7 +165,7 @@ func Backup(ctx context.Context, r *repo.Repository, opts BackupOptions) (*repo.
 				for _, w := range warns { // the run ends without them: keep them in the agent log
 					opts.Log("warning of the cancelled backup", "vm", vm.Name, "warning", w)
 				}
-				return nil, ctx.Err()
+				return keepFinished(ctx, r, sn, vmNames(sel[i:]), stats, start, before, done, opts.Log)
 			}
 			if errors.Is(err, ErrNotAppConsistent) {
 				notApp++
@@ -687,6 +690,12 @@ func backupDisk(ctx context.Context, r *repo.Repository, vm vmInfo, d vmDisk, rc
 	img, err := diskimg.StoreAreasOpt(ctx, r, f, ad.size, plan.areas, plan.base, len(sn.Images), fmt.Sprintf("hyperv %s %s %s (%s)", vm.Name, d.key(), d.Path, plan.method), src, diskimg.Options{
 		Readers: readers,
 		Timing:  &tm,
+		Fallback: func(reason string) {
+			if log != nil {
+				log("hyperv disk read in full", "vm_id", vm.ID, "disk", d.key(), "reason", reason,
+					"previous_block_kib", plan.base.Partitions[0].BlockSize>>10, "block_kib", r.VMBlockSizeKiB())
+			}
+		},
 		Planned: func(n uint64) {
 			rs.total.plan(diskimg.PreviousKey(vm.ID, d.key()), ad.size, n, plan.base != nil)
 			if log != nil {
@@ -751,4 +760,12 @@ func formatOf(p string) string {
 // VM on another host.
 func replica(vm vmInfo) bool {
 	return strings.EqualFold(vm.Replication, "Replica") || strings.EqualFold(vm.Replication, "ExtendedReplica")
+}
+
+func vmNames(vms []vmInfo) []string {
+	names := make([]string, len(vms))
+	for i, vm := range vms {
+		names[i] = vm.Name
+	}
+	return names
 }
