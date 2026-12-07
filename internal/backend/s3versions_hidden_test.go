@@ -70,6 +70,9 @@ func TestS3RemoveCleansVersionsHiddenByDeleteMarker(t *testing.T) {
 // life of the backend; the next prune then only added delete markers.
 func TestS3VersioningProbeErrorIsNotCached(t *testing.T) {
 	s, _ := openVersionedS3(t)
+	old := versioningRetry
+	versioningRetry = 0 // ask again at once (upstream waits a minute)
+	defer func() { versioningRetry = old }()
 	calls := 0
 	s.probeVersioning = func(ctx context.Context) (bool, error) {
 		calls++

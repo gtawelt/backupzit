@@ -169,6 +169,9 @@ type removedAgent struct {
 	Successor int64
 	// Jobs is how many of its jobs Connect brings back (#110).
 	Jobs int
+	// SuccessorEnrolledAs is the host name the successor enrolled with when
+	// it reports this name only since (S25): Connect then warns.
+	SuccessorEnrolledAs string
 }
 
 // listRemovedAgents lists the removed agents kept for their backups.
@@ -176,6 +179,7 @@ func (s *Store) listRemovedAgents(ctx context.Context) ([]removedAgent, error) {
 	rows, err := s.db.Query(ctx, `SELECT `+agentCols+`,
 			(SELECT count(*) FROM runs r WHERE r.agent_id=agents.id AND r.status IN ('success','warning') AND r.snapshot_id<>'' AND NOT r.expired),
 			COALESCE((SELECT n.id FROM agents n WHERE n.removed_at IS NULL AND lower(n.hostname)=lower(agents.hostname) ORDER BY n.enrolled_at DESC LIMIT 1), 0),
+			COALESCE((SELECT n.enroll_hostname FROM agents n WHERE n.removed_at IS NULL AND lower(n.hostname)=lower(agents.hostname) ORDER BY n.enrolled_at DESC LIMIT 1), ''),
 			COALESCE(jsonb_array_length(removed_jobs), 0)
 		FROM agents WHERE removed_at IS NOT NULL ORDER BY hostname, removed_at DESC`)
 	if err != nil {
@@ -183,10 +187,14 @@ func (s *Store) listRemovedAgents(ctx context.Context) ([]removedAgent, error) {
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (removedAgent, error) {
 		var x removedAgent
-		a, err := scanAgent(r, &x.Backups, &x.Successor, &x.Jobs)
+		var enrolledAs string
+		a, err := scanAgent(r, &x.Backups, &x.Successor, &enrolledAs, &x.Jobs)
 		x.Agent = a
 		if !a.ownRepo() {
 			x.Successor = 0
+		}
+		if x.Successor != 0 && enrolledAs != "" && !strings.EqualFold(enrolledAs, a.Hostname) {
+			x.SuccessorEnrolledAs = enrolledAs
 		}
 		return x, err
 	})
@@ -402,7 +410,11 @@ func (s *Server) handleAgentAdopt(w http.ResponseWriter, r *http.Request, user s
 	for _, j := range jobs.Restored {
 		names = append(names, j.Name)
 	}
-	s.audit(r, "agent.adopt", "%s (agent %d) took over the backups of removed agent %d; jobs back: %s; not back: %s", a.Hostname, a.ID, old.ID, strings.Join(names, ", "), strings.Join(jobs.Skipped, ", "))
+	renamed := ""
+	if a.Renamed() {
+		renamed = fmt.Sprintf(" (it enrolled as %s)", a.EnrollHostname)
+	}
+	s.audit(r, "agent.adopt", "%s (agent %d)%s took over the backups of removed agent %d; jobs back: %s; not back: %s", a.Hostname, a.ID, renamed, old.ID, strings.Join(names, ", "), strings.Join(jobs.Skipped, ", "))
 	msg := l.T("The backups of the removed agent %s are connected: they appear under it, and its jobs continue in the same repositories.", a.Hostname)
 	if !moved {
 		msg = l.T("The backups of the removed agent %s are connected: they appear under it. Its jobs keep their own repositories, as it already has backups.", a.Hostname)
@@ -700,6 +712,9 @@ func (s *Server) cleanupRepo(ctx context.Context, x agentRepo, mode string) (det
 	if err := s.store.deleteBlocked(ctx, x.TargetID, x.URL); err != nil {
 		return "not deleted: " + err.Error(), nil, false
 	}
+	if err := s.writerClockOff(ctx, x.URL); err != nil { // S29
+		return "not deleted: " + err.Error(), nil, false
+	}
 	s.cache.drop(x.URL)
 	be, err := backend.Open(ctx, x.URL, backend.Options{
 		SFTPPassword: t.SFTPPassword, SFTPHostKey: t.SFTPHostKey,
@@ -713,7 +728,7 @@ func (s *Server) cleanupRepo(ctx context.Context, x agentRepo, mode string) (det
 	}
 	defer be.Close()
 	if mode == removeAllBackups {
-		detail, gone = deleteRepository(ctx, be)
+		detail, gone = deleteAllBackups(ctx, be, t.RecoveryKey, 2*time.Minute)
 		if gone && backend.ImmutableLocation(x.URL, t.S3LockDays) {
 			// Deleting there only hides the files (#86).
 			detail += "; the storage frees the space when the locks end"
@@ -728,21 +743,92 @@ func (s *Server) cleanupRepo(ctx context.Context, x agentRepo, mode string) (det
 	return detail, removed, false
 }
 
+// deleteAllBackups deletes a whole repository with its exclusive lock
+// (S17): not while a backup, copy, restore, check or prune still works in
+// it (waiting up to wait for them). A repository the console cannot open
+// because it is damaged, has no config or opens with another key nobody
+// else can work in either: it is deleted without the lock, as before. Any
+// other failure to open it (the storage not reachable, a timeout,
+// throttling) refuses the deletion: another client may be working in it.
+func deleteAllBackups(ctx context.Context, be backend.Backend, recoveryKey string, wait time.Duration) (detail string, gone bool) {
+	var lock *repo.Lock
+	r, err := repo.Open(ctx, keepOpen{be}, repo.Password(recoveryKey))
+	switch {
+	case err == nil:
+		defer r.Close() // keepOpen: the backend stays open for the caller
+		if lock, err = r.Lock(ctx, true, wait); err != nil {
+			return "not deleted: " + err.Error(), false
+		}
+	case !unusableRepo(err) || ctx.Err() != nil:
+		return "not deleted: " + err.Error(), false
+	}
+	return deleteRepository(ctx, be, lock)
+}
+
+// unusableRepo tells whether repo.Open failed because of the repository
+// itself (no config, damaged config or key files, another key or none),
+// not because of the storage.
+func unusableRepo(err error) bool {
+	for _, e := range []error{repo.ErrNotInitialized, repo.ErrUnreadable, repo.ErrWrongPassword, repo.ErrPasswordRequired, repo.ErrNotEncrypted} {
+		if errors.Is(err, e) {
+			return true
+		}
+	}
+	return false
+}
+
+// keepOpen is a backend whose Close leaves it open, for a repository
+// opened on a backend its caller still uses and closes.
+type keepOpen struct{ backend.Backend }
+
+func (keepOpen) Close() error { return nil }
+
 // deleteRepository removes every object of a repository (immutable storage
-// refuses what is still locked); gone reports that all of them went.
-func deleteRepository(ctx context.Context, be backend.Backend) (detail string, gone bool) {
+// refuses what is still locked); gone reports that all of them went. With
+// lock (the console's exclusive lock of the repository) the lock files
+// stay until everything else is deleted; then lock is released and they
+// go too.
+func deleteRepository(ctx context.Context, be backend.Backend, lock *repo.Lock) (detail string, gone bool) {
 	names, err := be.List(ctx, "")
 	if err != nil {
+		if lock != nil {
+			_ = lock.Unlock()
+		}
 		return "not deleted: " + err.Error(), false
 	}
 	var failed int
 	var first error
-	for _, n := range names {
+	remove := func(n string) {
 		if err := be.Remove(ctx, n); err != nil {
 			failed++
 			if first == nil {
 				first = err
 			}
+		}
+	}
+	var locks []string
+	for _, n := range names {
+		if lock != nil && strings.HasPrefix(n, "locks/") {
+			locks = append(locks, n)
+			continue
+		}
+		remove(n)
+	}
+	if lock != nil {
+		_ = lock.Unlock() // removes the console's own lock file
+		if failed == 0 {
+			// Stale lock files of others; the repository is gone, so
+			// nobody can lock it again.
+			for _, n := range locks {
+				if err := be.Remove(ctx, n); err != nil && !errors.Is(err, backend.ErrNotFound) {
+					failed++
+					if first == nil {
+						first = err
+					}
+				}
+			}
+		} else {
+			names = slices.DeleteFunc(names, func(n string) bool { return slices.Contains(locks, n) })
 		}
 	}
 	if dr, ok := be.(backend.DirRemover); ok && failed == 0 {

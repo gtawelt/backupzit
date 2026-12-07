@@ -55,6 +55,9 @@ type Server struct {
 	// identity (B3).
 	pending     *pendingStore
 	pendingOnce sync.Once
+	// consoleBackupMu: one console backup at a time (the daily one and
+	// Backup now share the staging folder, S13).
+	consoleBackupMu sync.Mutex
 	// ldapTokens caches the directory checks of API tokens (B8).
 	ldapTokens ldapTokenCache
 	seen       seenURL // the address users open the console with (ConsoleURL)
@@ -490,6 +493,7 @@ func (s *Server) handler(main bool) http.Handler {
 	mux.HandleFunc("GET /agents/remove/{id}", s.ui(PermAgents, s.handleAgentRemovePage))
 	mux.HandleFunc("POST /agents/{id}/delete", s.ui(PermAgents, s.handleAgentDelete))
 	mux.HandleFunc("POST /agents/{id}/adopt", s.ui(PermAgents, s.handleAgentAdopt))
+	mux.HandleFunc("POST /agents/{id}/hvcluster-ok", s.ui(PermAgents, s.handleAgentHVClusterOK))
 	mux.HandleFunc("POST /agents/{id}/update", s.ui(PermAgents, s.handleAgentUpdate))
 	mux.HandleFunc("POST /agents/{id}/max-runs", s.ui(PermAgents, s.handleAgentMaxRuns))
 	mux.HandleFunc("GET /agents/{id}", s.ui(PermView, s.handleAgentPage))
@@ -523,6 +527,9 @@ func (s *Server) handler(main bool) http.Handler {
 	mux.HandleFunc("POST /targets/{id}/agents-only", s.ui(PermStorage, s.handleTargetAgentsOnly))
 	mux.HandleFunc("GET /targets/{id}/backups", s.ui(PermView, s.handleTargetBackups))
 	mux.HandleFunc("POST /targets/{id}/backups/delete", s.ui(PermStorage, s.handleTargetBackupsDelete))
+	mux.HandleFunc("POST /targets/{id}/repos/delete", s.ui(PermStorage, s.handleEmptyRepoDelete))
+	mux.HandleFunc("GET /targets/{id}/versions", s.ui(PermStorage, s.handleHiddenVersionsPage))
+	mux.HandleFunc("POST /targets/{id}/versions", s.ui(PermStorage, s.handleHiddenVersions))
 	mux.HandleFunc("GET /targets/{id}/vms", s.ui(PermView, s.handleTargetVMs))
 	mux.HandleFunc("POST /targets/{id}/vms/delete", s.ui(PermStorage, s.handleTargetVMsDelete))
 	mux.HandleFunc("GET /targets/{id}/scan", s.ui(PermStorage, s.handleTargetScan))
@@ -1345,6 +1352,10 @@ func (s *Server) handleJobCreate(w http.ResponseWriter, r *http.Request, _ strin
 		Schedule:  sched,
 		Enabled:   true,
 	}
+	if err := s.confirmCommands(r, JobOptions{}, job.Options); err != nil {
+		redirectErr(w, r, "/jobs", err)
+		return
+	}
 	if job.Kind == JobSQL {
 		job.Paths, job.Excludes = lines(r.FormValue("sql_databases")), nil
 	}
@@ -1580,6 +1591,9 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request, user string) 
 		return
 	}
 	run = s.withProgress(r.Context(), []Run{run})[0]
+	if !canCommands(r) {
+		run = run.withoutCommandOutput() // like the commands, admin-only (S22)
+	}
 	var backupStats *repo.SnapshotStats
 	var restoreStats *restorer.Stats
 	var copyStats *CopyRunStats

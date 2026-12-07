@@ -100,7 +100,7 @@ func (s *Server) handleEnroll(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "invalid request")
 		return
 	}
-	req.Hostname, req.OS, req.Arch, req.Version = clip(req.Hostname, 255), clip(req.OS, 255), clip(req.Arch, 32), clip(req.Version, 64)
+	req.Hostname, req.OS, req.Arch, req.Version = clipAgentNames(req.Hostname, req.OS, req.Arch, req.Version)
 	resp, err := s.store.EnrollAgent(r.Context(), req)
 	if err != nil {
 		// This endpoint takes anyone's requests: what is said back is the
@@ -132,13 +132,28 @@ func (s *Server) handlePoll(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusBadRequest, "invalid request")
 		return
 	}
-	if err := s.store.TouchAgent(r.Context(), a.ID, req, remoteIP(r)); err != nil {
+	// Without control characters before anything logs them (S27).
+	req.Hostname, req.OS, req.Arch, req.Version = clipAgentNames(req.Hostname, req.OS, req.Arch, req.Version)
+	ch, err := s.store.touchAgent(r.Context(), a.ID, req, remoteIP(r))
+	if err != nil {
 		writeAPIError(w, http.StatusInternalServerError, "database error")
 		return
 	}
+	s.noteOtherOS(r.Context(), a, ch, remoteIP(r))
+	// A new host name is audited: the offer to connect the backups of a
+	// removed agent goes by the name (S25).
+	if ch.OldHostname != "" && ch.Hostname != ch.OldHostname {
+		if _, err := s.store.AppendAudit(r.Context(), "", "agent.rename", fmt.Sprintf("agent %d reports the host name %s (was %s, enrolled as %s)", a.ID, ch.Hostname, ch.OldHostname, a.EnrollHostname), remoteIP(r)); err != nil {
+			s.log.Error("audit log", "err", err)
+		}
+	}
 	if len(req.Progress) > 0 {
-		s.live.set(a.ID, req.Progress, s.clock())
-		s.noteCopyStalls(r.Context())
+		if own, err := s.store.ownProgress(r.Context(), a.ID, req.Progress); err != nil {
+			s.log.Error("read the agent's running runs", "agent", a.ID, "err", err)
+		} else if len(own) > 0 {
+			s.live.set(a.ID, own, s.clock())
+			s.noteCopyStalls(r.Context())
+		}
 	}
 	// An update that did not take is reported as failed (F15).
 	if req.Version != "" {
@@ -190,7 +205,11 @@ func (s *Server) handlePoll(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if free {
-		run, err := s.store.claimRunIdle(r.Context(), a.ID, held, !req.Busy)
+		var active []int64
+		if req.ReportsRuns {
+			active = req.Runs
+		}
+		run, err := s.store.claimRunIdle(r.Context(), a.ID, held, !req.Busy, active)
 		if err != nil {
 			s.log.Error("claim run", "err", err)
 			writeAPIError(w, http.StatusInternalServerError, "database error")
@@ -496,9 +515,11 @@ func (s *Server) handleRunFinish(w http.ResponseWriter, r *http.Request) {
 	if failChained && res.Status != api.StatusFailed {
 		// The console had given the run up as stale and chained as after a
 		// failure; it succeeded after all (MED 10).
-		if ids, err := s.store.chainAfterLateSuccess(ctx, id); err != nil {
+		ids, err := s.store.chainAfterLateSuccess(ctx, id)
+		if err != nil {
 			s.log.Error("queue chained jobs after a late success", "run", id, "err", err)
-		} else if len(ids) > 0 {
+		}
+		if len(ids) > 0 {
 			s.log.Info("chained jobs queued after a late success", "after_run", id, "runs", ids)
 		}
 	}
@@ -506,9 +527,11 @@ func (s *Server) handleRunFinish(w http.ResponseWriter, r *http.Request) {
 		// A backup split over several proxies is copied once, after its last
 		// part: chainAfterRun queues those copies when it decides the chain.
 		if res.Status != api.StatusFailed && run.Batch == nil {
-			if ids, err := s.store.QueueCopiesAfter(ctx, *run.JobID); err != nil {
+			ids, err := s.store.QueueCopiesAfter(ctx, *run.JobID)
+			if err != nil {
 				s.log.Error("queue copy jobs", "job", *run.JobID, "err", err)
-			} else if len(ids) > 0 {
+			}
+			if len(ids) > 0 {
 				s.log.Info("copy jobs queued after backup", "job", *run.JobID, "runs", ids)
 			}
 		}

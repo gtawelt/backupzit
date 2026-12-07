@@ -111,6 +111,14 @@ func OpenSFTP(ctx context.Context, u *url.URL, opts Options) (*SFTP, error) {
 	if err != nil {
 		return nil, fmt.Errorf("sftp: dial %s: %w", host, err)
 	}
+	// The SSH handshake and the start of the SFTP subsystem have a deadline
+	// too: a server that accepts the connection and then says nothing
+	// stalled the caller for good (0.71 S12).
+	deadline := time.Now().Add(cfg.Timeout)
+	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+		deadline = d
+	}
+	_ = nc.SetDeadline(deadline)
 	c, chans, reqs, err := ssh.NewClientConn(nc, host, cfg)
 	if err != nil {
 		_ = nc.Close()
@@ -124,6 +132,7 @@ func OpenSFTP(ctx context.Context, u *url.URL, opts Options) (*SFTP, error) {
 		_ = conn.Close()
 		return nil, fmt.Errorf("sftp: start subsystem: %w", err)
 	}
+	_ = nc.SetDeadline(time.Time{})
 
 	root := u.Path
 	if root == "" {
@@ -344,7 +353,7 @@ func (s *SFTP) Size(_ context.Context, name string) (int64, error) {
 const sftpListWorkers = 8
 
 func (s *SFTP) List(ctx context.Context, dir string) ([]string, error) {
-	return walkListing(ctx, dir, sftpListWorkers, func(rel string) ([]walkEntry, bool, error) {
+	names, err := walkListing(ctx, dir, sftpListWorkers, func(rel string) ([]walkEntry, bool, error) {
 		entries, err := s.client.ReadDir(s.p(rel))
 		if err != nil {
 			if errors.Is(wrapNotFound(rel, err), ErrNotFound) {
@@ -354,6 +363,9 @@ func (s *SFTP) List(ctx context.Context, dir string) ([]string, error) {
 		}
 		out := make([]walkEntry, 0, len(entries))
 		for _, e := range entries {
+			if !validEntry(e.Name()) {
+				continue // neither walked nor listed (S6)
+			}
 			if !e.IsDir() && isTempName(e.Name()) {
 				continue
 			}
@@ -361,6 +373,7 @@ func (s *SFTP) List(ctx context.Context, dir string) ([]string, error) {
 		}
 		return out, true, nil
 	})
+	return validNames(names), err
 }
 
 func (s *SFTP) Remove(_ context.Context, name string) error {
