@@ -493,8 +493,12 @@ func TestWriteStatsTiming(t *testing.T) {
 		t.Fatal(err)
 	}
 	st := r.Stats()
-	if st.Compress <= 0 {
-		t.Errorf("no compression time: %+v", st)
+	// Incompressible blobs skip compression, which can take less than the
+	// clock's resolution; compressible text never does.
+	rt := newTestRepo(t, newMemBackend(), 1<<20)
+	saveAll(t, rt, 4, testBlobs("text", 32, 256<<10, 8))
+	if c := rt.Stats().Compress; c <= 0 {
+		t.Errorf("no compression time: %v", c)
 	}
 	if st.UploadWait <= 0 || st.UploadWait > st.UploadBusy {
 		t.Errorf("upload wait %v, upload busy %v", st.UploadWait, st.UploadBusy)
