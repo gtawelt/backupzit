@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version, e.g. 0.46.0"
+        description: "Release version, e.g. 0.71.2-gtawelt.2"
         required: true
       channel:
         description: "Also tag as: testing, latest or none"
@@ -54,7 +54,7 @@ jobs:
             version="${TAG#v}"
             if [ "$PRERELEASE" = true ]; then channel=testing; else channel=latest; fi
           fi
-          case "$version" in *[!0-9.]*|"") echo "bad version $version"; exit 1;; esac
+          case "$version" in *[!0-9A-Za-z.-]*|"") echo "bad version $version"; exit 1;; esac
           case "$channel" in testing|latest|none) ;; *) echo "bad channel $channel"; exit 1;; esac
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "channel=$channel" >> "$GITHUB_OUTPUT"
