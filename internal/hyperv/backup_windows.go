@@ -400,6 +400,11 @@ func createCheckpoint(ctx, run context.Context, vm vmInfo, name string, requireA
 		if requireApp {
 			return ci, "", false, warns, fmt.Errorf("%w (%s)", ErrNotAppConsistent, lastLine(err.Error()))
 		}
+		if why := checkpointDiagnosis(ctx, vm); why != "" {
+			// What Hyper-V says about the refusal, which its PowerShell
+			// error ("could not create a checkpoint", error 32775) does not.
+			return ci, "", false, warns, fmt.Errorf("create checkpoint: %w (%s)", err, why)
+		}
 		return ci, "", false, warns, fmt.Errorf("create checkpoint: %w", err)
 	}
 	if err := json.Unmarshal(out, &ci); err != nil || len(ci.Disks) == 0 {
