@@ -1,5 +1,7 @@
 {{define "content"}}
-<h1>{{T "Users"}}</h1>
+<div class="pagehead"><h1>{{T "Users"}}</h1>
+  {{if $.Me.Can "users"}}<div class="actions"><a class="btn" href="#newuser" data-open="#newuser">{{template "icon" "plus"}}{{T "New local user"}}</a></div>{{end}}
+</div>
 <div class="panel">
   <div class="table-wrap"><table>
     <thead><tr><th>{{T "User"}}</th><th>{{T "Name"}}</th><th>{{T "Role"}}</th><th>{{T "Sign-in"}}</th><th>{{T "Status"}}</th><th>{{T "Last sign-in"}}</th></tr></thead>
@@ -20,9 +22,8 @@
   {{else}}<p class="muted mt">{{T "To let users sign in with their Active Directory / LDAP accounts, configure"}} <a href="/settings/ldap">{{T "LDAP sign-in"}}</a>.</p>{{end}}
 </div>
 
-<div class="row">
-  <div class="panel">
-    <h2>{{template "icon" "plus"}} {{T "New local user"}}</h2>
+<details class="newjob" id="newuser" {{if .Error}}open{{end}}>
+  <summary><h2>{{T "New local user"}}</h2></summary>
     <form method="post" action="/users" class="stack">
       <div class="row">
         <label>{{T "Username"}} <input name="username" required autocomplete="off" placeholder="{{T "ana"}}"></label>
@@ -41,8 +42,9 @@
       <div class="row">{{template "reauth_admin" $.Me}}</div>
       <div><button>{{T "Create user"}}</button></div>
     </form>
-  </div>
-  <div class="panel">
+</details>
+
+<div class="panel">
     <h2>{{template "icon" "shield"}} {{T "Roles"}}</h2>
     <div class="table-wrap"><table class="roles">
       <thead><tr><th></th>{{range .Data.Roles}}<th>{{T .Name}}</th>{{end}}</tr></thead>
@@ -53,7 +55,6 @@
       </tbody>
     </table></div>
     <ul class="role-notes">{{range .Data.Roles}}<li><b>{{T .Name}}</b> — {{T .Description}}</li>{{end}}</ul>
-  </div>
 </div>
 {{if .Data.Tokens}}
 <div class="panel">

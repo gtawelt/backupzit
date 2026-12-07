@@ -547,7 +547,7 @@ a.danger-link:hover { text-decoration: underline; }
 @media (max-width: 700px) { .row-menu .menu { left: 0; right: auto; } }
 
 /* collapsible creation form (jobs page) */
-details.newjob { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 16px 22px; margin-top: 16px; }
+details.newjob { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 16px 22px; margin: 16px 0 20px; }
 details.newjob > summary { list-style: none; }
 details.newjob > summary::-webkit-details-marker { display: none; }
 details.newjob > summary h2 { display: inline; margin: 0; }
