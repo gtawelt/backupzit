@@ -2615,5 +2615,20 @@
   "ntfy": "ntfy",
   "Restore the lost data from the copy first": "Prvo vrati izgubljene podatke iz kopije",
   "The copy job %s holds copies of these backups. Repair reads what the damaged packs lost from there; only what the copy lacks stays lost.": "Posao kopiranja %s čuva kopije ovih bekapa. Popravka odatle čita ono što su oštećeni paketi izgubili; izgubljeno ostaje samo ono što kopija nema.",
-  "To restore lost data from a backup copy, repair needs a copy job with this job as its source, run by an agent that is up to date. Without one, repair can only take the damaged data out of the index.": "Da bi vratila izgubljene podatke iz kopije bekapa, popravci je potreban posao kopiranja sa ovim poslom kao izvorom, koji izvršava ažuran agent. Bez njega popravka može samo da izbaci oštećene podatke iz indeksa."
+  "To restore lost data from a backup copy, repair needs a copy job with this job as its source, run by an agent that is up to date. Without one, repair can only take the damaged data out of the index.": "Da bi vratila izgubljene podatke iz kopije bekapa, popravci je potreban posao kopiranja sa ovim poslom kao izvorom, koji izvršava ažuran agent. Bez njega popravka može samo da izbaci oštećene podatke iz indeksa.",
+  "Find files": "Pronađi datoteke",
+  "File or folder name": "Naziv datoteke ili fascikle",
+  "a part of the name, or a pattern such as *.docx or report-??.xlsx; capital letters do not matter": "deo naziva ili obrazac kao *.docx ili izvestaj-??.xlsx; velika i mala slova nisu bitna",
+  "Look in": "Traži u",
+  "the latest backup of each job": "najnovijoj kopiji svakog posla",
+  "all kept backups (slower)": "svim sačuvanim kopijama (sporije)",
+  "Searches file, NAS and Linux system backups. Disk images, VMs and databases are not searched here.": "Pretražuje kopije datoteka, NAS-a i Linux sistema. Slike diskova, virtuelne mašine i baze podataka se ovde ne pretražuju.",
+  "There is no file backup to search yet.": "Još nema kopije datoteka za pretragu.",
+  "The search stopped early (too many hits, too large or too slow). Make the name more specific or choose one computer.": "Pretraga je rano prekinuta (previše pogodaka, preveliko ili presporo). Precizirajte naziv ili izaberite jedan računar.",
+  "enter at least two characters": "unesite najmanje dva znaka",
+  "the pattern is not valid": "obrazac nije ispravan",
+  "this backup is on a disk of an agent; the console cannot read it": "ova kopija je na disku agenta; konzola je ne može pročitati",
+  "%d hits": "%d pogodak|%d pogotka|%d pogodaka",
+  "%d backups searched": "%d kopija pretražena|%d kopije pretražene|%d kopija pretraženo",
+  "%d backups could not be read": "%d kopija nije mogla da se pročita|%d kopije nisu mogle da se pročitaju|%d kopija nije moglo da se pročita"
 }

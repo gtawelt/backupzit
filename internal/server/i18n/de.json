@@ -2615,5 +2615,20 @@
   "ntfy": "ntfy",
   "Restore the lost data from the copy first": "Zuerst die verlorenen Daten aus der Kopie wiederherstellen",
   "The copy job %s holds copies of these backups. Repair reads what the damaged packs lost from there; only what the copy lacks stays lost.": "Der Kopierauftrag %s hält Kopien dieser Sicherungen. Die Reparatur liest von dort, was die beschädigten Pakete verloren haben; nur was die Kopie nicht hat, bleibt verloren.",
-  "To restore lost data from a backup copy, repair needs a copy job with this job as its source, run by an agent that is up to date. Without one, repair can only take the damaged data out of the index.": "Um verlorene Daten aus einer Sicherungskopie wiederherzustellen, braucht die Reparatur einen Kopierauftrag mit diesem Job als Quelle, der von einem aktuellen Agenten ausgeführt wird. Ohne ihn kann die Reparatur die beschädigten Daten nur aus dem Index nehmen."
+  "To restore lost data from a backup copy, repair needs a copy job with this job as its source, run by an agent that is up to date. Without one, repair can only take the damaged data out of the index.": "Um verlorene Daten aus einer Sicherungskopie wiederherzustellen, braucht die Reparatur einen Kopierauftrag mit diesem Job als Quelle, der von einem aktuellen Agenten ausgeführt wird. Ohne ihn kann die Reparatur die beschädigten Daten nur aus dem Index nehmen.",
+  "Find files": "Dateien suchen",
+  "File or folder name": "Datei- oder Ordnername",
+  "a part of the name, or a pattern such as *.docx or report-??.xlsx; capital letters do not matter": "ein Teil des Namens oder ein Muster wie *.docx oder bericht-??.xlsx; Groß- und Kleinschreibung spielt keine Rolle",
+  "Look in": "Suchen in",
+  "the latest backup of each job": "der neuesten Sicherung jedes Jobs",
+  "all kept backups (slower)": "allen aufbewahrten Sicherungen (langsamer)",
+  "Searches file, NAS and Linux system backups. Disk images, VMs and databases are not searched here.": "Durchsucht Datei-, NAS- und Linux-System-Sicherungen. Datenträgerabbilder, VMs und Datenbanken werden hier nicht durchsucht.",
+  "There is no file backup to search yet.": "Es gibt noch keine Dateisicherung zum Durchsuchen.",
+  "The search stopped early (too many hits, too large or too slow). Make the name more specific or choose one computer.": "Die Suche wurde vorzeitig beendet (zu viele Treffer, zu groß oder zu langsam). Machen Sie den Namen genauer oder wählen Sie einen Computer.",
+  "enter at least two characters": "mindestens zwei Zeichen eingeben",
+  "the pattern is not valid": "das Muster ist ungültig",
+  "this backup is on a disk of an agent; the console cannot read it": "diese Sicherung liegt auf einem Datenträger eines Agenten; die Konsole kann sie nicht lesen",
+  "%d hits": "%d Treffer|%d Treffer",
+  "%d backups searched": "%d Sicherung durchsucht|%d Sicherungen durchsucht",
+  "%d backups could not be read": "%d Sicherung konnte nicht gelesen werden|%d Sicherungen konnten nicht gelesen werden"
 }

@@ -2615,5 +2615,20 @@
   "ntfy": "ntfy",
   "Restore the lost data from the copy first": "Nejdřív obnovit ztracená data z kopie",
   "The copy job %s holds copies of these backups. Repair reads what the damaged packs lost from there; only what the copy lacks stays lost.": "Úloha kopírování %s drží kopie těchto záloh. Oprava si odtud přečte, co poškozené balíky ztratily; ztracené zůstane jen to, co kopie nemá.",
-  "To restore lost data from a backup copy, repair needs a copy job with this job as its source, run by an agent that is up to date. Without one, repair can only take the damaged data out of the index.": "K obnovení ztracených dat ze zálohové kopie potřebuje oprava úlohu kopírování, která má tuto úlohu jako zdroj a běží na aktuálním agentovi. Bez ní může oprava poškozená data pouze odebrat z indexu."
+  "To restore lost data from a backup copy, repair needs a copy job with this job as its source, run by an agent that is up to date. Without one, repair can only take the damaged data out of the index.": "K obnovení ztracených dat ze zálohové kopie potřebuje oprava úlohu kopírování, která má tuto úlohu jako zdroj a běží na aktuálním agentovi. Bez ní může oprava poškozená data pouze odebrat z indexu.",
+  "Find files": "Hledat soubory",
+  "File or folder name": "Název souboru nebo složky",
+  "a part of the name, or a pattern such as *.docx or report-??.xlsx; capital letters do not matter": "část názvu nebo vzor jako *.docx nebo zprava-??.xlsx; na velikosti písmen nezáleží",
+  "Look in": "Hledat v",
+  "the latest backup of each job": "nejnovější záloze každé úlohy",
+  "all kept backups (slower)": "všech uchovávaných zálohách (pomaleji)",
+  "Searches file, NAS and Linux system backups. Disk images, VMs and databases are not searched here.": "Prohledává zálohy souborů, NAS a systémů Linux. Obrazy disků, virtuální stroje a databáze se zde neprohledávají.",
+  "There is no file backup to search yet.": "Zatím není žádná záloha souborů k prohledání.",
+  "The search stopped early (too many hits, too large or too slow). Make the name more specific or choose one computer.": "Hledání skončilo předčasně (příliš mnoho výsledků, příliš velké nebo příliš pomalé). Upřesněte název nebo vyberte jeden počítač.",
+  "enter at least two characters": "zadejte alespoň dva znaky",
+  "the pattern is not valid": "vzor není platný",
+  "this backup is on a disk of an agent; the console cannot read it": "tato záloha je na disku agenta; konzole ji nemůže číst",
+  "%d hits": "%d nález|%d nálezy|%d nálezů",
+  "%d backups searched": "%d záloha prohledána|%d zálohy prohledány|%d záloh prohledáno",
+  "%d backups could not be read": "%d zálohu se nepodařilo přečíst|%d zálohy se nepodařilo přečíst|%d záloh se nepodařilo přečíst"
 }

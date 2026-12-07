@@ -2615,5 +2615,20 @@
   "ntfy": "ntfy",
   "Restore the lost data from the copy first": "Eerst de verloren gegevens uit de kopie herstellen",
   "The copy job %s holds copies of these backups. Repair reads what the damaged packs lost from there; only what the copy lacks stays lost.": "De kopieertaak %s bewaart kopieën van deze back-ups. Herstel leest daar wat de beschadigde pakketten kwijt zijn; alleen wat de kopie niet heeft blijft verloren.",
-  "To restore lost data from a backup copy, repair needs a copy job with this job as its source, run by an agent that is up to date. Without one, repair can only take the damaged data out of the index.": "Om verloren gegevens uit een back-upkopie te herstellen, heeft herstel een kopieertaak nodig met deze taak als bron, uitgevoerd door een actuele agent. Zonder kopieertaak kan herstel de beschadigde gegevens alleen uit de index halen."
+  "To restore lost data from a backup copy, repair needs a copy job with this job as its source, run by an agent that is up to date. Without one, repair can only take the damaged data out of the index.": "Om verloren gegevens uit een back-upkopie te herstellen, heeft herstel een kopieertaak nodig met deze taak als bron, uitgevoerd door een actuele agent. Zonder kopieertaak kan herstel de beschadigde gegevens alleen uit de index halen.",
+  "Find files": "Bestanden zoeken",
+  "File or folder name": "Bestands- of mapnaam",
+  "a part of the name, or a pattern such as *.docx or report-??.xlsx; capital letters do not matter": "een deel van de naam of een patroon zoals *.docx of rapport-??.xlsx; hoofdletters maken niet uit",
+  "Look in": "Zoeken in",
+  "the latest backup of each job": "de nieuwste back-up van elke taak",
+  "all kept backups (slower)": "alle bewaarde back-ups (langzamer)",
+  "Searches file, NAS and Linux system backups. Disk images, VMs and databases are not searched here.": "Doorzoekt back-ups van bestanden, NAS en Linux-systemen. Schijfimages, VM's en databases worden hier niet doorzocht.",
+  "There is no file backup to search yet.": "Er is nog geen bestandsback-up om te doorzoeken.",
+  "The search stopped early (too many hits, too large or too slow). Make the name more specific or choose one computer.": "De zoekopdracht stopte vroegtijdig (te veel treffers, te groot of te traag). Maak de naam specifieker of kies één computer.",
+  "enter at least two characters": "voer minstens twee tekens in",
+  "the pattern is not valid": "het patroon is ongeldig",
+  "this backup is on a disk of an agent; the console cannot read it": "deze back-up staat op een schijf van een agent; de console kan hem niet lezen",
+  "%d hits": "%d treffer|%d treffers",
+  "%d backups searched": "%d back-up doorzocht|%d back-ups doorzocht",
+  "%d backups could not be read": "%d back-up kon niet worden gelezen|%d back-ups konden niet worden gelezen"
 }

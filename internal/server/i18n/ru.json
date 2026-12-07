@@ -2615,5 +2615,20 @@
   "ntfy": "ntfy",
   "Restore the lost data from the copy first": "Сначала восстановить потерянные данные из копии",
   "The copy job %s holds copies of these backups. Repair reads what the damaged packs lost from there; only what the copy lacks stays lost.": "Задание копирования %s хранит копии этих резервных копий. Исправление читает оттуда то, что потеряли повреждённые пакеты; потерянным остаётся только то, чего нет в копии.",
-  "To restore lost data from a backup copy, repair needs a copy job with this job as its source, run by an agent that is up to date. Without one, repair can only take the damaged data out of the index.": "Чтобы восстановить потерянные данные из резервной копии, для исправления нужно задание копирования с этим заданием в качестве источника, выполняемое актуальным агентом. Без него исправление может лишь убрать повреждённые данные из индекса."
+  "To restore lost data from a backup copy, repair needs a copy job with this job as its source, run by an agent that is up to date. Without one, repair can only take the damaged data out of the index.": "Чтобы восстановить потерянные данные из резервной копии, для исправления нужно задание копирования с этим заданием в качестве источника, выполняемое актуальным агентом. Без него исправление может лишь убрать повреждённые данные из индекса.",
+  "Find files": "Найти файлы",
+  "File or folder name": "Имя файла или папки",
+  "a part of the name, or a pattern such as *.docx or report-??.xlsx; capital letters do not matter": "часть имени или шаблон вроде *.docx или отчёт-??.xlsx; регистр не важен",
+  "Look in": "Искать в",
+  "the latest backup of each job": "последней копии каждого задания",
+  "all kept backups (slower)": "всех хранимых копиях (медленнее)",
+  "Searches file, NAS and Linux system backups. Disk images, VMs and databases are not searched here.": "Ищет в копиях файлов, NAS и систем Linux. Образы дисков, виртуальные машины и базы данных здесь не просматриваются.",
+  "There is no file backup to search yet.": "Копий файлов для поиска пока нет.",
+  "The search stopped early (too many hits, too large or too slow). Make the name more specific or choose one computer.": "Поиск остановлен досрочно (слишком много совпадений, слишком большой объём или слишком медленно). Уточните имя или выберите один компьютер.",
+  "enter at least two characters": "введите не менее двух символов",
+  "the pattern is not valid": "шаблон недопустим",
+  "this backup is on a disk of an agent; the console cannot read it": "эта копия на диске агента; консоль не может её прочитать",
+  "%d hits": "%d совпадение|%d совпадения|%d совпадений",
+  "%d backups searched": "%d копия просмотрена|%d копии просмотрены|%d копий просмотрено",
+  "%d backups could not be read": "%d копию не удалось прочитать|%d копии не удалось прочитать|%d копий не удалось прочитать"
 }

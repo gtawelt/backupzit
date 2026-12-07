@@ -13,5 +13,8 @@
   "backups of %d VMs belong to no job (restore points: %d): %s": "backups of %d VM belong to no job (restore points: %d): %s|backups of %d VMs belong to no job (restore points: %d): %s",
   "missing after %d days": "missing after %d day|missing after %d days",
   "missing after %d hours": "missing after %d hour|missing after %d hours",
-  "removing it failed %d times: %s":"removing it failed %d time: %s|removing it failed %d times: %s"
+  "removing it failed %d times: %s": "removing it failed %d time: %s|removing it failed %d times: %s",
+  "%d hits": "%d hit|%d hits",
+  "%d backups searched": "%d backup searched|%d backups searched",
+  "%d backups could not be read": "%d backup could not be read|%d backups could not be read"
 }

@@ -2615,5 +2615,20 @@
   "ntfy": "ntfy",
   "Restore the lost data from the copy first": "Restaurar primero los datos perdidos desde la copia",
   "The copy job %s holds copies of these backups. Repair reads what the damaged packs lost from there; only what the copy lacks stays lost.": "La tarea de copia %s guarda copias de estas copias de seguridad. La reparación lee de allí lo que perdieron los paquetes dañados; solo queda perdido lo que la copia no tiene.",
-  "To restore lost data from a backup copy, repair needs a copy job with this job as its source, run by an agent that is up to date. Without one, repair can only take the damaged data out of the index.": "Para restaurar datos perdidos desde una copia de seguridad, la reparación necesita una tarea de copia que tenga esta tarea como origen y la ejecute un agente actualizado. Sin ella, la reparación solo puede sacar los datos dañados del índice."
+  "To restore lost data from a backup copy, repair needs a copy job with this job as its source, run by an agent that is up to date. Without one, repair can only take the damaged data out of the index.": "Para restaurar datos perdidos desde una copia de seguridad, la reparación necesita una tarea de copia que tenga esta tarea como origen y la ejecute un agente actualizado. Sin ella, la reparación solo puede sacar los datos dañados del índice.",
+  "Find files": "Buscar archivos",
+  "File or folder name": "Nombre de archivo o carpeta",
+  "a part of the name, or a pattern such as *.docx or report-??.xlsx; capital letters do not matter": "una parte del nombre o un patrón como *.docx o informe-??.xlsx; no distingue mayúsculas",
+  "Look in": "Buscar en",
+  "the latest backup of each job": "la última copia de cada trabajo",
+  "all kept backups (slower)": "todas las copias conservadas (más lento)",
+  "Searches file, NAS and Linux system backups. Disk images, VMs and databases are not searched here.": "Busca en copias de archivos, NAS y sistemas Linux. Las imágenes de disco, las VM y las bases de datos no se buscan aquí.",
+  "There is no file backup to search yet.": "Todavía no hay copias de archivos donde buscar.",
+  "The search stopped early (too many hits, too large or too slow). Make the name more specific or choose one computer.": "La búsqueda se detuvo antes de tiempo (demasiados resultados, demasiado grande o demasiado lenta). Concrete más el nombre o elija un equipo.",
+  "enter at least two characters": "introduzca al menos dos caracteres",
+  "the pattern is not valid": "el patrón no es válido",
+  "this backup is on a disk of an agent; the console cannot read it": "esta copia está en un disco de un agente; la consola no puede leerla",
+  "%d hits": "%d resultado|%d resultados",
+  "%d backups searched": "%d copia buscada|%d copias buscadas",
+  "%d backups could not be read": "%d copia no se pudo leer|%d copias no se pudieron leer"
 }
