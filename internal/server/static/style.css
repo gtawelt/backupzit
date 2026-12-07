@@ -99,7 +99,8 @@ pre.scroll { max-height: 480px; overflow-y: auto; }
 .stat .si { position: absolute; left: 16px; top: 50%; transform: translateY(-50%); width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); }
 .stat .si .ic { width: 20px; height: 20px; }
 .stat b { display: block; font-size: 26px; font-weight: 700; letter-spacing: -.02em; line-height: 1.15; }
-.stat span { color: var(--muted); font-size: 13px; }
+.stat span { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; hyphens: auto; }
+.stat { min-width: 0; }
 .stat.ok .si { background: var(--ok-bg); color: var(--ok); }
 .stat.bad .si { background: var(--bad-bg); color: var(--bad); } .stat.bad b { color: var(--bad); }
 .stat.warn .si { background: var(--warn-bg); color: var(--warn); } .stat.warn b { color: var(--warn); }
