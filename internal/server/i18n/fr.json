@@ -2633,5 +2633,13 @@
   "this backup is on a disk of an agent; the console cannot read it": "cette sauvegarde est sur un disque d'un agent ; la console ne peut pas la lire",
   "%d hits": "%d résultat|%d résultats",
   "%d backups searched": "%d sauvegarde parcourue|%d sauvegardes parcourues",
-  "%d backups could not be read": "%d sauvegarde n'a pas pu être lue|%d sauvegardes n'ont pas pu être lues"
+  "%d backups could not be read": "%d sauvegarde n'a pas pu être lue|%d sauvegardes n'ont pas pu être lues",
+  "Windows recovery ISO": "ISO de récupération Windows",
+  "Windows PE may not be redistributed, so the Windows recovery ISO (for disk images of Windows machines) is built on a Windows PC with the Windows recovery kit: unpack it, put recovery.json into its folder and double-click “Build recovery ISO.cmd”. It installs Microsoft's free Windows ADK when it is missing.": "Windows PE ne peut pas être redistribué : l'ISO de récupération Windows (pour les images disque des machines Windows) est donc créée sur un PC Windows avec le kit de récupération Windows : décompressez-le, placez recovery.json dans son dossier et double-cliquez sur « Build recovery ISO.cmd ». Il installe le Windows ADK gratuit de Microsoft s'il manque.",
+  "More options": "Plus d'options",
+  "Download the Windows recovery kit": "Télécharger le kit de récupération Windows",
+  "published with every release, from the update source": "publié avec chaque version, depuis la source de mise à jour",
+  "No Windows recovery kit in the server's dist directory; it is published with every release as": "Aucun kit de récupération Windows dans le répertoire dist du serveur ; il est publié avec chaque version sous le nom",
+  "Windows recovery kit": "Kit de récupération Windows",
+  "builds the Windows recovery ISO on a Windows PC (Windows PE may not be redistributed)": "crée l'ISO de récupération Windows sur un PC Windows (Windows PE ne peut pas être redistribué)"
 }

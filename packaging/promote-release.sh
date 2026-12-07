@@ -19,6 +19,10 @@ gh release view "v$VERSION" --repo "$REPO" --json isPrerelease --jq .isPrereleas
 gh release view "v$VERSION" --repo "$REPO" --json assets --jq '.assets[].name' |
     grep -qx "backupzit-recovery-linux.iso" ||
     { echo "v$VERSION has no backupzit-recovery-linux.iso: build it (packaging/linux-recovery/build-iso.sh) and upload it first" >&2; exit 1; }
+# The Recovery media page links the Windows recovery kit the same way.
+gh release view "v$VERSION" --repo "$REPO" --json assets --jq '.assets[].name' |
+    grep -qx "backupzit-recovery-kit-windows.zip" ||
+    { echo "v$VERSION has no backupzit-recovery-kit-windows.zip: it is built by the workflow Release packages and uploaded by publish-release.sh (FILES_ONLY=1 for an existing release)" >&2; exit 1; }
 if [ -n "${3:-}" ]; then
     sh "$(dirname "$0")/release-notes.sh" "$VERSION" "$2" "$3"
 fi

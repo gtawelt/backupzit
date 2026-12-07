@@ -16,7 +16,7 @@
 # packaging/promote-release.sh VERSION later makes it the official release.
 #
 # The files outside the signed manifest (install.sh, build-winpe.ps1,
-# SOURCE-CODE.txt and the Linux recovery ISO) are listed with their SHA-256
+# SOURCE-CODE.txt, the Windows recovery kit and the Linux recovery ISO) are listed with their SHA-256
 # in release-files.sha256, signed with the same key (release-files.sha256.sig).
 # FILES_ONLY=1 uploads only these files and a new signed list to the
 # existing release vVERSION, e.g. when the recovery ISO is built later (run
@@ -35,7 +35,9 @@ FLAGS=""
 if [ -z "${FILES_ONLY:-}" ]; then
     rm -rf "$OUT" && mkdir -p "$OUT"
     cp dist/*"$VERSION"* "$OUT"/ 2>/dev/null || true
-    rm -rf "$OUT/release-$VERSION" "$OUT"/*.iso  # the recovery ISO goes up once, under its fixed name (below)
+    # The recovery ISO and the Windows recovery kit go up once, under their
+    # fixed names (below).
+    rm -rf "$OUT/release-$VERSION" "$OUT"/*.iso "$OUT"/backupzit-recovery-kit-windows-*.zip
     ls "$OUT" | grep -q "backupzit-server_${VERSION}_" || { echo "no server package for $VERSION in dist/" >&2; exit 1; }
 fi
 
@@ -47,6 +49,20 @@ ISO="dist/backupzit-recovery-linux-$VERSION.iso"
 if [ -f "$ISO" ]; then
     cp "$ISO" dist/backupzit-recovery-linux.iso
     FILES="$FILES dist/backupzit-recovery-linux.iso"
+fi
+# The Windows recovery kit (agent, recovery program and the scripts that
+# build the Windows recovery ISO on the user's PC from Microsoft's ADK:
+# Windows PE may not be redistributed, so no Windows ISO is published).
+# Consoles offer it on the Recovery media page from their update source.
+KIT="dist/backupzit-recovery-kit-windows-$VERSION.zip"
+if [ ! -f "$KIT" ] && [ -n "${FILES_ONLY:-}" ]; then
+    # A later FILES_ONLY run (the Linux ISO built afterwards) keeps the kit
+    # of the release in the new signed list.
+    gh release download "v$VERSION" --repo gtawelt/backupzit --pattern backupzit-recovery-kit-windows.zip --output "$KIT" 2>/dev/null || rm -f "$KIT"
+fi
+if [ -f "$KIT" ]; then
+    cp "$KIT" dist/backupzit-recovery-kit-windows.zip
+    FILES="$FILES dist/backupzit-recovery-kit-windows.zip"
 fi
 EXTRA="dist/.release-files-$VERSION"
 rm -rf "$EXTRA" && mkdir -p "$EXTRA"
@@ -74,6 +90,11 @@ gh release upload "v$VERSION" --repo gtawelt/backupzit --clobber packaging/insta
 # PE cannot be redistributed), and the Linux recovery ISO when built
 # (packaging/linux-recovery/build-iso.sh, on a Debian/Proxmox host).
 gh release upload "v$VERSION" --repo gtawelt/backupzit --clobber packaging/winpe/build-winpe.ps1
+if [ -f "$KIT" ]; then
+    gh release upload "v$VERSION" --repo gtawelt/backupzit --clobber dist/backupzit-recovery-kit-windows.zip
+else
+    echo "warning: no $KIT (built by the workflow Release packages); promote-release.sh refuses without it" >&2
+fi
 # Where to get the source code of the GPL software in the appliance images
 # and the recovery ISO (written offer).
 gh release upload "v$VERSION" --repo gtawelt/backupzit --clobber packaging/appliance/SOURCE-CODE.txt
@@ -97,10 +118,13 @@ if [ -n "${CANDIDATE:-}" ]; then
         gh release delete-asset testing "$a" --repo gtawelt/backupzit --yes
     done
     gh release upload testing --repo gtawelt/backupzit --clobber "$OUT"/*
-    # Consoles on the testing channel offer the Linux recovery ISO from
-    # their update source (Recovery media page): it goes there too.
+    # Consoles on the testing channel offer the Linux recovery ISO and the
+    # Windows recovery kit from their update source (Recovery media page): it goes there too.
     if [ -f "$ISO" ]; then
         gh release upload testing --repo gtawelt/backupzit --clobber dist/backupzit-recovery-linux.iso
+    fi
+    if [ -f "$KIT" ]; then
+        gh release upload testing --repo gtawelt/backupzit --clobber dist/backupzit-recovery-kit-windows.zip
     fi
     gh release edit testing --repo gtawelt/backupzit --notes "Current candidate: BackupZit $VERSION (https://github.com/gtawelt/backupzit/releases/tag/v$VERSION). For test consoles only. Update source: https://github.com/gtawelt/backupzit/releases/download/testing"
     echo "published candidate v$VERSION (also on the testing channel)"

@@ -86,6 +86,7 @@
   <li><b>Linux 復旧 ISO</b> — 各リリースとともに公開されます（<code>backupzit-recovery-linux.iso</code>）。リカバリーメディア ページから、更新ソース上の ISO にリンクしています。</li>
   <li id="winpe"><b>Windows 復旧 ISO</b> — Windows PE は再配布できないため、任意の Windows 10/11 または Server の PC で一度だけ作成します:
     <ol>
+      <li><b>簡単な方法:</b> <a href="/recovery">リカバリーメディア</a> ページから <b>Windows リカバリキット</b>（<code>backupzit-recovery-kit-windows.zip</code>）をダウンロードして展開し、<code>recovery.json</code> をそのフォルダーに置いて <code>Build recovery ISO.cmd</code> をダブルクリックします。必要なら Microsoft の Windows ADK を（確認後に）インストールし、<code>backupzit-recovery.iso</code> をフォルダーに書き出します。手動の場合:</li>
       <li>Microsoft の無料の <b>Windows ADK</b>（機能 <i>Deployment Tools</i>）と <b>Windows PE アドオン</b>をインストールします。</li>
       <li>リリースから <code>build-winpe.ps1</code> をダウンロードし（エージェント パッケージの隣）、エージェントがインストールされたマシンの <code>C:\Program Files\backupzit Agent</code> から <code>backupzit-agent.exe</code> を取得します。</li>
       <li>管理者の PowerShell で: <code>.\build-winpe.ps1 -AgentExe .\backupzit-agent.exe -Out .\backupzit-recovery.iso</code>。ストレージやネットワークのドライバー（例: Proxmox VM 用の VirtIO）には <code>-DriverDir C:\Drivers</code> を、入力なしで接続させるには <code>-RecoveryJson .\recovery.json</code> を追加します。<code>-IncludeHostDrivers</code> は ISO を作成する PC のストレージ、ディスク コントローラー、ネットワークのドライバーを追加し（例: ノート PC の Intel RST/VMD）、<code>-BaseWim</code> は ADK のものではなく別の Windows PE イメージ（Wi-Fi を備えた <code>winre.wim</code> など）をもとに作成し、<code>-UsbDrive F: -Force</code> はメディアをその USB メモリにも書き込みます（その中身はすべて消去されます）。</li>

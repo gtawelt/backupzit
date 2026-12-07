@@ -2633,5 +2633,13 @@
   "this backup is on a disk of an agent; the console cannot read it": "tato záloha je na disku agenta; konzole ji nemůže číst",
   "%d hits": "%d nález|%d nálezy|%d nálezů",
   "%d backups searched": "%d záloha prohledána|%d zálohy prohledány|%d záloh prohledáno",
-  "%d backups could not be read": "%d zálohu se nepodařilo přečíst|%d zálohy se nepodařilo přečíst|%d záloh se nepodařilo přečíst"
+  "%d backups could not be read": "%d zálohu se nepodařilo přečíst|%d zálohy se nepodařilo přečíst|%d záloh se nepodařilo přečíst",
+  "Windows recovery ISO": "Obnovovací ISO pro Windows",
+  "Windows PE may not be redistributed, so the Windows recovery ISO (for disk images of Windows machines) is built on a Windows PC with the Windows recovery kit: unpack it, put recovery.json into its folder and double-click “Build recovery ISO.cmd”. It installs Microsoft's free Windows ADK when it is missing.": "Windows PE se nesmí dále šířit, proto se obnovovací ISO pro Windows (pro obrazy disků počítačů s Windows) vytváří na počítači s Windows pomocí obnovovací sady pro Windows: rozbalte ji, vložte recovery.json do její složky a poklepejte na „Build recovery ISO.cmd“. Pokud chybí bezplatná sada Windows ADK od Microsoftu, nainstaluje ji.",
+  "More options": "Další možnosti",
+  "Download the Windows recovery kit": "Stáhnout obnovovací sadu pro Windows",
+  "published with every release, from the update source": "zveřejněno s každým vydáním, ze zdroje aktualizací",
+  "No Windows recovery kit in the server's dist directory; it is published with every release as": "V adresáři dist serveru není obnovovací sada pro Windows; zveřejňuje se s každým vydáním jako",
+  "Windows recovery kit": "Obnovovací sada pro Windows",
+  "builds the Windows recovery ISO on a Windows PC (Windows PE may not be redistributed)": "vytvoří obnovovací ISO pro Windows na počítači s Windows (Windows PE se nesmí dále šířit)"
 }

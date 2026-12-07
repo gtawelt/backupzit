@@ -377,6 +377,13 @@ if ($licenseText) {
 $agentVersion = (Get-Item $AgentExe).VersionInfo.ProductVersion
 $tag = "v<version>"
 if ($agentVersion -match '^(\d+\.\d+\.\d+)') { $tag = "v$($Matches[1])" }
+# The file version has no room for the suffix of a fork release
+# (0.71.2-gtawelt.3 is 0.71.2.3): the agent names its full version.
+try {
+    $said = "$(& $AgentExe version 2>$null)".Trim()
+    if ($said -match '^backupzit-agent\s+(\d+\.\d+\.\d+(-gtawelt\.\d+)?)') { $tag = "v$($Matches[1])" }
+}
+catch { }
 $licenseRef = "LICENSE.txt"
 $thirdPartyRef = "THIRD_PARTY_LICENSES.txt"
 if (-not $licenseText) {

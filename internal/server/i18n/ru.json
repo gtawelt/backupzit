@@ -2633,5 +2633,13 @@
   "this backup is on a disk of an agent; the console cannot read it": "эта копия на диске агента; консоль не может её прочитать",
   "%d hits": "%d совпадение|%d совпадения|%d совпадений",
   "%d backups searched": "%d копия просмотрена|%d копии просмотрены|%d копий просмотрено",
-  "%d backups could not be read": "%d копию не удалось прочитать|%d копии не удалось прочитать|%d копий не удалось прочитать"
+  "%d backups could not be read": "%d копию не удалось прочитать|%d копии не удалось прочитать|%d копий не удалось прочитать",
+  "Windows recovery ISO": "ISO восстановления Windows",
+  "Windows PE may not be redistributed, so the Windows recovery ISO (for disk images of Windows machines) is built on a Windows PC with the Windows recovery kit: unpack it, put recovery.json into its folder and double-click “Build recovery ISO.cmd”. It installs Microsoft's free Windows ADK when it is missing.": "Windows PE нельзя распространять, поэтому ISO восстановления Windows (для образов дисков компьютеров с Windows) создаётся на ПК с Windows с помощью комплекта восстановления Windows: распакуйте его, положите recovery.json в его папку и дважды щёлкните «Build recovery ISO.cmd». Если бесплатного Windows ADK от Microsoft нет, комплект установит его.",
+  "More options": "Другие параметры",
+  "Download the Windows recovery kit": "Скачать комплект восстановления Windows",
+  "published with every release, from the update source": "публикуется с каждым выпуском, из источника обновлений",
+  "No Windows recovery kit in the server's dist directory; it is published with every release as": "В каталоге dist сервера нет комплекта восстановления Windows; он публикуется с каждым выпуском как",
+  "Windows recovery kit": "Комплект восстановления Windows",
+  "builds the Windows recovery ISO on a Windows PC (Windows PE may not be redistributed)": "создаёт ISO восстановления Windows на ПК с Windows (Windows PE нельзя распространять)"
 }

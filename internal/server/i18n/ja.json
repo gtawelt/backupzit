@@ -2633,5 +2633,13 @@
   "this backup is on a disk of an agent; the console cannot read it": "このバックアップはエージェントのディスク上にあり、コンソールでは読めません",
   "%d hits": "%d 件のヒット",
   "%d backups searched": "%d 件のバックアップを検索",
-  "%d backups could not be read": "%d 件のバックアップを読み取れませんでした"
+  "%d backups could not be read": "%d 件のバックアップを読み取れませんでした",
+  "Windows recovery ISO": "Windows リカバリ ISO",
+  "Windows PE may not be redistributed, so the Windows recovery ISO (for disk images of Windows machines) is built on a Windows PC with the Windows recovery kit: unpack it, put recovery.json into its folder and double-click “Build recovery ISO.cmd”. It installs Microsoft's free Windows ADK when it is missing.": "Windows PE は再配布できないため、Windows リカバリ ISO（Windows マシンのディスクイメージ用）は Windows リカバリキットを使って Windows PC 上で作成します。キットを展開し、recovery.json をそのフォルダーに置いて「Build recovery ISO.cmd」をダブルクリックしてください。Microsoft の無料の Windows ADK がない場合はキットがインストールします。",
+  "More options": "その他のオプション",
+  "Download the Windows recovery kit": "Windows リカバリキットをダウンロード",
+  "published with every release, from the update source": "リリースごとに公開、更新元から",
+  "No Windows recovery kit in the server's dist directory; it is published with every release as": "サーバーの dist ディレクトリに Windows リカバリキットがありません。リリースごとに次の名前で公開されます:",
+  "Windows recovery kit": "Windows リカバリキット",
+  "builds the Windows recovery ISO on a Windows PC (Windows PE may not be redistributed)": "Windows PC 上で Windows リカバリ ISO を作成します（Windows PE は再配布できません）"
 }

@@ -86,6 +86,7 @@
   <li><b>Linux 恢复 ISO</b>——随每个版本发布（<code>backupzit-recovery-linux.iso</code>）；恢复介质页面会从更新源链接到它。</li>
   <li id="winpe"><b>Windows 恢复 ISO</b>——Windows PE 不允许再分发，因此需要在任意 Windows 10/11 或 Server PC 上构建一次：
     <ol>
+      <li><b>最简单的方法：</b>在<a href="/recovery">恢复介质</a>页面下载 <b>Windows 恢复工具包</b>（<code>backupzit-recovery-kit-windows.zip</code>），解压后将 <code>recovery.json</code> 放入其文件夹，然后双击 <code>Build recovery ISO.cmd</code>：如有需要，它会（确认后）安装 Microsoft 的 Windows ADK，并将 <code>backupzit-recovery.iso</code> 写入该文件夹。手动方式：</li>
       <li>从 Microsoft 安装免费的 <b>Windows ADK</b>（功能 <i>Deployment Tools</i>）和 <b>Windows PE 加载项</b>。</li>
       <li>从发布中下载 <code>build-winpe.ps1</code>（位于代理软件包旁），并从装有代理的机器的 <code>C:\Program Files\backupzit Agent</code> 中取得 <code>backupzit-agent.exe</code>。</li>
       <li>在管理员 PowerShell 中运行：<code>.\build-winpe.ps1 -AgentExe .\backupzit-agent.exe -Out .\backupzit-recovery.iso</code>。添加 <code>-DriverDir C:\Drivers</code> 以包含存储或网络驱动程序（例如 Proxmox 虚拟机的 VirtIO），添加 <code>-RecoveryJson .\recovery.json</code> 使其无需输入即可连接。<code>-IncludeHostDrivers</code> 会加入构建 ISO 的电脑的存储、磁盘控制器和网络驱动程序（例如笔记本电脑上的 Intel RST/VMD），<code>-BaseWim</code> 以另一个 Windows PE 映像为基础构建，例如带 Wi-Fi 的 <code>winre.wim</code>，<code>-UsbDrive F: -Force</code> 还会把介质直接写入该 U 盘（其上的所有内容都会被清除）。</li>

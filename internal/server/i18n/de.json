@@ -2633,5 +2633,13 @@
   "this backup is on a disk of an agent; the console cannot read it": "diese Sicherung liegt auf einem Datenträger eines Agenten; die Konsole kann sie nicht lesen",
   "%d hits": "%d Treffer|%d Treffer",
   "%d backups searched": "%d Sicherung durchsucht|%d Sicherungen durchsucht",
-  "%d backups could not be read": "%d Sicherung konnte nicht gelesen werden|%d Sicherungen konnten nicht gelesen werden"
+  "%d backups could not be read": "%d Sicherung konnte nicht gelesen werden|%d Sicherungen konnten nicht gelesen werden",
+  "Windows recovery ISO": "Windows-Wiederherstellungs-ISO",
+  "Windows PE may not be redistributed, so the Windows recovery ISO (for disk images of Windows machines) is built on a Windows PC with the Windows recovery kit: unpack it, put recovery.json into its folder and double-click “Build recovery ISO.cmd”. It installs Microsoft's free Windows ADK when it is missing.": "Windows PE darf nicht weitergegeben werden, daher wird die Windows-Wiederherstellungs-ISO (für Datenträgerabbilder von Windows-Rechnern) auf einem Windows-PC mit dem Windows-Wiederherstellungskit erstellt: entpacken, recovery.json in den Ordner legen und „Build recovery ISO.cmd“ doppelklicken. Fehlt das kostenlose Windows ADK von Microsoft, installiert das Kit es.",
+  "More options": "Weitere Optionen",
+  "Download the Windows recovery kit": "Windows-Wiederherstellungskit herunterladen",
+  "published with every release, from the update source": "mit jedem Release veröffentlicht, von der Updatequelle",
+  "No Windows recovery kit in the server's dist directory; it is published with every release as": "Kein Windows-Wiederherstellungskit im dist-Verzeichnis des Servers; es wird mit jedem Release veröffentlicht als",
+  "Windows recovery kit": "Windows-Wiederherstellungskit",
+  "builds the Windows recovery ISO on a Windows PC (Windows PE may not be redistributed)": "erstellt die Windows-Wiederherstellungs-ISO auf einem Windows-PC (Windows PE darf nicht weitergegeben werden)"
 }

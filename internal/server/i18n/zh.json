@@ -2633,5 +2633,13 @@
   "this backup is on a disk of an agent; the console cannot read it": "此备份位于代理的磁盘上;控制台无法读取",
   "%d hits": "%d 个结果",
   "%d backups searched": "已搜索 %d 个备份",
-  "%d backups could not be read": "%d 个备份无法读取"
+  "%d backups could not be read": "%d 个备份无法读取",
+  "Windows recovery ISO": "Windows 恢复 ISO",
+  "Windows PE may not be redistributed, so the Windows recovery ISO (for disk images of Windows machines) is built on a Windows PC with the Windows recovery kit: unpack it, put recovery.json into its folder and double-click “Build recovery ISO.cmd”. It installs Microsoft's free Windows ADK when it is missing.": "Windows PE 不得再分发，因此 Windows 恢复 ISO（用于 Windows 计算机的磁盘映像）需在 Windows 电脑上使用 Windows 恢复工具包构建：解压后将 recovery.json 放入其文件夹，然后双击“Build recovery ISO.cmd”。如果缺少 Microsoft 免费的 Windows ADK，工具包会自动安装。",
+  "More options": "更多选项",
+  "Download the Windows recovery kit": "下载 Windows 恢复工具包",
+  "published with every release, from the update source": "随每个版本发布，来自更新源",
+  "No Windows recovery kit in the server's dist directory; it is published with every release as": "服务器的 dist 目录中没有 Windows 恢复工具包；它随每个版本发布，名称为",
+  "Windows recovery kit": "Windows 恢复工具包",
+  "builds the Windows recovery ISO on a Windows PC (Windows PE may not be redistributed)": "在 Windows 电脑上构建 Windows 恢复 ISO（Windows PE 不得再分发）"
 }

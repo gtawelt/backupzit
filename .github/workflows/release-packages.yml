@@ -21,6 +21,7 @@ on:
     paths:
       - '.github/workflows/release-packages.yml'
       - 'packaging/windows/**'
+      - 'packaging/winpe/**'
       - 'packaging/linux/**'
       - 'packaging/fetch-and-publish.sh'
   workflow_dispatch:
@@ -36,7 +37,7 @@ jobs:
   windows:
     name: Windows MSI
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -83,17 +84,83 @@ jobs:
           $got = $rec.GetType().InvokeMember("StringData", "GetProperty", $null, $rec, 1)
           Write-Output "$($msi.Name): ProductVersion $got (want $want)"
           if ($got -ne $want) { throw "MSI ProductVersion $got, want $want" }
+      - name: Windows recovery kit
+        shell: pwsh
+        run: ./packaging/winpe/build-kit.ps1 -Version '${{ steps.v.outputs.version }}'
       - name: Checksums
         shell: bash
-        run: cd dist && sha256sum ./*.msi | sed 's| \./| |' > SHA256SUMS && cat SHA256SUMS
+        run: cd dist && sha256sum ./*.msi ./*.zip | sed 's| \./| |' > SHA256SUMS && cat SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-msi
           path: |
             dist/*.msi
+            dist/*.zip
             dist/SHA256SUMS
           if-no-files-found: error
           retention-days: 30
+
+      # A real Windows recovery ISO from the kit, as a user builds it, with
+      # the Windows ADK installed by the kit; then what is in it. The ISO is
+      # only a test and is deleted: Windows PE may not be redistributed, so
+      # it is never uploaded. On a tag it does not hold up the release (the
+      # download from Microsoft may fail); the pull request that changed the
+      # kit has run it.
+      - name: Unpack the kit (test)
+        continue-on-error: ${{ github.event_name == 'push' }}
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem dist\backupzit-recovery-kit-windows-*.zip | Select-Object -First 1
+          Expand-Archive $zip.FullName -DestinationPath kit
+          Get-ChildItem -Recurse kit | Select-Object -ExpandProperty FullName
+          foreach ($f in @("backupzit-agent.exe", "backupzit-recovery.exe", "backupzit-recovery.exe.manifest", "build-winpe.ps1",
+                           "make-recovery-iso.ps1", "Build recovery ISO.cmd", "README.txt", "LICENSE.txt", "THIRD_PARTY_LICENSES.txt", "VERSION.txt", "drivers\README.txt")) {
+            if (-not (Test-Path "kit\backupzit-recovery-kit\$f")) { throw "kit misses $f" }
+          }
+          $cmd = [IO.File]::ReadAllText("kit\backupzit-recovery-kit\Build recovery ISO.cmd")
+          if ($cmd -match "[^`r]`n") { throw "Build recovery ISO.cmd has LF line ends" }
+          '{"server":"https://console.example:8443","token":"test","fingerprint":"SHA256:test"}' | Set-Content kit\backupzit-recovery-kit\recovery.json
+      - name: Build the ISO from the kit (test; installs the Windows ADK)
+        continue-on-error: ${{ github.event_name == 'push' }}
+        timeout-minutes: 50
+        shell: powershell
+        run: |
+          $t = Get-Date
+          & .\kit\backupzit-recovery-kit\make-recovery-iso.ps1 -InstallAdk -Language en-us -TimeZone "W. Europe Standard Time"
+          if (-not $?) { throw "make-recovery-iso.ps1 failed" }
+          Write-Output "took $([int]((Get-Date) - $t).TotalMinutes) minutes"
+      - name: Check the ISO (test)
+        continue-on-error: ${{ github.event_name == 'push' }}
+        timeout-minutes: 10
+        shell: powershell
+        run: |
+          $iso = (Resolve-Path kit\backupzit-recovery-kit\backupzit-recovery.iso).Path
+          $size = (Get-Item $iso).Length
+          Write-Output "ISO: $([math]::Round($size / 1MB)) MB"
+          if ($size -lt 200MB) { throw "ISO too small" }
+          $img = Mount-DiskImage -ImagePath $iso -PassThru
+          try {
+            $d = ($img | Get-Volume).DriveLetter + ":"
+            foreach ($f in @("\backupzit\recovery.json", "\backupzit\SOURCE-CODE.txt", "\backupzit\LICENSE.txt", "\backupzit\THIRD_PARTY_LICENSES.txt", "\sources\boot.wim")) {
+              if (-not (Test-Path "$d$f")) { throw "ISO misses $f" }
+            }
+            $src = Get-Content "$d\backupzit\SOURCE-CODE.txt" -Raw
+            $v = (Get-Content kit\backupzit-recovery-kit\VERSION.txt).Trim()
+            if ($src -notmatch [regex]::Escape("(tag v$v)")) { throw "SOURCE-CODE.txt does not name tag v$v" }
+            $mnt = "$env:RUNNER_TEMP\wim"
+            New-Item -ItemType Directory -Force $mnt | Out-Null
+            dism /Mount-Image /ImageFile:"$d\sources\boot.wim" /Index:1 /MountDir:$mnt /ReadOnly | Select-Object -Last 2
+            if ($LASTEXITCODE -ne 0) { throw "mounting boot.wim failed" }
+            try {
+              foreach ($f in @("backupzit-agent.exe", "backupzit-recovery.exe", "backupzit-recovery.exe.manifest", "startnet.cmd")) {
+                if (-not (Test-Path "$mnt\Windows\System32\$f")) { throw "boot.wim misses System32\$f" }
+              }
+              Get-Content "$mnt\Windows\System32\startnet.cmd"
+            }
+            finally { dism /Unmount-Image /MountDir:$mnt /Discard | Select-Object -Last 1 }
+          }
+          finally { Dismount-DiskImage -ImagePath $iso | Out-Null }
+          Remove-Item $iso
 
   linux:
     name: Linux packages and release tools

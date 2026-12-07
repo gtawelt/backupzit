@@ -45,6 +45,8 @@ func classify(name string) (title, desc string, order int, primary, ok bool) {
 		return "Command line agent", "advanced: standalone program for scripts and restores without the console — not an installer", 7, false, true
 	case strings.HasPrefix(n, "backupzit-recovery-linux") && strings.HasSuffix(n, ".iso"):
 		return "Linux recovery ISO", "bootable media for restoring Linux system backups (BIOS and UEFI)", 5, false, true
+	case isWindowsRecoveryKit(n):
+		return "Windows recovery kit", "builds the Windows recovery ISO on a Windows PC (Windows PE may not be redistributed)", 5, false, true
 	case strings.HasSuffix(n, ".iso"):
 		return "Recovery ISO", "bootable media for bare-metal restore of Windows disk images", 5, false, true
 	}
