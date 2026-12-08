@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/max-zit/backupzit/internal/agent"
 	"github.com/max-zit/backupzit/internal/imaging"
+	"github.com/max-zit/backupzit/internal/sysbackup"
 	"github.com/max-zit/backupzit/internal/uilang"
 )
 
@@ -169,12 +171,60 @@ func cmdRecovery(ctx context.Context, args []string) error {
 			fmt.Println(tf("  Disk %d: %s, %s, %d Partitionen", "  Disk %d: %s, %s, %d partitions", d.Number, d.Model, humanBytes(d.Size), len(d.Partitions)))
 		}
 	}
+	// Linux: the disks the console offers as targets of a system restore,
+	// again whenever one is connected or removed.
+	if disks, err := sysbackup.ListDisks(ctx); err == nil {
+		fmt.Println(t("Lokale Disks:", "Local disks:"))
+		printLinuxDisks(os.Stdout, disks)
+	}
 	fmt.Println()
 	fmt.Println(waitingText())
 
 	a := agent.New(cfg, slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo})), version)
+	a.OnDisksChanged = func(disks []sysbackup.BlockDisk) {
+		fmt.Println()
+		fmt.Println(t("Disks geändert:", "Disks changed:"))
+		printLinuxDisks(os.Stdout, disks)
+		fmt.Println()
+	}
 	a.VSS = false
 	a.InventoryInterval = time.Minute
 	a.Run(ctx)
 	return nil
+}
+
+// printLinuxDisks lists the disks of a Linux machine for the recovery
+// screen: device, size, model and serial, what is on it, and whether it is
+// in use (the boot stick is).
+func printLinuxDisks(w io.Writer, disks []sysbackup.BlockDisk) {
+	if len(disks) == 0 {
+		fmt.Fprintln(w, t("  keine gefunden", "  none found"))
+	}
+	for _, d := range disks {
+		var info []string
+		if name := strings.TrimSpace(d.Model + " " + d.Serial); name != "" {
+			info = append(info, name)
+		}
+		if d.Bus != "" {
+			info = append(info, d.Bus)
+		}
+		switch {
+		case d.Empty():
+			info = append(info, t("leer", "empty"))
+		default:
+			var content []string
+			if d.Table != "" {
+				content = append(content, strings.ToUpper(d.Table))
+			}
+			if d.Partitions > 0 {
+				content = append(content, tf("%d Partitionen", "%d partitions", d.Partitions))
+			}
+			content = append(content, d.FileSystems...)
+			info = append(info, strings.Join(content, " "))
+		}
+		if d.InUse() {
+			info = append(info, tf("in Benutzung: %s", "in use: %s", strings.Join(d.Mounts, " ")))
+		}
+		fmt.Fprintf(w, "  %-14s %10s  %s\n", d.Path, humanBytes(d.Size), strings.Join(info, ", "))
+	}
 }

@@ -21,6 +21,10 @@ type systemDetails struct {
 		Table      string `json:"table"`
 		Partitions int    `json:"partitions"`
 		Root       bool   `json:"root"`
+		// 0.71.3 and newer (runinfo.SystemDisk).
+		Model   string   `json:"model"`
+		Devices []string `json:"devices"`
+		VGs     []string `json:"vgs"`
 	} `json:"disks"`
 	FileSystems []struct {
 		Device     string `json:"device"`
@@ -90,8 +94,14 @@ func (s *Store) QueueSystemRestore(ctx context.Context, backupRunID, agentID int
 		if len(o.Disks) > 0 && agentOlder(a, agentcap.SystemDisks) {
 			return 0, fmt.Errorf("the agent on %s (%s) restores only one disk per system restore; update it to %s or newer, or leave the further disks empty", a.Hostname, a.Version, agentcap.SystemDisks)
 		}
+		if err := checkReportedTarget(a, o.Device); err != nil {
+			return 0, err
+		}
 		seen := map[string]bool{o.Device: true}
 		for name, dev := range o.Disks {
+			if err := checkReportedTarget(a, dev); err != nil {
+				return 0, err
+			}
 			if name == "" || strings.ContainsAny(name, "/ \t\n") || !validDevice(dev) {
 				return 0, fmt.Errorf("enter the target of disk %s as a device path, e.g. /dev/sdc", name)
 			}

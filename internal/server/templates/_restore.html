@@ -49,18 +49,29 @@ page data; .Data holds the keys built by restoreFormData. */}}
 <form method="post" action="/runs/{{.Data.Run.ID}}/restore" class="stack" data-confirm="{{T "Erase the target disk and restore the system onto it?"}}">
   {{template "restore_back" .}}
   <input type="hidden" name="kind" value="system"><input type="hidden" name="mode" value="disk">
-  {{$multi := false}}{{with .Data.System}}{{if gt (len .Disks) 1}}{{$multi = true}}{{end}}{{end}}
-  <div class="row">
-    <label>{{T "On agent"}} <small>{{T "a Linux machine with an empty disk, or the new machine booted from the Linux recovery ISO"}}</small>
-      <select name="disk_agent_id">{{range .Data.LinuxAgents}}<option value="{{.ID}}">{{.Label}}{{if .Recovery}} {{T "(recovery)"}}{{end}}</option>{{end}}</select>
-    </label>
-    <label>{{T "Target disk"}}{{if $multi}} <small>{{T "for the disk with /"}}</small>{{end}}<input name="device" placeholder="{{T "/dev/sdb"}}" required></label>
-  </div>
-  {{if $multi}}
-  <p class="muted small">{{T "The system had several disks. Enter a target for each further disk to restore it as well; disks left empty are not restored and the system boots without them."}}</p>
-  <div class="row">
-    {{range .Data.System.Disks}}{{if not .Root}}<label>{{T "Target for disk"}} {{.Name}} <small>{{bytes .Size}}</small><input type="hidden" name="extra_disk" value="{{.Name}}"><input name="extra_target" placeholder="{{T "/dev/sdc"}}"></label>{{end}}{{end}}
-  </div>{{end}}
+  <label>{{T "On agent"}} <small>{{T "a Linux machine with an empty disk, or the new machine booted from the Linux recovery ISO"}}</small>
+    <select name="disk_agent_id" data-sys-agent>{{range .Data.LinuxAgents}}<option value="{{.ID}}">{{.Label}}{{if .Recovery}} {{T "(recovery)"}}{{end}}</option>{{end}}</select>
+  </label>
+  {{range .Data.SystemTargets}}<p class="muted small" data-agent-of="{{.Agent.ID}}">{{if .Reported}}{{len .Disks}} {{T "disks reported by the agent."}} {{T "A disk connected later shows up after reloading the page."}}{{else}}{{T "This agent does not report its disks; enter the device paths, or update the agent to 0.71.3 or newer to choose from a list."}}{{end}}</p>{{end}}
+  {{if gt (len .Data.SystemRows) 1}}<p class="muted small">{{T "Choose a target disk for each disk of the backup. Disks left at “not restored” are skipped and the system boots without them."}}</p>{{end}}
+  <div class="table-wrap"><table class="sys-targets">
+    <tr><th>{{T "Disk of the backup"}}</th><th>{{T "Contents"}}</th><th>{{T "Target disk"}}</th></tr>
+    {{range .Data.SystemRows}}{{$row := .}}<tr>
+      <td>{{if .Name}}<span class="mono">{{.Name}}</span>{{else}}—{{end}}{{if .Root}} <span class="badge">{{T "with /"}}</span>{{end}}
+        <div class="muted small">{{if .Size}}{{bytes .Size}} · {{end}}{{T "Partition table"}}: {{if eq .Table "none"}}{{T "none"}}{{else}}{{upper .Table}}{{end}}{{with .Model}} · {{.}}{{end}}</div></td>
+      <td>{{range .FileSystems}}<div class="nowrap"><span class="mono">{{.Device}}</span> {{.Type}}{{with .MountPoint}} <span class="mono">{{.}}</span>{{end}}</div>{{end}}{{with .VGs}}<div class="muted small">{{T "LVM volume groups"}}: {{join . ", "}}</div>{{end}}</td>
+      <td>{{if not .Root}}<input type="hidden" name="extra_disk" value="{{.Name}}">{{end}}
+        {{range .Cells}}<div data-agent-of="{{.AgentID}}">{{if .Reported}}{{$c := .}}
+          <select name="{{.Field}}" data-need="{{.Need}}" data-dup="{{T "This disk is already the target of another disk."}}">
+            <option value="">{{if .Root}}{{T "— choose a disk —"}}{{else}}{{T "— not restored —"}}{{end}}</option>
+            {{range .Disks}}<option value="{{.Path}}" data-size="{{.Size}}"{{if not .Empty}} data-holds{{end}} {{if or .InUse .ReadOnly}}disabled{{else if eq .Path $c.Pick}}selected{{end}}>{{.Path}} · {{bytes .Size}}{{with .Model}} · {{.}}{{end}}{{with .Serial}} · {{.}}{{end}}{{if .InUse}} · {{T "in use"}}: {{join .Mounts ", "}}{{else if .ReadOnly}} · {{T "read-only"}}{{else if .Empty}} · {{T "empty"}}{{else}} · {{T "holds data"}}{{with .FileSystems}} ({{join . ", "}}){{end}}{{end}}{{if lt .Size $c.Need}} · {{T "smaller than the original"}}{{end}}</option>{{end}}
+          </select>
+          <small class="warn-text" data-small-warn hidden>{{T "Smaller than the original: the last partition is shrunk, its data must fit."}}</small>
+          <small class="warn-text" data-data-warn hidden>{{T "Holds data, which is erased."}}</small>
+        {{else}}<input name="{{.Field}}" placeholder="{{if .Root}}{{T "/dev/sdb"}}{{else}}{{T "/dev/sdc"}}{{end}}">{{end}}</div>{{end}}
+      </td></tr>{{end}}
+  </table></div>
+  {{with .Data.SystemOther}}<p class="muted small">{{T "On the disk of their volume group:"}} {{range $i, $f := .}}{{if $i}}, {{end}}<span class="mono">{{$f.Device}}</span> {{$f.Type}}{{with $f.MountPoint}} {{.}}{{end}}{{end}}</p>{{end}}
   <label class="check"><input type="checkbox" name="new_hardware"> {{T "Different hardware"}} <small>{{T "adapt network settings bound to MAC addresses and rebuild the initramfs"}}</small></label>
   <label class="check"><input type="checkbox" name="confirm_erase" required> {{T "I understand that all data on the target disk will be destroyed"}}</label>
   <div><button class="danger">{{T "Restore system"}}</button></div>

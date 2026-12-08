@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/max-zit/backupzit/internal/sysbackup"
 	"github.com/max-zit/backupzit/internal/uilang"
 	"github.com/max-zit/backupzit/internal/uilang/uilangtest"
 )
@@ -124,5 +125,29 @@ func TestConfirmedNeverTakesNo(t *testing.T) {
 		if !strings.Contains(fmt.Sprintf(q, yesLetter()), "["+yesLetter()+"/") {
 			t.Errorf("%s: the question does not show the yes letter: %q", l, q)
 		}
+	}
+}
+
+// The recovery screen lists the Linux disks with what is on them and
+// whether they are in use.
+func TestPrintLinuxDisks(t *testing.T) {
+	withLang(t, "en")
+	var b strings.Builder
+	printLinuxDisks(&b, []sysbackup.BlockDisk{
+		{Name: "sda", Path: "/dev/sda", Size: 64 << 30, Model: "Virtual Disk", Serial: "S1", Table: "gpt", Partitions: 3, FileSystems: []string{"vfat", "ext4"}},
+		{Name: "sdb", Path: "/dev/sdb", Size: 32 << 30},
+		{Name: "sdc", Path: "/dev/sdc", Size: 8 << 30, Model: "Stick", Bus: "usb", Table: "dos", Partitions: 1, FileSystems: []string{"iso9660"}, Mounts: []string{"/run/live/medium"}},
+	})
+	want := "  /dev/sda         64.0 GiB  Virtual Disk S1, GPT 3 partitions vfat ext4\n" +
+		"  /dev/sdb         32.0 GiB  empty\n" +
+		"  /dev/sdc          8.0 GiB  Stick, usb, DOS 1 partitions iso9660, in use: /run/live/medium\n"
+	if b.String() != want {
+		t.Errorf("got\n%s\nwant\n%s", b.String(), want)
+	}
+	withLang(t, "de")
+	b.Reset()
+	printLinuxDisks(&b, nil)
+	if b.String() != "  keine gefunden\n" {
+		t.Errorf("de, none: %q", b.String())
 	}
 }

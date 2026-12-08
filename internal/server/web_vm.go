@@ -120,10 +120,18 @@ func (s *Server) handleSystemRestore(w http.ResponseWriter, r *http.Request, run
 			redirectErr(w, r, back, errors.New("confirm that the target disk will be erased"))
 			return
 		}
-		o.Device = r.FormValue("device")
+		agentID = formID(r, "disk_agent_id")
+		// The form has the target fields once per agent (device_<id>,
+		// extra_target_<id>), so it works without the script that shows
+		// only the chosen agent's; the plain names are the older form's.
+		suffix := ""
+		if _, ok := r.Form[fmt.Sprintf("device_%d", agentID)]; ok {
+			suffix = fmt.Sprintf("_%d", agentID)
+		}
+		o.Device = r.FormValue("device" + suffix)
 		// Further disks of the backup: pairs of extra_disk (source disk
 		// name) and extra_target (empty: not restored).
-		names, targets := r.Form["extra_disk"], r.Form["extra_target"]
+		names, targets := r.Form["extra_disk"], r.Form["extra_target"+suffix]
 		for i := 0; i < len(names) && i < len(targets); i++ {
 			if t := strings.TrimSpace(targets[i]); t != "" {
 				if o.Disks == nil {
@@ -133,7 +141,6 @@ func (s *Server) handleSystemRestore(w http.ResponseWriter, r *http.Request, run
 			}
 		}
 		o.NewHardware = r.FormValue("new_hardware") == "on"
-		agentID = formID(r, "disk_agent_id")
 	case "pve-vm":
 		o.Storage, o.Name, o.Bridge = r.FormValue("storage"), r.FormValue("name"), strings.TrimSpace(r.FormValue("bridge"))
 		o.VMID = -1
