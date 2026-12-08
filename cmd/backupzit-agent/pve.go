@@ -209,16 +209,12 @@ func cmdPVEFiles(ctx context.Context, cmd string, args []string) error {
 	if err != nil {
 		return err
 	}
-	rd, size, d, err := vmfs.GuestDisk(ctx, r, sn, *vmid, *disk)
-	if err != nil {
-		return err
-	}
-	vols, err := vmfs.Volumes(rd, size)
+	vols, d, err := vmfs.GuestVolumes(ctx, r, sn, *vmid, *disk)
 	if err != nil {
 		return err
 	}
 	if cmd == "ls" && fs.NArg() == 1 && *volume == "" {
-		fmt.Printf("guest %d disk %s (%s):\n", *vmid, d.Key, humanBytes(uint64(size))) // #nosec G115 -- sizes for display, not negative
+		fmt.Printf("guest %d disk %s (%s):\n", *vmid, d.Key, humanBytes(d.Size))
 		for _, v := range vols {
 			fmt.Printf("  %-22s %10s  %-5s %s %s\n", v.ID, humanBytes(uint64(v.Size)), v.FS, v.Name, v.Label) // #nosec G115 -- sizes for display, not negative
 		}

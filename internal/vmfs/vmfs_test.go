@@ -88,7 +88,8 @@ func TestLVReader(t *testing.T) {
 		pv[i] = byte(i)
 	}
 	// Two segments of 8 bytes: LV 0-7 -> PV 40-47, LV 8-15 -> PV 8-15.
-	l := &lvReader{pv: bytes.NewReader(pv), segs: []segment{{0, 8, 40}, {8, 8, 8}}, size: 16}
+	r := bytes.NewReader(pv)
+	l := &lvReader{segs: []segment{{start: 0, length: 8, areas: []area{{r, 40}}}, {start: 8, length: 8, areas: []area{{r, 8}}}}, size: 16}
 	b := make([]byte, 16)
 	if n, err := l.ReadAt(b, 0); n != 16 || err != nil {
 		t.Fatalf("read %d %v", n, err)

@@ -1170,7 +1170,7 @@
   "Page %d of %s": "Sayfa %d / %s",
   "Paid support by MaxZit: open a ticket in the customer portal": "MaxZit ücretli destek: müşteri portalında bir talep açın",
   "Part of the job for several agents": "Birden çok aracı için işin parçası",
-  "Partition or volume)": "Bölüm veya birim)",
+  "Partition or volume": "Bölüm veya birim",
   "Passphrase": "Parola ifadesi",
   "Password": "Parola",
   "Password changed; the user was signed out everywhere and their API tokens were revoked.": "Parola değiştirildi; kullanıcının tüm oturumları kapatıldı ve API belirteçleri iptal edildi.",
