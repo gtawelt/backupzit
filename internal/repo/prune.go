@@ -24,7 +24,7 @@ type PruneOptions struct {
 	Progress func(msg string)
 	// Step reports the counted steps for a progress display: PruneRead
 	// while the backups are read, PruneRepack with packs done of total,
-	// PruneDelete with packs deleted of total.
+	// PruneDelete with packs deleted of total. Calls do not overlap.
 	Step func(step string, done, total int)
 	// RepackFor bounds the time spent repacking: packs not done by then
 	// stay as they are for a later prune (counted in PacksPartlyUsed and
@@ -319,8 +319,12 @@ func (r *Repository) prune(ctx context.Context, opts PruneOptions) (*PruneStats,
 			opts.Progress(fmt.Sprintf(f, a...))
 		}
 	}
+	// One call at a time: the deletes report from several goroutines.
+	var stepMu sync.Mutex
 	step := func(name string, done, total int) {
 		if opts.Step != nil {
+			stepMu.Lock()
+			defer stepMu.Unlock()
 			opts.Step(name, done, total)
 		}
 	}
