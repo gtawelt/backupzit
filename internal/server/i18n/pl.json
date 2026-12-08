@@ -2691,5 +2691,19 @@
   "Uploads limited to %s MB/s from now on": "Wysyłanie od teraz ograniczone do %s MB/s",
   "Console address for SAML": "Adres konsoli dla SAML",
   "the address the identity provider knows the console by; the entity ID and the assertion consumer service are made from it. Empty: for a new set-up the address of this page, for an existing one the address of its first accepted sign-in.": "adres, pod którym dostawca tożsamości zna konsolę; na jego podstawie tworzone są identyfikator jednostki i usługa odbioru asercji. Puste: przy nowej konfiguracji adres tej strony, przy istniejącej adres jej pierwszego zaakceptowanego logowania.",
-  "the console address for single sign-on must be like https://backup.example.com or https://backup.example.com:8443, without a path": "adres konsoli dla logowania jednokrotnego musi mieć postać https://backup.example.com lub https://backup.example.com:8443, bez ścieżki"
+  "the console address for single sign-on must be like https://backup.example.com or https://backup.example.com:8443, without a path": "adres konsoli dla logowania jednokrotnego musi mieć postać https://backup.example.com lub https://backup.example.com:8443, bez ścieżki",
+  "Delete this restore point": "Usuń ten punkt przywracania",
+  "Delete this restore point? It cannot be restored afterwards.": "Usunąć ten punkt przywracania? Nie będzie można go potem przywrócić.",
+  "Deletes this backup on the storage and frees the space only it uses; the job's other backups stay. A VM backup that holds several VMs is deleted with all of them. Database backups of an existing job stay until the job's retention removes them, so the log chain stays restorable.": "Usuwa tę kopię z magazynu i zwalnia miejsce zajmowane tylko przez nią; pozostałe kopie zadania zostają. Kopia VM zawierająca kilka maszyn jest usuwana razem z nimi wszystkimi. Kopie baz danych istniejącego zadania zostają, aż usunie je retencja zadania, aby łańcuch logów dało się przywrócić.",
+  "The console cannot reach this storage itself (a disk of an agent's computer, SSH key sign-in or reachable by agents only): the agent that backs up to it deletes the restore points, which needs that agent online.": "Konsola nie łączy się z tym magazynem sama (dysk komputera agenta, logowanie kluczem SSH lub dostęp tylko dla agentów): punkty przywracania usuwa agent, który wykonuje tam kopie, więc musi być online.",
+  "Tick restore points to delete them. A restore point that also holds other VMs of the same run is deleted as a whole, with the backups of those VMs, which the list names.": "Zaznacz punkty przywracania, aby je usunąć. Punkt przywracania zawierający też inne VM z tego samego uruchomienia jest usuwany w całości, z kopiami tych VM, które lista wymienia.",
+  "deleting it also deletes the backups of %s": "usunięcie go usuwa też kopie %s",
+  "Lists the backups on this storage by computer and job: tick restore points to delete them.": "Pokazuje kopie w tym magazynie według komputera i zadania: zaznacz punkty przywracania, aby je usunąć.",
+  "Lists the VM backups on this storage by VM: tick restore points to delete them.": "Pokazuje kopie VM w tym magazynie według VM: zaznacz punkty przywracania, aby je usunąć.",
+  "Delete VM backups": "Usuń kopie VM",
+  "The agent that backs up to this storage deletes the restore points; its run under Activity shows the result.": "Agent wykonujący kopie do tego magazynu usuwa punkty przywracania; jego uruchomienie w Aktywności pokazuje wynik.",
+  "a restore point is no longer there": "punkt przywracania już nie istnieje",
+  "the agent on %s (%s) cannot delete restore points yet; update it to %s or newer": "agent na %s (%s) nie potrafi jeszcze usuwać punktów przywracania; zaktualizuj go do %s lub nowszej",
+  "no agent that backs up to this storage is left to delete the restore points there": "nie ma już agenta wykonującego kopie do tego magazynu, który mógłby usunąć tam punkty przywracania",
+  "Delete restore points": "Usuwanie punktów przywracania"
 }

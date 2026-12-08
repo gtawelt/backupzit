@@ -2582,8 +2582,11 @@ func TestRestoreTestPicksBackupsAndAlarms(t *testing.T) {
 	if r := test("manual"); r.SnapshotID != backups[2] {
 		t.Errorf("manual test took %s, not the newest backup %s", r.SnapshotID, backups[2])
 	}
+	// The pick is uniformly random (ORDER BY random()): 14 tries missed one
+	// of 3 backups about once in 100 runs; 60 tries miss one about once in
+	// 10^10, and the loop stops as soon as all were seen.
 	seen := map[string]bool{}
-	for i := 0; i < 14 && len(seen) < len(backups); i++ {
+	for i := 0; i < 60 && len(seen) < len(backups); i++ {
 		seen[test("schedule").SnapshotID] = true
 	}
 	if len(seen) < len(backups) {

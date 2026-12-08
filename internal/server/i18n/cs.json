@@ -2691,5 +2691,19 @@
   "Uploads limited to %s MB/s from now on": "Odesílání od nynějška omezeno na %s MB/s",
   "Console address for SAML": "Adresa konzole pro SAML",
   "the address the identity provider knows the console by; the entity ID and the assertion consumer service are made from it. Empty: for a new set-up the address of this page, for an existing one the address of its first accepted sign-in.": "adresa, pod kterou poskytovatel identity konzoli zná; vychází z ní ID entity i služba příjmu asercí. Prázdné: u nového nastavení adresa této stránky, u stávajícího adresa jeho prvního přijatého přihlášení.",
-  "the console address for single sign-on must be like https://backup.example.com or https://backup.example.com:8443, without a path": "adresa konzole pro jednotné přihlášení musí mít tvar https://backup.example.com nebo https://backup.example.com:8443, bez cesty"
+  "the console address for single sign-on must be like https://backup.example.com or https://backup.example.com:8443, without a path": "adresa konzole pro jednotné přihlášení musí mít tvar https://backup.example.com nebo https://backup.example.com:8443, bez cesty",
+  "Delete this restore point": "Smazat tento bod obnovení",
+  "Delete this restore point? It cannot be restored afterwards.": "Smazat tento bod obnovení? Potom ho už nepůjde obnovit.",
+  "Deletes this backup on the storage and frees the space only it uses; the job's other backups stay. A VM backup that holds several VMs is deleted with all of them. Database backups of an existing job stay until the job's retention removes them, so the log chain stays restorable.": "Smaže tuto zálohu na úložišti a uvolní místo, které používá jen ona; ostatní zálohy úlohy zůstanou. Záloha VM s více VM se smaže se všemi. Zálohy databází existující úlohy zůstanou, dokud je neodstraní její uchovávání, aby řetězec logů zůstal obnovitelný.",
+  "The console cannot reach this storage itself (a disk of an agent's computer, SSH key sign-in or reachable by agents only): the agent that backs up to it deletes the restore points, which needs that agent online.": "Konzole toto úložiště sama nedosáhne (disk počítače agenta, přihlášení klíčem SSH nebo dostupné jen agentům): body obnovení smaže agent, který tam zálohuje, a musí být online.",
+  "Tick restore points to delete them. A restore point that also holds other VMs of the same run is deleted as a whole, with the backups of those VMs, which the list names.": "Zaškrtněte body obnovení, které chcete smazat. Bod obnovení, který obsahuje i jiné VM stejného běhu, se smaže celý, se zálohami těchto VM, které seznam uvádí.",
+  "deleting it also deletes the backups of %s": "jeho smazáním se smažou i zálohy %s",
+  "Lists the backups on this storage by computer and job: tick restore points to delete them.": "Zobrazí zálohy na tomto úložišti podle počítače a úlohy: zaškrtněte body obnovení, které chcete smazat.",
+  "Lists the VM backups on this storage by VM: tick restore points to delete them.": "Zobrazí zálohy VM na tomto úložišti podle VM: zaškrtněte body obnovení, které chcete smazat.",
+  "Delete VM backups": "Smazat zálohy VM",
+  "The agent that backs up to this storage deletes the restore points; its run under Activity shows the result.": "Agent, který zálohuje na toto úložiště, smaže body obnovení; jeho běh v části Aktivita ukazuje výsledek.",
+  "a restore point is no longer there": "bod obnovení už neexistuje",
+  "the agent on %s (%s) cannot delete restore points yet; update it to %s or newer": "agent na %s (%s) zatím neumí mazat body obnovení; aktualizujte ho na %s nebo novější",
+  "no agent that backs up to this storage is left to delete the restore points there": "nezbyl žádný agent, který zálohuje na toto úložiště a mohl by tam smazat body obnovení",
+  "Delete restore points": "Smazání bodů obnovení"
 }

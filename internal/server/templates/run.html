@@ -329,5 +329,16 @@
   {{template "restore_image" $}}
 </div>
 {{end}}
+
+{{if and $.Data.DeletePoint ($.Me.Can "storage")}}
+<details class="panel" id="delete-point">
+  <summary><b>{{T "Delete this restore point"}}</b></summary>
+  <form method="post" action="/runs/{{.ID}}/delete-point" class="stack" data-confirm="{{T "Delete this restore point? It cannot be restored afterwards."}}">
+    <p class="muted small">{{T "Deletes this backup on the storage and frees the space only it uses; the job's other backups stay. A VM backup that holds several VMs is deleted with all of them. Database backups of an existing job stay until the job's retention removes them, so the log chain stays restorable."}}</p>
+    {{template "reauth" $.Me}}
+    <div class="actions"><button class="danger">{{T "Delete this restore point"}}</button></div>
+  </form>
+</details>
+{{end}}
 {{end}}
 {{end}}

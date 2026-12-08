@@ -21,8 +21,9 @@ import (
 
 // #73: the storage page lists every VM with restore points, marks VMs no
 // job backs up any more (also on the dashboard), and deletes restore
-// points that hold only one VM; a point shared with other VMs stays while
-// its job exists (#79: with the job gone it goes, with all its VMs).
+// points; a point shared with other VMs goes as a whole, with all its VMs,
+// which the page names (#79: with the job gone; since 0.71.3 also while
+// the job exists).
 func TestStorageVMs(t *testing.T) {
 	e := setup(t)
 	ctx := e.ctx
@@ -115,7 +116,7 @@ func TestStorageVMs(t *testing.T) {
 		return b
 	}
 	b := page()
-	for _, want := range []string{"web", "db", "old-erp", "1 VMs without a job", "also holds 1 other VMs"} {
+	for _, want := range []string{"web", "db", "old-erp", "1 VMs without a job", "deleting it also deletes the backups of db"} {
 		if !strings.Contains(b, want) && !strings.Contains(b, strings.Replace(want, "VMs", "VM", 1)) {
 			t.Errorf("page lacks %q", want)
 		}
@@ -128,8 +129,8 @@ func TestStorageVMs(t *testing.T) {
 			t.Errorf("no checkbox for %s, which holds one VM", name)
 		}
 	}
-	if strings.Contains(b, fmt.Sprintf(`name="run" value="%d"`, runOf["both"])) {
-		t.Error("a restore point of two VMs can be ticked")
+	if !strings.Contains(b, fmt.Sprintf(`name="run" value="%d"`, runOf["both"])) {
+		t.Error("a restore point of two VMs of an existing job cannot be ticked")
 	}
 	_, _, dash := admin.do("GET", "/", nil)
 	if !strings.Contains(dash, "belong to no job") || !strings.Contains(dash, "old-erp") {
@@ -143,9 +144,6 @@ func TestStorageVMs(t *testing.T) {
 		}
 		_, loc, _ := admin.do("POST", fmt.Sprintf("/targets/%d/vms/delete", targetID), form)
 		return loc
-	}
-	if loc := del(runOf["both"]); !strings.Contains(loc, "err=") {
-		t.Errorf("deleting a shared restore point: %s", loc)
 	}
 	form := url.Values{"vm": {"old-erp"}, "run": {fmt.Sprint(runOf["old1"])}, "reauth_password": {"wrong"}}
 	if _, loc, _ := admin.do("POST", fmt.Sprintf("/targets/%d/vms/delete", targetID), form); !strings.Contains(loc, "err=") {
@@ -191,13 +189,13 @@ func TestStorageVMs(t *testing.T) {
 	if run, _ := e.store.GetRun(ctx, runOf["old1"]); !run.Expired {
 		t.Error("the run of a deleted restore point is not marked expired")
 	}
-	// The job's selection no longer has db: db has no job now, but its only
-	// restore point also holds web, so it cannot be deleted from here.
+	// The job's selection no longer has db: db has no job now; its only
+	// restore point also holds web and goes with web.
 	if _, err := e.pool.Exec(ctx, `UPDATE jobs SET paths='{101}' WHERE id=$1`, job1); err != nil {
 		t.Fatal(err)
 	}
-	if b := page(); strings.Count(b, ">no job<") != 1 || strings.Contains(b, fmt.Sprintf(`name="run" value="%d"`, runOf["both"])) {
-		t.Error("db without a job: not marked, or its shared point can be ticked")
+	if b := page(); strings.Count(b, ">no job<") != 1 || !strings.Contains(b, fmt.Sprintf(`name="run" value="%d"`, runOf["both"])) {
+		t.Error("db without a job: not marked, or its shared point cannot be ticked")
 	}
 	// A viewer sees the list but no delete form.
 	if _, err := e.store.CreateUser(ctx, server.User{Username: "viewer1", DisplayName: "Viewer", Role: "viewer"}, "viewer-pass-123"); err != nil {
@@ -230,8 +228,8 @@ func TestStorageVMs(t *testing.T) {
 	backup("pair", job3, app1, app2)
 	_ = r.Close()
 	box := func(name string) string { return fmt.Sprintf(`name="run" value="%d"`, runOf[name]) }
-	if b := page(); strings.Contains(b, box("pair")) {
-		t.Error("a shared restore point of an existing job can be ticked")
+	if b := page(); strings.Count(b, box("pair")) != 2 {
+		t.Error("a shared restore point of an existing job cannot be ticked under each of its VMs")
 	}
 	if err := e.store.DeleteJob(ctx, job3); err != nil {
 		t.Fatal(err)
@@ -240,9 +238,7 @@ func TestStorageVMs(t *testing.T) {
 	if strings.Count(b, box("pair")) != 2 || !strings.Contains(b, "deleting it also deletes the backups of app2") || !strings.Contains(b, "deleting it also deletes the backups of app1") {
 		t.Errorf("the shared point of a deleted job: %d checkboxes, VMs named %v", strings.Count(b, box("pair")), strings.Contains(b, "deletes the backups of app2"))
 	}
-	if strings.Contains(b, box("both")) {
-		t.Error("a shared restore point of an existing job can be ticked")
-	}
+
 	form = url.Values{"run": {fmt.Sprint(runOf["pair"])}, "reauth_password": {"admin-pass-123"}}
 	if _, loc, _ := admin.do("POST", fmt.Sprintf("/targets/%d/vms/delete", targetID), form); !strings.Contains(loc, "msg=") {
 		t.Fatalf("delete the shared point of a deleted job: %s", loc)
@@ -268,6 +264,32 @@ func TestStorageVMs(t *testing.T) {
 	}
 	if run, _ := e.store.GetRun(ctx, runOf["both"]); run.Expired {
 		t.Error("the shared point of the existing job went too")
+	}
+
+	// 0.71.3: the shared point of the existing job goes as a whole too,
+	// with web and db.
+	form = url.Values{"run": {fmt.Sprint(runOf["both"])}, "reauth_password": {"admin-pass-123"}}
+	if _, loc, _ := admin.do("POST", fmt.Sprintf("/targets/%d/vms/delete", targetID), form); !strings.Contains(loc, "msg=") {
+		t.Fatalf("delete the shared point of an existing job: %s", loc)
+	}
+	result, deadline = "", time.Now().Add(30*time.Second)
+	for result == "" && time.Now().Before(deadline) {
+		entries, _ := e.store.ListAudit(ctx, 50)
+		for _, x := range entries {
+			if x.Action == "storage.vm_backups" && strings.HasPrefix(x.Detail, "db, web,") {
+				result = x.Detail
+			}
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if !strings.Contains(result, "deleted 1 restore points, freed") {
+		t.Fatalf("result %q", result)
+	}
+	if run, _ := e.store.GetRun(ctx, runOf["both"]); !run.Expired {
+		t.Error("the run of the deleted shared point is not marked expired")
+	}
+	if run, _ := e.store.GetRun(ctx, runOf["web1"]); run.Expired {
+		t.Error("deleting the shared point removed another restore point of web")
 	}
 }
 

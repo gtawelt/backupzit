@@ -207,7 +207,7 @@ func (s *Server) handleTargetBackups(w http.ResponseWriter, r *http.Request, use
 		return
 	}
 	s.render(w, r, "target_backups", pageData{Title: "Backups", Nav: "targets", User: user, Data: map[string]any{
-		"Target": t, "Backups": list, "NoJob": noJob, "Deletable": vmDeleteRefusal(t) == "", "Empty": empty}})
+		"Target": t, "Backups": list, "NoJob": noJob, "Deletable": true, "ViaAgent": vmDeleteRefusal(t) != "", "RepoDeletable": vmDeleteRefusal(t) == "", "Empty": empty}})
 }
 
 // backupDelete is the request to delete restore points of a job (also the
@@ -225,10 +225,6 @@ func (s *Server) handleTargetBackupsDelete(w http.ResponseWriter, r *http.Reques
 	t, err := s.store.GetTarget(ctx, id)
 	if err != nil {
 		http.NotFound(w, r)
-		return
-	}
-	if why := vmDeleteRefusal(t); why != "" {
-		redirectErr(w, r, back, errors.New(l.T("The console cannot delete backups here: %s.", l.T(why))))
 		return
 	}
 	_ = r.ParseForm()
@@ -255,11 +251,12 @@ func (s *Server) handleTargetBackupsDelete(w http.ResponseWriter, r *http.Reques
 	if s.needsApproval(w, r, back, "storage.backup_delete", id, fmt.Sprintf("%s: %s (%d)", t.Name, d.Job, len(d.Runs)), d) {
 		return
 	}
-	if err := s.startBackupDelete(ctx, t, d, user, s.guard.ClientIP(r)); err != nil {
-		redirectErr(w, r, back, errors.New(l.T(err.Error())))
+	msg, err := s.startBackupDelete(ctx, t, d, user, s.guard.ClientIP(r))
+	if err != nil {
+		redirectErr(w, r, back, errors.New(errorIn(l, err)))
 		return
 	}
-	redirectMsg(w, r, back, l.T("The restore points are being deleted on the storage; the audit log shows the result."))
+	redirectMsg(w, r, back, l.T(msg))
 }
 
 // errDeleteChain: database backups of an existing job are removed by its
@@ -316,19 +313,15 @@ func (s *Store) backupDeletePoints(ctx context.Context, targetID int64, d backup
 	return out, strings.Join(names, ", "), nil
 }
 
-// startBackupDelete removes the snapshots in the background and records
-// the result in the audit log.
-func (s *Server) startBackupDelete(ctx context.Context, t Target, d backupDelete, by, remote string) error {
+// startBackupDelete removes the snapshots (see deletePoints) and records
+// the result in the audit log. It returns the English message for the user.
+func (s *Server) startBackupDelete(ctx context.Context, t Target, d backupDelete, by, remote string) (string, error) {
 	repos, names, err := s.store.backupDeletePoints(ctx, t.ID, d)
 	if err != nil {
-		return err
+		return "", err
 	}
 	d.Job = names
-	if err := s.auditBefore(ctx, by, "storage.backup_delete", fmt.Sprintf("%s on %s: %d restore points", d.Job, t.Name, len(d.Runs)), remote); err != nil {
-		return err
-	}
-	s.deleteInBackground(t, repos, d.Job, by, remote, "storage.backups", "backups")
-	return nil
+	return s.deletePoints(ctx, t, repos, d.Job, by, remote, "storage.backup_delete", "storage.backups", "backups", len(d.Runs))
 }
 
 // executeBackupDelete carries out an approved deletion.
@@ -341,10 +334,8 @@ func (s *Server) executeBackupDelete(ctx context.Context, ap Approval) error {
 	if err := json.Unmarshal(ap.Payload, &d); err != nil {
 		return err
 	}
-	if why := vmDeleteRefusal(t); why != "" {
-		return errors.New(why)
-	}
-	return s.startBackupDelete(ctx, t, d, ap.RequestedBy, "")
+	_, err = s.startBackupDelete(ctx, t, d, ap.RequestedBy, "")
+	return err
 }
 
 // emptyRepo is a repository on a target that once held backups but has no

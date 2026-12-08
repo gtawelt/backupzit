@@ -3,8 +3,8 @@
 <h1>{{T "VM backups on %v" $t.Name}}</h1>
 <div class="panel">
   <p>{{T "Every virtual machine and container with restore points on this storage, also those whose job is gone or no longer selects them."}}{{if .Data.NoJob}} <span class="badge warning"><i></i>{{T "%d VMs without a job" .Data.NoJob}}</span>{{end}}</p>
-  <p class="muted small">{{T "A restore point that holds only this VM can be deleted here. One that also holds other VMs of the same run stays until the job's retention removes it, so the history of the other VMs is not touched."}} {{T "If that job was deleted, no retention removes it any more: then the whole restore point can be deleted here, with the backups of all VMs in it."}} <a href="/docs/storage#vms">{{T "More"}}</a></p>
-  {{if not .Data.Deletable}}<p class="muted small">{{T "The console cannot delete backups on this storage itself (a disk of an agent's computer, SSH key sign-in or reachable by agents only); the job's retention removes them."}}</p>{{end}}
+  <p class="muted small">{{T "Tick restore points to delete them. A restore point that also holds other VMs of the same run is deleted as a whole, with the backups of those VMs, which the list names."}} <a href="/docs/storage#vms">{{T "More"}}</a></p>
+  {{if .Data.ViaAgent}}<p class="muted small">{{T "The console cannot reach this storage itself (a disk of an agent's computer, SSH key sign-in or reachable by agents only): the agent that backs up to it deletes the restore points, which needs that agent online."}}</p>{{end}}
   {{if not .Data.VMs}}<p class="muted">{{T "No VM backups on this storage."}}</p>{{end}}
   <p><a href="/targets">{{T "Back to storage"}}</a></p>
 </div>
@@ -21,7 +21,7 @@
         <td><a href="/runs/{{.RunID}}">{{ts .Time}}</a>{{if .Copy}} <span class="badge muted-badge">{{T "copy"}}</span>{{end}}</td>
         <td>{{.JobName}}</td>
         <td>{{bytes .Stored}}</td>
-        <td class="muted small">{{if .Others}}{{if .JobGone}}{{T "its job was deleted; deleting it also deletes the backups of %s" (join .OtherVMs ", ")}}{{else}}{{T "also holds %d other VMs: removed with the job's retention" .Others}}{{end}}{{end}}</td>
+        <td class="muted small">{{if .Others}}{{if .JobGone}}{{T "its job was deleted; deleting it also deletes the backups of %s" (join .OtherVMs ", ")}}{{else}}{{T "deleting it also deletes the backups of %s" (join .OtherVMs ", ")}}{{end}}{{end}}</td>
       </tr>
       {{end}}
     </table></div>

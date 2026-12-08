@@ -87,6 +87,10 @@ const (
 	// before taking them out of the index; an older agent would only take
 	// them out.
 	RepairFromCopy = "0.71.0"
+	// SnapshotDelete deletes restore points for the console on storage the
+	// console cannot reach (snapshot-delete runs); an older agent fails the
+	// run as an unsupported kind, so nothing is deleted.
+	SnapshotDelete = "0.71.3"
 )
 
 // Version is a parsed version ("0.65.0") in comparable form.

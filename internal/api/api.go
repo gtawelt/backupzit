@@ -219,6 +219,13 @@ const (
 	// (Details: TargetTest). It serves storage the console cannot reach,
 	// such as a NAS on a customer's network (agents 0.60.0+, #63).
 	KindTargetTest = "target-test"
+	// KindSnapshotDelete removes the snapshots in Run.RemoveSnapshots from
+	// the repository of Run.Repository and frees the space only they used
+	// (RunResult.Forgotten lists those removed). The console deletes
+	// restore points itself where it reaches the storage; it asks the agent
+	// for a disk of the agent's computer, storage reachable by agents only
+	// and SFTP with key sign-in.
+	KindSnapshotDelete = "snapshot-delete"
 )
 
 // TargetTest is the result of a target-test run that passed; a failed one
@@ -272,6 +279,8 @@ type Run struct {
 	// KeepSnapshots are never removed by retention or by a repair: VMs run from them
 	// (instant recovery).
 	KeepSnapshots []string `json:"keep_snapshots,omitempty"`
+	// RemoveSnapshots: the snapshots a KindSnapshotDelete run removes.
+	RemoveSnapshots []string `json:"remove_snapshots,omitempty"`
 	// RecentStats are the statistics of the job's last clean backups (newest
 	// first, 0.62): the agent compares the new backup with them before it
 	// applies Retention and skips retention when the backup looks like
