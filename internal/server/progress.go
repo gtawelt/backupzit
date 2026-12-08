@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -27,6 +28,9 @@ type progressEntry struct {
 	// bytes done over the last minutes, for the speed (#75).
 	movedAt time.Time
 	samples []progressSample
+	// stageSamples are StageDone over the last minutes, for the time left
+	// of a counted step (freeing space: packs rewritten).
+	stageSamples []progressSample
 	// stallNoted: the run was handed to noteCopyStalls once.
 	stallNoted bool
 }
@@ -63,13 +67,16 @@ func (p *liveProgress) set(agentID int64, list []api.RunProgress, now time.Time)
 			if x.Done >= e.Done && x.Total == e.Total {
 				n.samples = e.samples
 			}
+			if x.Stage == e.Stage && x.StageTotal == e.StageTotal && x.StageDone >= e.StageDone {
+				n.stageSamples = e.stageSamples
+			}
 		}
-		n.samples = append(n.samples, progressSample{now, x.Done})
-		cut := 0
-		for cut < len(n.samples)-2 && now.Sub(n.samples[cut].at) > speedWindow {
-			cut++
+		n.samples = window(append(n.samples, progressSample{now, x.Done}), now)
+		if x.Stage != "" {
+			n.stageSamples = window(append(n.stageSamples, progressSample{now, x.StageDone}), now)
+		} else {
+			n.stageSamples = nil
 		}
-		n.samples = append([]progressSample(nil), n.samples[cut:]...)
 		p.m[x.RunID] = n
 	}
 	for id, e := range p.m {
@@ -78,6 +85,35 @@ func (p *liveProgress) set(agentID int64, list []api.RunProgress, now time.Time)
 		}
 	}
 }
+
+// window keeps the samples of the last speedWindow (at least two).
+func window(samples []progressSample, now time.Time) []progressSample {
+	cut := 0
+	for cut < len(samples)-2 && now.Sub(samples[cut].at) > speedWindow {
+		cut++
+	}
+	return append([]progressSample(nil), samples[cut:]...)
+}
+
+// stageLeft is the time left of a counted step (StageDone of StageTotal)
+// at its pace over the last minutes; false while not known.
+func (e progressEntry) stageLeft() (time.Duration, bool) {
+	if len(e.stageSamples) < 2 || e.StageTotal == 0 || e.StageDone >= e.StageTotal {
+		return 0, false
+	}
+	first, last := e.stageSamples[0], e.stageSamples[len(e.stageSamples)-1]
+	secs := last.at.Sub(first.at).Seconds()
+	if secs < 20 || last.done <= first.done {
+		return 0, false
+	}
+	rate := float64(last.done-first.done) / secs
+	return time.Duration(float64(e.StageTotal-e.StageDone) / rate * float64(time.Second)), true
+}
+
+// pruning tells whether a run frees space after its data (stages
+// "prune-read", "prune-repack", "prune-delete"): the data's 100 % is over,
+// the step's own count is the progress.
+func pruning(stage string) bool { return strings.HasPrefix(stage, "prune-") }
 
 // maxProgress is how many runs one poll reports the progress of (an agent
 // runs a few at once).
@@ -171,6 +207,13 @@ type apiRunProgress struct {
 	BytesPerSec *uint64   `json:"bytes_per_sec,omitempty"`
 	ETASeconds  int64     `json:"eta_s,omitempty"`
 	ReportedAt  time.Time `json:"reported_at"`
+	// Stage is a step after the data with its own count: "prune-read",
+	// "prune-repack" and "prune-delete" free space (packs), "locks"
+	// extends object locks. While a run frees space, Percent and
+	// ETASeconds are those of the step.
+	Stage      string `json:"stage,omitempty"`
+	StageDone  uint64 `json:"stage_done,omitempty"`
+	StageTotal uint64 `json:"stage_total,omitempty"`
 }
 
 // apiProgress is the progress of a running run, nil when its agent has not
@@ -180,7 +223,7 @@ func (s *Server) apiProgress(ctx context.Context, r Run) *apiRunProgress {
 		return nil
 	}
 	e, ok := s.live.get(r.AgentID, r.ID)
-	if !ok || (e.Done == 0 && e.Total == 0 && e.Files == 0) {
+	if !ok || (e.Done == 0 && e.Total == 0 && e.Files == 0 && e.Stage == "") {
 		return nil
 	}
 	rate, known := e.restRate()
@@ -198,6 +241,16 @@ func (s *Server) apiProgress(ctx context.Context, r Run) *apiRunProgress {
 		files, bytes := s.store.lastBackupSize(ctx, *r.JobID, r.ID)
 		if pc, ok := estimatePercent(e.Files, files, e.Scanned, bytes); ok {
 			p.Percent, p.Estimated = pc, true
+		}
+	}
+	p.Stage, p.StageDone, p.StageTotal = e.Stage, e.StageDone, e.StageTotal
+	if pruning(e.Stage) {
+		p.Percent, p.Estimated, p.ETASeconds = -1, false, 0
+		if e.StageTotal > 0 {
+			p.Percent = int(min(e.StageDone*100/e.StageTotal, 100)) // #nosec G115 -- 0..100
+		}
+		if left, ok := e.stageLeft(); ok {
+			p.ETASeconds = int64(left.Seconds())
 		}
 	}
 	return p
@@ -300,6 +353,18 @@ func (s *Server) withProgress(ctx context.Context, runs []Run) []Run {
 			// that the bytes read move inside large files too (#88).
 			if r := x.rate(); r > 0 {
 				p.Speed = humanBytes(uint64(r)) + "/s"
+			}
+		}
+		if pruning(x.Stage) {
+			// The data is done; freeing space can take hours on a slow
+			// upload (Hyper-V run 28: 9,985 packs), and a bar at 100 % all
+			// that time looked stuck.
+			p.Percent, p.Estimated, p.Speed, p.Left = -1, false, "", false
+			if x.StageTotal > 0 {
+				p.Percent = int(min(x.StageDone*100/x.StageTotal, 100)) // #nosec G115 -- 0..100
+			}
+			if left, ok := x.stageLeft(); ok {
+				p.Left, p.LeftH, p.LeftM = true, int(left.Hours()), int(left.Minutes())%60
 			}
 		}
 		runs[i].Progress = p

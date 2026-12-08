@@ -223,3 +223,48 @@ func TestProgressStalledRate(t *testing.T) {
 		t.Fatalf("stalled run: known %v rate %d", known, r)
 	}
 }
+
+// Freeing space after the data shows its packs with the time left at the
+// pace of the last minutes, not the backup's 100 % and no data speed
+// (Hyper-V run 28: 1,000 packs in 22 minutes, 9,985 in all).
+func TestPruneProgressTimeLeft(t *testing.T) {
+	now := time.Date(2026, 12, 8, 14, 25, 0, 0, time.UTC)
+	s := &Server{clock: func() time.Time { return now }}
+	if err := s.loadTemplates(); err != nil {
+		t.Fatal(err)
+	}
+	tpl, _ := s.page("en", "run")
+	report := func(done uint64) {
+		s.live.set(7, []api.RunProgress{{RunID: 1, Done: 125 << 30, Total: 125 << 30, Stage: "prune-repack", StageDone: done, StageTotal: 9985}}, now)
+	}
+	show := func() (*runProgress, string) {
+		t.Helper()
+		runs := s.withProgress(context.Background(), []Run{{ID: 1, AgentID: 7, Status: "running", Kind: api.KindVMBackup}})
+		var b strings.Builder
+		if err := tpl.ExecuteTemplate(&b, "runprog", runs[0].Progress); err != nil {
+			t.Fatal(err)
+		}
+		return runs[0].Progress, b.String()
+	}
+	report(998)
+	if p, got := show(); p.Percent != 9 || p.Left || strings.Contains(got, "100%") {
+		t.Errorf("first report: %+v %s", p, got)
+	}
+	now = now.Add(2 * time.Minute)
+	report(1088) // 45 packs a minute: 8,897 left take 3 h 17 min
+	p, got := show()
+	for _, want := range []string{"Freeing space: rewriting data packs 1088 / 9985", "<b>10%</b>", "about 3 h 17 min left"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%q not in %s", want, got)
+		}
+	}
+	if p.Speed != "" {
+		t.Errorf("a data speed while freeing space: %q", p.Speed)
+	}
+	// The next step starts its own count and pace.
+	report(9985)
+	s.live.set(7, []api.RunProgress{{RunID: 1, Done: 125 << 30, Total: 125 << 30, Stage: "prune-delete", StageDone: 10, StageTotal: 9985}}, now)
+	if p, got := show(); p.Left || !strings.Contains(got, "Freeing space: deleting data packs 10 / 9985") {
+		t.Errorf("delete step: %+v %s", p, got)
+	}
+}

@@ -69,7 +69,9 @@ func (a *Agent) snapshotDelete(ctx context.Context, run api.Run) api.RunResult {
 		out.Status, out.Message = api.StatusFailed, "no restore point was deleted"
 		return out
 	}
-	st, err := r.Prune(ctx, repo.PruneOptions{Progress: func(m string) { a.log.Info("prune", "run", run.ID, "msg", m) }})
+	st, err := r.Prune(ctx, repo.PruneOptions{Progress: func(m string) { a.log.Info("prune", "run", run.ID, "msg", m) },
+		Step: a.pruneProgress(ctx)})
+	a.progressStage(ctx, "", 0, 0)
 	if err != nil {
 		out.Status = api.StatusWarning
 		out.Message = fmt.Sprintf("deleted %s; freeing the space failed: %v", count(len(out.Forgotten), "restore point", "restore points"), err)

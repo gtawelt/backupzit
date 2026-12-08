@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/max-zit/backupzit/internal/backend"
@@ -21,6 +22,15 @@ type PruneOptions struct {
 	RepackUnusedRatio float64
 	// Progress reports phases for logging.
 	Progress func(msg string)
+	// Step reports the counted steps for a progress display: PruneRead
+	// while the backups are read, PruneRepack with packs done of total,
+	// PruneDelete with packs deleted of total. Calls do not overlap.
+	Step func(step string, done, total int)
+	// RepackFor bounds the time spent repacking: packs not done by then
+	// stay as they are for a later prune (counted in PacksPartlyUsed and
+	// BytesUnusedKept). The packs with the largest unused share go first,
+	// the most space won per byte rewritten. 0 is no bound.
+	RepackFor time.Duration
 	// DryRun only plans: nothing is written or deleted, and the stats tell
 	// what a prune would do now (BytesFreed counts the repacked packs'
 	// unused data as if every repack worked). A shared lock is enough.
@@ -33,6 +43,36 @@ type PruneOptions struct {
 	// unused space inside those packs stays.
 	NoRepack bool
 }
+
+// The steps PruneOptions.Step reports.
+const (
+	PruneRead   = "read"
+	PruneRepack = "repack"
+	PruneDelete = "delete"
+)
+
+// AutoPrune is how the prune after a backup's retention reclaims space: a
+// pack is rewritten from half unused (not 0.3) and for at most 30 minutes.
+// A Hyper-V backup with retention 1 otherwise rewrote most of the
+// repository after a run (9,985 packs, hours on a 40 Mbit/s upload) while
+// the console showed 100 %. Measured on a simulated disk with 8 % scattered
+// changes per run (TestPruneRepackCost): the upload of the prune falls from
+// 8.3 % to 2.5 % of the disk per run, the repository grows from 96 % to
+// 117 % of the disk. A manual "free space" still repacks from 0.3.
+func AutoPrune(opts PruneOptions) PruneOptions {
+	opts.RepackUnusedRatio = AutoRepackRatio
+	opts.RepackFor = AutoRepackFor
+	return opts
+}
+
+// pruneNow is the clock of RepackFor (tests set it).
+var pruneNow = time.Now
+
+// The values of AutoPrune.
+const (
+	AutoRepackRatio = 0.5
+	AutoRepackFor   = 30 * time.Minute
+)
 
 // PruneStats summarises a prune run.
 type PruneStats struct {
@@ -49,7 +89,8 @@ type PruneStats struct {
 	// one); their size is in BytesUnindexed and in BytesFreed.
 	PacksUnindexed int    `json:"packs_unindexed,omitempty"`
 	BytesUnindexed uint64 `json:"bytes_unindexed,omitempty"`
-	// With NoRepack: the partly used packs kept and the unused bytes in them.
+	// With NoRepack or after RepackFor: the partly used packs kept and the unused
+	// bytes in them.
 	PacksPartlyUsed int    `json:"packs_partly_used,omitempty"`
 	BytesUnusedKept uint64 `json:"bytes_unused_kept,omitempty"`
 	// PacksSkipped packs could not be read for repacking (after the
@@ -278,6 +319,15 @@ func (r *Repository) prune(ctx context.Context, opts PruneOptions) (*PruneStats,
 			opts.Progress(fmt.Sprintf(f, a...))
 		}
 	}
+	// One call at a time: the deletes report from several goroutines.
+	var stepMu sync.Mutex
+	step := func(name string, done, total int) {
+		if opts.Step != nil {
+			stepMu.Lock()
+			defer stepMu.Unlock()
+			opts.Step(name, done, total)
+		}
+	}
 	// Prune deletes every pack the index lacks and then all old index files:
 	// with a damaged index file the index is built from pack headers, and a
 	// pack missing from it may still be needed (B11 review).
@@ -295,6 +345,7 @@ func (r *Repository) prune(ctx context.Context, opts PruneOptions) (*PruneStats,
 	r.indexMu.Unlock()
 
 	say("reading the backups")
+	step(PruneRead, 0, 0)
 	start := time.Now()
 	sns, err := r.ListSnapshots(ctx)
 	if err != nil {
@@ -411,6 +462,13 @@ func (r *Repository) prune(ctx context.Context, opts PruneOptions) (*PruneStats,
 			st.BytesRemaining += pi.totalBytes
 		}
 	}
+	// The packs with the largest unused share first: the most space won per
+	// byte rewritten when RepackFor stops the repacking early.
+	share := func(p ID) float64 {
+		pi := packs[p]
+		return float64(pi.totalBytes-pi.usedBytes) / float64(pi.totalBytes)
+	}
+	sort.SliceStable(repack, func(i, j int) bool { return share(repack[i]) > share(repack[j]) })
 	// Data backups use that is only in packs the storage no longer has: the
 	// new index would drop it silently, and another pack may still hold a
 	// copy the index does not show (M-N6), which deleting or repacking that
@@ -501,7 +559,12 @@ func (r *Repository) prune(ctx context.Context, opts PruneOptions) (*PruneStats,
 	}()
 	handled := map[ID]bool{}
 	repacked := map[BlobHandle]bool{} // blobs copied into new packs
-	stopped, inARow, step := false, 0, max(len(repack)/10, 1)
+	stopped, gaveUp, inARow, logEvery := false, false, 0, max(len(repack)/10, 1)
+	var deadline time.Time
+	if opts.RepackFor > 0 {
+		deadline = pruneNow().Add(opts.RepackFor)
+	}
+	step(PruneRepack, 0, len(repack))
 	skip := func(p ID, err error) {
 		pi := packs[p]
 		keep = append(keep, indexPack{ID: p, Blobs: pi.blobs})
@@ -520,9 +583,10 @@ func (r *Repository) prune(ctx context.Context, opts PruneOptions) (*PruneStats,
 		}
 		handled[f.p] = true
 		if f.err != nil {
+			step(PruneRepack, len(handled), len(repack))
 			skip(f.p, f.err)
 			if inARow++; inARow >= repackGiveUp {
-				stopped = true
+				stopped, gaveUp = true, true
 				cancel()
 			}
 			continue
@@ -540,16 +604,31 @@ func (r *Repository) prune(ctx context.Context, opts PruneOptions) (*PruneStats,
 		st.BytesFreed += pi.totalBytes - pi.usedBytes
 		st.PacksRepacked++
 		deletePacks = append(deletePacks, f.p)
-		if n := len(handled); n%step == 0 && n < len(repack) {
+		n := len(handled)
+		step(PruneRepack, n, len(repack))
+		if n%logEvery == 0 && n < len(repack) {
 			say("repacked %d of %d packs", n, len(repack))
+		}
+		if !deadline.IsZero() && n < len(repack) && pruneNow().After(deadline) {
+			say("repacked %d of %d packs in %s: the others stay for a later prune", n, len(repack), opts.RepackFor)
+			stopped = true
+			cancel()
 		}
 	}
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
 	for _, p := range repack {
-		if !handled[p] {
+		switch {
+		case handled[p]:
+		case gaveUp:
 			skip(p, nil) // after repackGiveUp failures in a row
+		default: // RepackFor is over: the pack waits for a later prune
+			pi := packs[p]
+			keep = append(keep, indexPack{ID: p, Blobs: pi.blobs})
+			st.BytesRemaining += pi.totalBytes
+			st.PacksPartlyUsed++
+			st.BytesUnusedKept += pi.totalBytes - pi.usedBytes
 		}
 	}
 	if st.PacksSkipped > 0 {
@@ -630,7 +709,11 @@ func (r *Repository) prune(ctx context.Context, opts PruneOptions) (*PruneStats,
 		}
 		packGone = append(packGone, packName(p))
 	}
-	if err := r.removeObjects(ctx, packGone, func(n string, err error) error {
+	step(PruneDelete, 0, len(packGone))
+	var deleted atomic.Int64
+	if err := r.removeObjectsDone(ctx, packGone, func() {
+		step(PruneDelete, int(deleted.Add(1)), len(packGone))
+	}, func(n string, err error) error {
 		return fmt.Errorf("remove pack %s: %w", n[strings.LastIndex(n, "/")+1:][:8], err)
 	}); err != nil {
 		return nil, err
@@ -656,6 +739,12 @@ func (r *Repository) prune(ctx context.Context, opts PruneOptions) (*PruneStats,
 // longer than the rest of the prune. A missing object is not an error. The
 // first failure stops the others from starting; errFmt words it.
 func (r *Repository) removeObjects(ctx context.Context, names []string, errFmt func(name string, err error) error) error {
+	return r.removeObjectsDone(ctx, names, nil, errFmt)
+}
+
+// removeObjectsDone is removeObjects that calls done (when not nil) after
+// each object deleted.
+func (r *Repository) removeObjectsDone(ctx context.Context, names []string, done func(), errFmt func(name string, err error) error) error {
 	workers := min(max(r.ReadConcurrency(), r.Concurrency()), len(names))
 	if workers < 1 {
 		return nil
@@ -680,6 +769,8 @@ func (r *Repository) removeObjects(ctx context.Context, names []string, errFmt f
 						cancel()
 					}
 					mu.Unlock()
+				} else if done != nil {
+					done()
 				}
 			}
 		}()

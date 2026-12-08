@@ -76,6 +76,13 @@ type Run struct {
 	Done     uint64     `json:"done,omitempty"`
 	Total    uint64     `json:"total,omitempty"`
 	Scanned  uint64     `json:"scanned,omitempty"` // size of the files processed (file backups)
+	// Stage is a step after the data with its own count, as the console
+	// gets it (api.RunProgress.Stage): "prune-repack" is freeing space,
+	// StageDone of StageTotal packs rewritten. StageSince is when it began.
+	Stage      string     `json:"stage,omitempty"`
+	StageDone  uint64     `json:"stage_done,omitempty"`
+	StageTotal uint64     `json:"stage_total,omitempty"`
+	StageSince *time.Time `json:"stage_since,omitempty"`
 }
 
 // Job is a backup job of this machine.

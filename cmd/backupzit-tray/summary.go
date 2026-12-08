@@ -144,6 +144,13 @@ func summarize(st *localipc.Status, callErr error, now time.Time) Summary {
 		}
 		s.Headline = name
 		switch {
+		case strings.HasPrefix(c.Stage, "prune-"):
+			// After the backup: freeing space, with its own count, instead
+			// of a backup that stays at 100 % for hours.
+			s.Detail = pruneDetail(c, now)
+			if c.StageTotal > 0 {
+				s.Percent = int(min(c.StageDone*100/c.StageTotal, 100)) // #nosec G115 -- 0..100
+			}
 		case c.Total > 0:
 			s.Percent = int(c.Done * 100 / c.Total) // #nosec G115 -- progress percentage, done <= total
 			s.Detail = fmt.Sprintf("%d%% · %s of %s read · started %s", s.Percent, humanBytes(c.Done), humanBytes(c.Total), when(c.Started, now))
@@ -187,6 +194,46 @@ func summarize(st *localipc.Status, callErr error, now time.Time) Summary {
 		s.Detail = "Console not reachable since " + when(*st.LastContact, now) + ". Scheduled backups start once it is back. " + s.Detail
 	}
 	return s
+}
+
+// pruneDetail describes the step of freeing space a run is in: packs
+// rewritten or deleted of all, and the time left at the pace so far.
+func pruneDetail(c *localipc.Run, now time.Time) string {
+	var d string
+	switch c.Stage {
+	case "prune-read":
+		return "Freeing space: reading the backups"
+	case "prune-repack":
+		d = fmt.Sprintf("Freeing space: rewriting data packs %d of %d", c.StageDone, c.StageTotal)
+	case "prune-delete":
+		d = fmt.Sprintf("Freeing space: deleting data packs %d of %d", c.StageDone, c.StageTotal)
+	default:
+		return "Freeing space"
+	}
+	if left, ok := stageLeft(c, now); ok {
+		d += " · " + left
+	}
+	return d
+}
+
+// stageLeft is the time left of a counted step at its pace so far (known
+// after a minute and a few packs).
+func stageLeft(c *localipc.Run, now time.Time) (string, bool) {
+	if c.StageSince == nil || c.StageDone < 3 || c.StageDone >= c.StageTotal {
+		return "", false
+	}
+	spent := now.Sub(*c.StageSince)
+	if spent < time.Minute {
+		return "", false
+	}
+	left := time.Duration(float64(spent) / float64(c.StageDone) * float64(c.StageTotal-c.StageDone))
+	switch h, m := int(left.Hours()), int(left.Minutes())%60; {
+	case h > 0:
+		return fmt.Sprintf("about %d h %d min left", h, m), true
+	case m > 0:
+		return fmt.Sprintf("about %d min left", m), true
+	}
+	return "less than a minute left", true
 }
 
 // tooltip is the short text shown on hover (Windows limits it to 127
