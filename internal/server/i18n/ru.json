@@ -2705,5 +2705,9 @@
   "a restore point is no longer there": "точки восстановления больше нет",
   "the agent on %s (%s) cannot delete restore points yet; update it to %s or newer": "агент на %s (%s) пока не умеет удалять точки восстановления; обновите его до %s или новее",
   "no agent that backs up to this storage is left to delete the restore points there": "не осталось агента, который делает копии в это хранилище и мог бы удалить там точки восстановления",
-  "Delete restore points": "Удаление точек восстановления"
+  "Delete restore points": "Удаление точек восстановления",
+  "for the disk with /": "для диска с /",
+  "The system had several disks. Enter a target for each further disk to restore it as well; disks left empty are not restored and the system boots without them.": "В системе было несколько дисков. Укажите цель для каждого дополнительного диска, который нужно восстановить; диски без цели не восстанавливаются, и система загружается без них.",
+  "Target for disk": "Цель для диска",
+  "/dev/sdc": "/dev/sdc"
 }

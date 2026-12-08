@@ -25,6 +25,12 @@ type RestoreOptions struct {
 	Target string
 	// Disk selects the source disk by name (default: the disk with /).
 	Disk string
+	// Disks restores further disks of the backup at the same time: source
+	// disk name (sdc) to its target. Disks of the backup restored neither
+	// here nor as Disk are left out: their file systems are not created,
+	// their files not restored, and their fstab entries get "nofail" so
+	// the system boots without them.
+	Disks map[string]string
 	// NewHardware adapts the restored system to a different machine: network
 	// settings bound to the old MAC addresses are changed to match any
 	// wired interface, and the initramfs of dracut systems is rebuilt.
@@ -58,14 +64,21 @@ type restoreJob struct {
 	r      *repo.Repository
 	sn     *repo.Snapshot
 	lay    *repo.SystemLayout
-	disk   *repo.SystemDisk
+	disks  []*targetDisk // the disks restored, the one given as Disk first
 	opts   RestoreOptions
 	res    *RestoreResult
-	dev    string // whole-disk device used for partitioning
-	loop   string // loop device we attached ("" if none)
 	mnt    string
 	mounts []string // mounted paths, in mount order
 	vgs    []string // activated volume groups
+}
+
+// targetDisk is a disk of the backup and the disk it is restored onto.
+type targetDisk struct {
+	j      *restoreJob
+	disk   *repo.SystemDisk
+	target string
+	dev    string // whole-disk device used for partitioning
+	loop   string // loop device we attached ("" if none)
 	parts  map[int]repo.SystemPartition
 	sizes  map[int]uint64 // new partition sizes
 }
@@ -87,9 +100,8 @@ func Restore(ctx context.Context, r *repo.Repository, sn *repo.Snapshot, opts Re
 	if err := checkLayout(sn.System); err != nil { // before anything is written (S10)
 		return nil, err
 	}
-	j := &restoreJob{ctx: ctx, r: r, sn: sn, lay: sn.System, opts: opts, res: &RestoreResult{Target: opts.Target},
-		parts: map[int]repo.SystemPartition{}, sizes: map[int]uint64{}}
-	if err := j.pickDisk(); err != nil {
+	j := &restoreJob{ctx: ctx, r: r, sn: sn, lay: sn.System, opts: opts, res: &RestoreResult{Target: opts.Target}}
+	if err := j.pickDisks(); err != nil {
 		return nil, err
 	}
 	defer j.cleanup()
@@ -98,12 +110,13 @@ func Restore(ctx context.Context, r *repo.Repository, sn *repo.Snapshot, opts Re
 		fn   func() error
 	}{
 		{"check target", j.checkTarget},
-		{"partition", j.partition},
-		{"boot code", j.bootCode},
+		{"partition", j.eachDisk((*targetDisk).partition)},
+		{"boot code", j.eachDisk((*targetDisk).bootCode)},
 		{"LVM", j.lvm},
 		{"file systems", j.mkfs},
 		{"mount", j.mount},
 		{"files", j.files},
+		{"fstab", j.fstab},
 		{"boot loader", j.bootloader},
 	}
 	for _, s := range steps {
@@ -118,32 +131,104 @@ func Restore(ctx context.Context, r *repo.Repository, sn *repo.Snapshot, opts Re
 	return j.res, nil
 }
 
-// pickDisk selects the source disk; systems spread over several disks are
-// not supported yet.
-func (j *restoreJob) pickDisk() error {
+// pickDisks selects the source disks: Disk (default: the disk with /)
+// onto Target and the disks of Disks onto theirs.
+func (j *restoreJob) pickDisks() error {
 	if len(j.lay.Disks) == 0 {
 		return errors.New("the backup has no disk layout")
 	}
-	if j.opts.Disk != "" {
+	find := func(name string) *repo.SystemDisk {
 		for i := range j.lay.Disks {
-			if j.lay.Disks[i].Name == j.opts.Disk {
-				j.disk = &j.lay.Disks[i]
+			if j.lay.Disks[i].Name == name {
+				return &j.lay.Disks[i]
 			}
 		}
-		if j.disk == nil {
-			return fmt.Errorf("the backup has no disk %s", j.opts.Disk)
-		}
-	} else {
-		if len(j.lay.Disks) > 1 {
-			return fmt.Errorf("the system used %d disks; restoring systems spread over several disks is not supported yet", len(j.lay.Disks))
-		}
-		j.disk = &j.lay.Disks[0]
+		return nil
 	}
-	for _, p := range j.disk.Partitions {
-		j.parts[p.Number] = p
-		j.sizes[p.Number] = p.Size
+	name := j.opts.Disk
+	switch {
+	case name != "":
+	case len(j.lay.Disks) == 1:
+		name = j.lay.Disks[0].Name
+	default:
+		if name = j.lay.RootDisk(); name == "" {
+			return fmt.Errorf("the system used %d disks and none holds /; choose the disk to restore", len(j.lay.Disks))
+		}
+	}
+	add := func(name, target string) error {
+		d := find(name)
+		if d == nil {
+			return fmt.Errorf("the backup has no disk %s", name)
+		}
+		for _, t := range j.disks {
+			if t.disk.Name == name {
+				return fmt.Errorf("disk %s is given twice", name)
+			}
+			if t.target == target {
+				return fmt.Errorf("%s is the target of disks %s and %s; each disk needs its own target", target, t.disk.Name, name)
+			}
+		}
+		td := &targetDisk{j: j, disk: d, target: target, parts: map[int]repo.SystemPartition{}, sizes: map[int]uint64{}}
+		for _, p := range d.Partitions {
+			td.parts[p.Number] = p
+			td.sizes[p.Number] = p.Size
+		}
+		j.disks = append(j.disks, td)
+		return nil
+	}
+	if err := add(name, j.opts.Target); err != nil {
+		return err
+	}
+	extra := make([]string, 0, len(j.opts.Disks))
+	for n := range j.opts.Disks {
+		extra = append(extra, n)
+	}
+	sort.Strings(extra)
+	for _, n := range extra {
+		if err := add(n, j.opts.Disks[n]); err != nil {
+			return err
+		}
+	}
+	for _, d := range j.lay.Disks {
+		if j.restored(d.Name) == nil {
+			var mps []string
+			for _, fs := range j.lay.FileSystems {
+				if j.lay.DiskOf(fs.Device) == d.Name {
+					mps = append(mps, fs.MountPoint)
+				}
+			}
+			j.res.Notes = append(j.res.Notes, fmt.Sprintf("disk %s (%s, %s) not restored; restore it onto a disk of its own with this backup", d.Name, human(d.Size), strings.Join(mps, ", ")))
+		}
+	}
+	for _, mp := range j.lay.FilesOnly {
+		j.res.Notes = append(j.res.Notes, fmt.Sprintf("%s was backed up as files only (its disk could not be recorded); restore its files with a file restore", mp))
 	}
 	return nil
+}
+
+// restored returns the restored disk of the backup's disk name, or nil.
+func (j *restoreJob) restored(name string) *targetDisk {
+	for _, t := range j.disks {
+		if t.disk.Name == name {
+			return t
+		}
+	}
+	return nil
+}
+
+// eachDisk runs a step on every restored disk.
+func (j *restoreJob) eachDisk(fn func(*targetDisk) error) func() error {
+	return func() error {
+		for _, t := range j.disks {
+			if err := fn(t); err != nil {
+				if len(j.disks) > 1 {
+					return fmt.Errorf("disk %s: %w", t.disk.Name, err)
+				}
+				return err
+			}
+		}
+		return nil
+	}
 }
 
 func (j *restoreJob) run(name string, args ...string) (string, error) {
@@ -151,43 +236,58 @@ func (j *restoreJob) run(name string, args ...string) (string, error) {
 	return string(out), err
 }
 
-// checkTarget makes sure the target is not in use and large enough, and
+// checkTarget makes sure the targets are not in use and large enough, and
 // attaches files and logical volumes as loop devices so partitions appear.
 func (j *restoreJob) checkTarget() error {
 	if err := j.checkTools(); err != nil {
 		return err
 	}
-	t := j.opts.Target
-	fi, err := os.Stat(t)
-	if err != nil {
-		return err
-	}
-	if mounted, err := inUse(t); err != nil {
-		return err
-	} else if mounted != "" {
-		return fmt.Errorf("%s is in use (%s); choose an empty disk", t, mounted)
-	}
-	isDisk := false
-	if fi.Mode()&os.ModeDevice != 0 {
-		out, err := j.run("lsblk", "-dno", "TYPE", t)
-		isDisk = err == nil && strings.TrimSpace(out) == "disk"
-	}
-	if isDisk {
-		j.dev = t
-	} else {
-		out, err := j.run("losetup", "--find", "--show", "--partscan", t)
+	seen := map[string]string{}
+	for _, t := range j.disks {
+		real, err := filepath.EvalSymlinks(t.target)
 		if err != nil {
 			return err
 		}
-		j.loop = strings.TrimSpace(out)
-		j.dev = j.loop
+		if other, ok := seen[real]; ok {
+			return fmt.Errorf("disks %s and %s have the same target %s", other, t.disk.Name, t.target)
+		}
+		seen[real] = t.disk.Name
 	}
-	out, err := j.run("blockdev", "--getsize64", j.dev)
+	return j.eachDisk((*targetDisk).checkTarget)()
+}
+
+func (t *targetDisk) checkTarget() error {
+	j := t.j
+	fi, err := os.Stat(t.target)
+	if err != nil {
+		return err
+	}
+	if mounted, err := inUse(t.target); err != nil {
+		return err
+	} else if mounted != "" {
+		return fmt.Errorf("%s is in use (%s); choose an empty disk", t.target, mounted)
+	}
+	isDisk := false
+	if fi.Mode()&os.ModeDevice != 0 {
+		out, err := j.run("lsblk", "-dno", "TYPE", t.target)
+		isDisk = err == nil && strings.TrimSpace(out) == "disk"
+	}
+	if isDisk {
+		t.dev = t.target
+	} else {
+		out, err := j.run("losetup", "--find", "--show", "--partscan", t.target)
+		if err != nil {
+			return err
+		}
+		t.loop = strings.TrimSpace(out)
+		t.dev = t.loop
+	}
+	out, err := j.run("blockdev", "--getsize64", t.dev)
 	if err != nil {
 		return err
 	}
 	size, _ := strconv.ParseUint(strings.TrimSpace(out), 10, 64)
-	return j.plan(size)
+	return t.plan(size)
 }
 
 // inUse reports a mount or holder that uses the device or its partitions.
@@ -232,88 +332,102 @@ func inUse(dev string) (string, error) {
 
 // plan fits the partitions on a target of the given size: the last
 // partition grows or shrinks with the disk (its file system is created new,
-// so only the data has to fit).
-func (j *restoreJob) plan(size uint64) error {
-	nums := j.partNumbers()
+// so only the data has to fit). A disk without a partition table takes the
+// whole target.
+func (t *targetDisk) plan(size uint64) error {
+	j := t.j
+	nums := t.partNumbers()
 	if len(nums) == 0 {
 		return errors.New("the disk has no partitions")
 	}
-	last := j.parts[nums[len(nums)-1]]
+	last := t.parts[nums[len(nums)-1]]
 	for _, n := range nums {
-		if p := j.parts[n]; p.Start+p.Size > last.Start+last.Size {
+		if p := t.parts[n]; p.Start+p.Size > last.Start+last.Size {
 			last = p
 		}
 	}
-	avail := int64(size) - int64(last.Start) - 1<<20 // #nosec G115 -- keep 1 MiB for the backup GPT
+	var reserve int64 = 1 << 20 // keep 1 MiB for the backup GPT
+	what := fmt.Sprintf("partition %d", last.Number)
+	if t.disk.Table == "none" {
+		reserve, what = 0, "disk "+t.disk.Name
+	}
+	avail := int64(size) - int64(last.Start) - reserve // #nosec G115 -- disk sizes are below 2^63
 	need := last.Size
 	if avail < int64(need)-64<<20 { // #nosec G115 -- disk sizes are below 2^63
-		minimum := j.minimumSize(last)
+		minimum := t.minimumSize(last)
 		if avail < int64(minimum) { // #nosec G115 -- disk sizes are below 2^63
-			return fmt.Errorf("target is too small: %s needed, %s available", human(last.Start+minimum+1<<20), human(size))
+			return fmt.Errorf("target %s is too small: %s needed, %s available", t.target, human(last.Start+minimum+uint64(reserve)), human(size)) // #nosec G115 -- reserve is 0 or 1 MiB
 		}
-		j.res.Notes = append(j.res.Notes, fmt.Sprintf("partition %d shrunk from %s to %s to fit the target", last.Number, human(last.Size), human(uint64(avail)))) // #nosec G115 -- disk sizes are below 2^63
+		j.res.Notes = append(j.res.Notes, fmt.Sprintf("%s shrunk from %s to %s to fit the target", what, human(last.Size), human(uint64(avail)))) // #nosec G115 -- disk sizes are below 2^63
 	} else if avail > int64(need)+64<<20 { // #nosec G115 -- disk sizes are below 2^63
-		j.res.Notes = append(j.res.Notes, fmt.Sprintf("partition %d grown from %s to %s to use the target", last.Number, human(last.Size), human(uint64(avail)))) // #nosec G115 -- disk sizes are below 2^63
+		j.res.Notes = append(j.res.Notes, fmt.Sprintf("%s grown from %s to %s to use the target", what, human(last.Size), human(uint64(avail)))) // #nosec G115 -- disk sizes are below 2^63
 	}
-	j.sizes[last.Number] = uint64(avail) &^ (1<<20 - 1) // #nosec G115 -- disk sizes are below 2^63
+	if t.disk.Table == "none" {
+		t.sizes[last.Number] = size
+	} else {
+		t.sizes[last.Number] = uint64(avail) &^ (1<<20 - 1) // #nosec G115 -- disk sizes are below 2^63
+	}
 	return nil
 }
 
 // minimumSize is what the last partition needs at least: the data of its
 // file system with some room, or its full size when it cannot shrink.
-func (j *restoreJob) minimumSize(p repo.SystemPartition) uint64 {
+func (t *targetDisk) minimumSize(p repo.SystemPartition) uint64 {
 	if p.Content != "fs" {
 		return p.Size
 	}
-	for _, f := range j.lay.FileSystems {
-		if f.Device == j.partName(p) {
+	for _, f := range t.j.lay.FileSystems {
+		if f.Device == t.partName(p) {
 			return max(f.Used+f.Used/5+256<<20, 512<<20)
 		}
 	}
 	return p.Size
 }
 
-func (j *restoreJob) partNumbers() []int {
+func (t *targetDisk) partNumbers() []int {
 	var nums []int
-	for n := range j.parts {
+	for n := range t.parts {
 		nums = append(nums, n)
 	}
 	sort.Ints(nums)
 	return nums
 }
 
-func (j *restoreJob) partName(p repo.SystemPartition) string {
-	return partDevName(j.disk.Name, p.Number)
+// partName is the name of a partition in the layout.
+func (t *targetDisk) partName(p repo.SystemPartition) string {
+	return t.disk.PartName(p)
 }
 
-// partDevName returns the kernel name of partition n of disk.
-func partDevName(disk string, n int) string {
-	if disk != "" && disk[len(disk)-1] >= '0' && disk[len(disk)-1] <= '9' {
-		return fmt.Sprintf("%sp%d", disk, n) // nvme0n1p1, loop0p1, mmcblk0p1
+// partDev returns the target device of partition n (the whole target for
+// a disk without a partition table).
+func (t *targetDisk) partDev(n int) string {
+	if t.disk.Table == "none" {
+		return t.dev
 	}
-	return fmt.Sprintf("%s%d", disk, n)
+	return "/dev/" + repo.PartDevName(filepath.Base(t.dev), n)
 }
 
-// partDev returns the target device of partition n.
-func (j *restoreJob) partDev(n int) string {
-	return "/dev/" + partDevName(filepath.Base(j.dev), n)
-}
-
-func (j *restoreJob) partition() error {
-	nums := j.partNumbers()
-	_, _ = j.run("wipefs", "-a", j.dev)
-	if j.disk.Table == "gpt" {
-		if _, err := j.run("sgdisk", "--zap-all", j.dev); err != nil {
+func (t *targetDisk) partition() error {
+	j := t.j
+	nums := t.partNumbers()
+	_, _ = j.run("wipefs", "-a", t.dev)
+	if t.disk.Table == "none" {
+		// No partition table: the file system, physical volume or swap
+		// area is created on the whole target; wipefs removed what was on it.
+		return nil
+	}
+	if t.disk.Table == "gpt" {
+		if _, err := j.run("sgdisk", "--zap-all", t.dev); err != nil {
 			return err
 		}
 		args := []string{"--clear"}
-		if j.disk.ID != "" {
-			args = append(args, "--disk-guid="+j.disk.ID)
+		if t.disk.ID != "" {
+			args = append(args, "--disk-guid="+t.disk.ID)
 		}
 		for _, n := range nums {
-			p := j.parts[n]
+			p := t.parts[n]
 			first := p.Start / 512
-			lastS := (p.Start+j.sizes[n])/512 - 1
+			lastS := (p.Start+t.sizes[n])/512 - 1
 			args = append(args, fmt.Sprintf("--new=%d:%d:%d", n, first, lastS), fmt.Sprintf("--typecode=%d:%s", n, p.Type))
 			if p.UUID != "" {
 				args = append(args, fmt.Sprintf("--partition-guid=%d:%s", n, p.UUID))
@@ -329,23 +443,23 @@ func (j *restoreJob) partition() error {
 				}
 			}
 		}
-		args = append(args, j.dev)
+		args = append(args, t.dev)
 		if _, err := j.run("sgdisk", args...); err != nil {
 			return err
 		}
 	} else {
 		var b strings.Builder
 		b.WriteString("label: dos\n")
-		if j.disk.ID != "" {
-			fmt.Fprintf(&b, "label-id: 0x%s\n", strings.TrimPrefix(j.disk.ID, "0x"))
+		if t.disk.ID != "" {
+			fmt.Fprintf(&b, "label-id: 0x%s\n", strings.TrimPrefix(t.disk.ID, "0x"))
 		}
 		b.WriteString("unit: sectors\n\n")
 		for _, n := range nums {
-			p := j.parts[n]
+			p := t.parts[n]
 			if n > 4 {
 				return errors.New("MBR disks with logical partitions are not supported yet")
 			}
-			fmt.Fprintf(&b, "%s : start=%d, size=%d, type=%s", j.partDev(n), p.Start/512, j.sizes[n]/512, strings.TrimPrefix(p.Type, "0x"))
+			fmt.Fprintf(&b, "%s : start=%d, size=%d, type=%s", t.partDev(n), p.Start/512, t.sizes[n]/512, strings.TrimPrefix(p.Type, "0x"))
 			if p.Flags == "0x80" {
 				b.WriteString(", bootable")
 			}
@@ -362,7 +476,7 @@ func (j *restoreJob) partition() error {
 		if err != nil {
 			return err
 		}
-		cmd := exec.CommandContext(j.ctx, "sfdisk", "--wipe", "always", j.dev) // #nosec G204 -- fixed program; arguments are separate values, no shell
+		cmd := exec.CommandContext(j.ctx, "sfdisk", "--wipe", "always", t.dev) // #nosec G204 -- fixed program; arguments are separate values, no shell
 		cmd.Stdin = in
 		out, err := cmd.CombinedOutput()
 		_ = in.Close()
@@ -370,14 +484,14 @@ func (j *restoreJob) partition() error {
 			return fmt.Errorf("sfdisk: %w: %s", err, strings.TrimSpace(string(out)))
 		}
 	}
-	_, _ = j.run("partprobe", j.dev)
+	_, _ = j.run("partprobe", t.dev)
 	_, _ = j.run("udevadm", "settle")
 	for _, n := range nums {
-		if err := waitDev(j.ctx, j.partDev(n)); err != nil {
+		if err := waitDev(j.ctx, t.partDev(n)); err != nil {
 			return err
 		}
 	}
-	j.res.Partitions = len(nums)
+	j.res.Partitions += len(nums)
 	return nil
 }
 
@@ -398,12 +512,16 @@ func waitDev(ctx context.Context, p string) error {
 // bootCode writes the BIOS boot code: the MBR code area and, on MBR disks,
 // the gap before the first partition (GRUB core image); on GPT disks the
 // BIOS boot partition is written in partition order below.
-func (j *restoreJob) bootCode() error {
-	head, err := j.r.LoadBlob(j.ctx, repo.DataBlob, j.disk.Head)
+func (t *targetDisk) bootCode() error {
+	j := t.j
+	if t.disk.Table == "none" {
+		return nil // no boot code without a partition table
+	}
+	head, err := j.r.LoadBlob(j.ctx, repo.DataBlob, t.disk.Head)
 	if err != nil {
 		return fmt.Errorf("load disk head: %w", err)
 	}
-	f, err := os.OpenFile(j.dev, os.O_WRONLY, 0)
+	f, err := os.OpenFile(t.dev, os.O_WRONLY, 0)
 	if err != nil {
 		return err
 	}
@@ -413,9 +531,9 @@ func (j *restoreJob) bootCode() error {
 			return err
 		}
 	}
-	if j.disk.Table == "dos" {
+	if t.disk.Table == "dos" {
 		first := uint64(len(head))
-		for _, p := range j.parts {
+		for _, p := range t.parts {
 			first = min(first, p.Start)
 		}
 		if first > 512 {
@@ -427,12 +545,12 @@ func (j *restoreJob) bootCode() error {
 	if err := f.Sync(); err != nil {
 		return err
 	}
-	for _, n := range j.partNumbers() {
-		p := j.parts[n]
+	for _, n := range t.partNumbers() {
+		p := t.parts[n]
 		if len(p.Raw) == 0 {
 			continue
 		}
-		pf, err := os.OpenFile(j.partDev(n), os.O_WRONLY, 0)
+		pf, err := os.OpenFile(t.partDev(n), os.O_WRONLY, 0)
 		if err != nil {
 			return err
 		}
@@ -456,14 +574,26 @@ func (j *restoreJob) bootCode() error {
 }
 
 func (j *restoreJob) lvm() error {
-	used := map[string]bool{}
-	for _, n := range j.partNumbers() {
-		if p := j.parts[n]; p.Content == "lvm" && p.VG != "" {
-			used[p.VG] = true
+	// A volume group is restored when all its physical volumes are on
+	// restored disks.
+	pvs := map[string]int{}
+	have := map[string]int{}
+	for _, d := range j.lay.Disks {
+		for _, p := range d.Partitions {
+			if p.Content == "lvm" && p.VG != "" {
+				pvs[p.VG]++
+				if j.restored(d.Name) != nil {
+					have[p.VG]++
+				}
+			}
 		}
 	}
 	for _, vg := range j.lay.VGs {
-		if !used[vg.Name] {
+		if have[vg.Name] == 0 {
+			continue
+		}
+		if have[vg.Name] < pvs[vg.Name] {
+			j.res.Notes = append(j.res.Notes, fmt.Sprintf("LVM volume group %s not restored: it also uses a disk that is not restored", vg.Name))
 			continue
 		}
 		if out, err := j.run("vgs", "--noheadings", "-o", "vg_name", vg.Name); err == nil && strings.TrimSpace(out) != "" {
@@ -476,13 +606,15 @@ func (j *restoreJob) lvm() error {
 		_, _ = cfg.WriteString(vg.Config)
 		_ = cfg.Close()
 		defer os.Remove(cfg.Name())
-		for _, n := range j.partNumbers() {
-			p := j.parts[n]
-			if p.Content != "lvm" || p.VG != vg.Name {
-				continue
-			}
-			if _, err := j.run("pvcreate", "-ff", "-y", "--uuid", p.PVUUID, "--restorefile", cfg.Name(), j.partDev(n)); err != nil {
-				return err
+		for _, t := range j.disks {
+			for _, n := range t.partNumbers() {
+				p := t.parts[n]
+				if p.Content != "lvm" || p.VG != vg.Name {
+					continue
+				}
+				if _, err := j.run("pvcreate", "-ff", "-y", "--uuid", p.PVUUID, "--restorefile", cfg.Name(), t.partDev(n)); err != nil {
+					return err
+				}
 			}
 		}
 		if _, err := j.run("vgcfgrestore", "--force", "-f", cfg.Name(), vg.Name); err != nil {
@@ -498,13 +630,17 @@ func (j *restoreJob) lvm() error {
 }
 
 // fsDev maps a file system device of the layout to the target device.
+// The second result is false for a file system on a disk or volume group
+// that is not restored.
 func (j *restoreJob) fsDev(device string) (string, bool) {
-	if strings.Contains(device, "/") { // vg/lv
-		return "/dev/" + device, true
+	if vg, _, ok := strings.Cut(device, "/"); ok { // vg/lv
+		return "/dev/" + device, slices.Contains(j.vgs, vg)
 	}
-	for _, n := range j.partNumbers() {
-		if j.partName(j.parts[n]) == device {
-			return j.partDev(n), true
+	for _, t := range j.disks {
+		for _, n := range t.partNumbers() {
+			if t.partName(t.parts[n]) == device {
+				return t.partDev(n), true
+			}
 		}
 	}
 	return "", false
@@ -589,8 +725,12 @@ func (j *restoreJob) mount() error {
 	return nil
 }
 
+// files restores the files of the restored file systems. The mount points
+// of the others (other disks, files-only) are restored as empty folders,
+// so their files do not fill the file system above them.
 func (j *restoreJob) files() error {
-	st, err := restorer.Run(j.ctx, j.r, j.sn, restorer.Options{Target: j.mnt, Progress: j.opts.Progress})
+	inc, exc := j.fileSelection()
+	st, err := restorer.Run(j.ctx, j.r, j.sn, restorer.Options{Target: j.mnt, IncludeComps: inc, ExcludeBelow: exc, Progress: j.opts.Progress})
 	if st != nil {
 		j.res.Files, j.res.Bytes = st.Files, st.Bytes
 		if len(st.Errors) > 20 {
@@ -602,11 +742,142 @@ func (j *restoreJob) files() error {
 	return err
 }
 
+// fileSelection returns the snapshot paths to restore (nil: all) and those
+// to leave out below.
+func (j *restoreJob) fileSelection() (include, excludeBelow [][]string) {
+	var restored, skipped []string
+	for _, fs := range j.lay.FileSystems {
+		if _, ok := j.fsDev(fs.Device); ok {
+			restored = append(restored, fs.MountPoint)
+		} else {
+			skipped = append(skipped, fs.MountPoint)
+		}
+	}
+	skipped = append(skipped, j.lay.FilesOnly...)
+	comps := func(p string) []string {
+		var c []string
+		for _, s := range strings.Split(p, "/") {
+			if s != "" {
+				c = append(c, s)
+			}
+		}
+		return c
+	}
+	if !slices.Contains(restored, "/") {
+		for _, mp := range restored {
+			include = append(include, comps(mp))
+		}
+	}
+	for _, mp := range skipped {
+		// A restored file system mounted below a skipped one still gets
+		// its files (they go into the folder above it).
+		below := false
+		for _, r := range restored {
+			below = below || strings.HasPrefix(r, strings.TrimSuffix(mp, "/")+"/")
+		}
+		if !below {
+			excludeBelow = append(excludeBelow, comps(mp))
+		}
+	}
+	return include, excludeBelow
+}
+
+// rootRestored reports whether the file system of / was restored.
+func (j *restoreJob) rootRestored() bool {
+	for _, fs := range j.lay.FileSystems {
+		if fs.MountPoint == "/" {
+			_, ok := j.fsDev(fs.Device)
+			return ok
+		}
+	}
+	return false
+}
+
+// fstab marks the file systems and swap areas that were not restored as
+// "nofail" in the restored /etc/fstab: the system would otherwise wait for
+// them at boot and stop in the emergency shell.
+func (j *restoreJob) fstab() error {
+	if !j.rootRestored() {
+		return nil
+	}
+	p := filepath.Join(j.mnt, "etc/fstab")
+	b, err := os.ReadFile(p) // #nosec G304 -- file of the restored system below its mount point
+	if err != nil {
+		return nil // no fstab (systemd mount units)
+	}
+	var skip []repo.SystemFS
+	for _, fs := range append(append([]repo.SystemFS{}, j.lay.FileSystems...), j.lay.Swap...) {
+		if _, ok := j.fsDev(fs.Device); !ok {
+			skip = append(skip, fs)
+		}
+	}
+	for _, mp := range j.lay.FilesOnly {
+		skip = append(skip, repo.SystemFS{MountPoint: mp})
+	}
+	out, changed := fstabNofail(string(b), skip)
+	if len(changed) == 0 {
+		return nil
+	}
+	fi, err := os.Stat(p)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(p, []byte(out), fi.Mode().Perm()); err != nil { // #nosec G703 -- file of the restored system below its mount point
+		return err
+	}
+	j.res.Notes = append(j.res.Notes, fmt.Sprintf("/etc/fstab: %s marked nofail (not restored), the system boots without them", strings.Join(changed, ", ")))
+	return nil
+}
+
+// fstabNofail adds "nofail" to the fstab entries of the given file systems
+// (matched by mount point, UUID=, LABEL= or device name) and returns the
+// new text and the entries changed.
+func fstabNofail(text string, skip []repo.SystemFS) (string, []string) {
+	lines := strings.Split(text, "\n")
+	var changed []string
+	for i, l := range lines {
+		f := strings.Fields(l)
+		if len(f) < 4 || strings.HasPrefix(f[0], "#") {
+			continue
+		}
+		match := false
+		for _, fs := range skip {
+			switch {
+			case fs.MountPoint != "" && f[1] == fs.MountPoint,
+				fs.UUID != "" && strings.EqualFold(f[0], "UUID="+fs.UUID),
+				fs.Label != "" && f[0] == "LABEL="+fs.Label,
+				fs.Device != "" && (f[0] == "/dev/"+fs.Device || f[0] == "/dev/mapper/"+strings.ReplaceAll(strings.ReplaceAll(fs.Device, "-", "--"), "/", "-")):
+				match = true
+			}
+		}
+		if !match || slices.Contains(strings.Split(f[3], ","), "nofail") {
+			continue
+		}
+		// Replace the options field in place, keeping the spacing.
+		idx := 0
+		for k := 0; k < 3; k++ {
+			idx += strings.Index(l[idx:], f[k]) + len(f[k])
+		}
+		o := idx + strings.Index(l[idx:], f[3])
+		lines[i] = l[:o] + f[3] + ",nofail" + l[o+len(f[3]):]
+		if f[1] == "none" || f[1] == "swap" {
+			changed = append(changed, "swap "+f[0])
+		} else {
+			changed = append(changed, f[1])
+		}
+	}
+	return strings.Join(lines, "\n"), changed
+}
+
 // bootloader makes the restored system bootable. BIOS: the boot code was
 // written as blocks. UEFI: the firmware of a new machine has no boot entry,
 // so the boot loader is also installed at the removable-media path
 // \EFI\BOOT\BOOTX64.EFI, which every UEFI firmware starts.
 func (j *restoreJob) bootloader() error {
+	if !j.rootRestored() {
+		j.res.Boot = "data disks only (/ not restored)"
+		return nil
+	}
 	if j.opts.NewHardware {
 		j.adaptNetwork()
 	}
@@ -718,8 +989,10 @@ func (j *restoreJob) cleanup() {
 	for _, vg := range j.vgs {
 		_, _ = j.run("vgchange", "-an", vg)
 	}
-	if j.loop != "" {
-		_, _ = j.run("losetup", "-d", j.loop)
+	for _, t := range j.disks {
+		if t.loop != "" {
+			_, _ = j.run("losetup", "-d", t.loop)
+		}
 	}
 }
 
@@ -811,10 +1084,13 @@ func (j *restoreJob) adaptNetwork() {
 // live system may lack some) and names the packages to install.
 func (j *restoreJob) checkTools() error {
 	need := map[string]string{"wipefs": "util-linux", "blockdev": "util-linux", "losetup": "util-linux", "mount": "util-linux", "lsblk": "util-linux", "unshare": "util-linux"}
-	if j.disk.Table == "gpt" {
-		need["sgdisk"] = "gdisk"
-	} else {
-		need["sfdisk"] = "fdisk"
+	for _, t := range j.disks {
+		switch t.disk.Table {
+		case "gpt":
+			need["sgdisk"] = "gdisk"
+		case "dos":
+			need["sfdisk"] = "fdisk"
+		}
 	}
 	for _, fs := range append(append([]repo.SystemFS{}, j.lay.FileSystems...), j.lay.Swap...) {
 		switch fs.Type {

@@ -2705,5 +2705,9 @@
   "a restore point is no longer there": "tačka vraćanja više ne postoji",
   "the agent on %s (%s) cannot delete restore points yet; update it to %s or newer": "agent na %s (%s) još ne može da briše tačke vraćanja; ažurirajte ga na %s ili noviju",
   "no agent that backs up to this storage is left to delete the restore points there": "nije ostao nijedan agent koji pravi kopije na ovo skladište da tamo obriše tačke vraćanja",
-  "Delete restore points": "Brisanje tačaka vraćanja"
+  "Delete restore points": "Brisanje tačaka vraćanja",
+  "for the disk with /": "za disk sa /",
+  "The system had several disks. Enter a target for each further disk to restore it as well; disks left empty are not restored and the system boots without them.": "Sistem je imao više diskova. Unesite odredište za svaki dodatni disk koji želite da vratite; diskovi bez odredišta se ne vraćaju i sistem se pokreće bez njih.",
+  "Target for disk": "Odredište za disk",
+  "/dev/sdc": "/dev/sdc"
 }

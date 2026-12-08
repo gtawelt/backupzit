@@ -91,6 +91,9 @@ const (
 	// console cannot reach (snapshot-delete runs); an older agent fails the
 	// run as an unsupported kind, so nothing is deleted.
 	SnapshotDelete = "0.71.3"
+	// SystemDisks restores further disks of a Linux system backup in the
+	// same system restore (SystemRestore.Disks); older agents ignore them.
+	SystemDisks = "0.71.3"
 )
 
 // Version is a parsed version ("0.65.0") in comparable form.

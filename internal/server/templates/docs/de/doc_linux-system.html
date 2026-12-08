@@ -7,13 +7,13 @@
 <h2>Was gesichert wird</h2>
 <ul>
   <li>Jedes lokale Dateisystem (ext2/3/4, xfs, vfat), auch auf LVM, Datei für Datei mit Besitzern, Berechtigungen, setuid-Bits, ACLs, erweiterten Attributen (SELinux-Labels, Datei-Capabilities), Hardlinks und Gerätedateien. Jedes Dateisystem wird separat gesichert; Netzwerkfreigaben und virtuelle Dateisysteme (<code>/proc</code>, <code>/sys</code>, <code>/run</code>) werden übersprungen.</li>
-  <li>Das Festplattenlayout: GPT- oder MBR-Partitionstabellen mit ihren IDs, LVM-Volumegruppen (<code>vgcfgbackup</code>), Dateisystem-UUIDs, Labels und On-Disk-Features sowie der Bootcode (MBR und die BIOS-Boot-Partition von GRUB).</li>
+  <li>Das Festplattenlayout: GPT- oder MBR-Partitionstabellen mit ihren IDs, Dateisysteme, LVM-Physical-Volumes und Swap direkt auf einer Festplatte ohne Partitionstabelle (häufig bei Datenplatten von VMs), LVM-Volumegruppen (<code>vgcfgbackup</code>), Dateisystem-UUIDs, Labels und On-Disk-Features sowie der Bootcode (MBR und die BIOS-Boot-Partition von GRUB).</li>
 </ul>
 <p>Wie Relax-and-Recover kopiert BackupZit die laufende Festplatte nicht blockweise: Linux hat keinen eingebauten Snapshot einer laufenden Festplatte, eine Rohkopie wäre also inkonsistent. Jede Datei wird vollständig gelesen, und das Layout macht die wiederhergestellte Festplatte wieder bootfähig. Datenbanken sollten vor der Sicherung gedumpt oder mit eigenen Werkzeugen gesichert werden.</p>
 <p>Einzelne Dateien und Ordner werden aus einer Systemsicherung wie aus jeder Dateisicherung wiederhergestellt (<b>Dateien aus dieser Sicherung wiederherstellen</b> auf der Laufseite).</p>
 <p>Die eigene Konfiguration des Agenten (<code>/etc/backupzit/agent.json</code>, mit dem Geheimnis des Agenten) bleibt in Systemsicherungen, damit eine Wiederherstellung des ganzen Systems als derselbe registrierte Agent zurückkommt. Die Konsole gibt die Datei nie einzeln heraus: weder im Dateibrowser noch bei Downloads und Dateiwiederherstellungen aus Disk-Image- und VM-Sicherungen (siehe <a href="/docs/agents#config-not-in-backups">Agenten</a>).</p>
 <h3>Noch nicht unterstützt</h3>
-<p>Verschlüsselte Festplatten (LUKS), Software-RAID (mdadm) und btrfs: Der Auftrag meldet diese klar, statt eine unvollständige Sicherung zu erstellen. Systeme, die über mehrere Festplatten verteilt sind, werden gesichert, aber die Wiederherstellung des ganzen Systems erstellt eine einzige Festplatte neu (in der Befehlszeile wird sie mit <code>--disk</code> gewählt); MBR-Festplatten mit logischen Partitionen lassen sich nicht als Ganzes wiederherstellen. Das Feld <b>Ausschließen</b> des Auftrags lässt Pfade aus, wie <code>--exclude</code> in der Befehlszeile.</p>
+<p>Verschlüsselte Festplatten (LUKS), Software-RAID (mdadm) und btrfs: Auf der Festplatte mit <code>/</code> meldet der Auftrag diese klar, statt eine unvollständige Sicherung zu erstellen. Eine weitere Festplatte mit LUKS, Software-RAID oder einer anderen Partitionstabelle als GPT oder MBR wird mit einer Warnung aus dem Festplattenlayout ausgelassen; ihre Dateien werden trotzdem gesichert und kommen mit einer Dateiwiederherstellung zurück. MBR-Festplatten mit logischen Partitionen lassen sich nicht als Ganzes wiederherstellen. Das Feld <b>Ausschließen</b> des Auftrags lässt Pfade aus, wie <code>--exclude</code> in der Befehlszeile.</p>
 
 <h2>Das ganze System wiederherstellen</h2>
 <p>Öffnen Sie den Lauf der Systemsicherung (Auftragsseite oder <a href="/runs">Aktivität</a>) und verwenden Sie <b>Gesamtes System wiederherstellen</b>:</p>
@@ -33,11 +33,12 @@
   <li>Die Maschine erscheint als <span class="badge">Wiederherstellung</span>-Agent. Wählen Sie im Lauf der Systemsicherung <b>Auf eine Festplatte</b>, diesen Agenten und seine Festplatte (meist <code>/dev/sda</code>, <code>/dev/nvme0n1</code> oder <code>/dev/vda</code>).</li>
 </ol>
 <p>Jedes Linux-Live-System funktioniert ebenfalls: Starten Sie dort den Agenten mit <code>sudo backupzit-agent recovery --server https://console:8443 --token CODE</code>; fehlende Werkzeuge (gdisk, LVM, mkfs) werden genannt. Aktivieren Sie <b>Andere Hardware</b>, wenn die Maschine nicht die ursprüngliche ist.</p>
+<p>System mit mehreren Festplatten: <b>Zieldatenträger</b> nimmt die Festplatte mit <code>/</code> auf; jede weitere Festplatte der Sicherung hat ein eigenes Feld. Leer gelassene Festplatten werden nicht wiederhergestellt: Ihre Einhängepunkte bleiben leere Ordner und bekommen <code>nofail</code> in <code>/etc/fstab</code>, sodass das System ohne sie startet. LVM-Volumegruppen über mehrere Festplatten werden neu erstellt, wenn alle ihre Festplatten wiederhergestellt werden.</p>
 <p>Das Ziel darf größer oder kleiner als die Originalfestplatte sein: Die letzte Partition wächst, um es zu füllen, oder schrumpft, solange ihre Daten passen. Dateisystem-UUIDs und Partitions-IDs bleiben gleich, sodass <code>/etc/fstab</code> und der Bootloader keine Änderungen brauchen. Bei UEFI-Systemen wird der Bootloader zusätzlich im Pfad für Wechselmedien <code>\EFI\BOOT\BOOTX64.EFI</code> installiert, den jede UEFI-Firmware ohne Booteintrag startet. RHEL-ähnliche Systeme (dracut) erhalten beim Umzug auf andere Hardware ein neues initramfs mit allen Treibern.</p>
 
 <h2>Befehlszeile</h2>
 <pre>backupzit-agent system-backup  --repo ... [--exclude PATTERN]
 backupzit-agent system-show    --repo ... latest
-backupzit-agent system-restore --repo ... --target /dev/sdb [--disk SRC] [--new-hardware | --rebuild-initramfs] --yes-erase-target latest</pre>
+backupzit-agent system-restore --repo ... --target /dev/sdb [--disk SRC] [--disk-target sdc=/dev/sdc] [--new-hardware | --rebuild-initramfs] --yes-erase-target latest</pre>
 {{template "docpager" .}}
 </article></div>{{end}}

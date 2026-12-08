@@ -2705,5 +2705,9 @@
   "a restore point is no longer there": "een herstelpunt bestaat niet meer",
   "the agent on %s (%s) cannot delete restore points yet; update it to %s or newer": "de agent op %s (%s) kan nog geen herstelpunten verwijderen; werk hem bij naar %s of nieuwer",
   "no agent that backs up to this storage is left to delete the restore points there": "er is geen agent meer die naar deze opslag back-upt om de herstelpunten daar te verwijderen",
-  "Delete restore points": "Herstelpunten verwijderen"
+  "Delete restore points": "Herstelpunten verwijderen",
+  "for the disk with /": "voor de schijf met /",
+  "The system had several disks. Enter a target for each further disk to restore it as well; disks left empty are not restored and the system boots without them.": "Het systeem had meerdere schijven. Geef voor elke extra schijf een doel op om die ook terug te zetten; leeggelaten schijven worden niet teruggezet en het systeem start zonder ze.",
+  "Target for disk": "Doel voor schijf",
+  "/dev/sdc": "/dev/sdc"
 }

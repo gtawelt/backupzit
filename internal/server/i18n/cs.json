@@ -2705,5 +2705,9 @@
   "a restore point is no longer there": "bod obnovení už neexistuje",
   "the agent on %s (%s) cannot delete restore points yet; update it to %s or newer": "agent na %s (%s) zatím neumí mazat body obnovení; aktualizujte ho na %s nebo novější",
   "no agent that backs up to this storage is left to delete the restore points there": "nezbyl žádný agent, který zálohuje na toto úložiště a mohl by tam smazat body obnovení",
-  "Delete restore points": "Smazání bodů obnovení"
+  "Delete restore points": "Smazání bodů obnovení",
+  "for the disk with /": "pro disk s /",
+  "The system had several disks. Enter a target for each further disk to restore it as well; disks left empty are not restored and the system boots without them.": "Systém měl více disků. Zadejte cíl pro každý další disk, který chcete obnovit také; disky ponechané prázdné se neobnoví a systém se spustí bez nich.",
+  "Target for disk": "Cíl pro disk",
+  "/dev/sdc": "/dev/sdc"
 }

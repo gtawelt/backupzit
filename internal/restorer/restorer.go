@@ -31,6 +31,11 @@ type Options struct {
 	// that hold a slash or backslash themselves (#128: the restore test
 	// passes the files it picked this way).
 	IncludeComps [][]string
+	// ExcludeBelow leaves out everything below these snapshot paths (as
+	// components); the folders themselves are restored. A system restore
+	// uses it for the mount points of file systems on disks it does not
+	// recreate, so their files do not fill the file system above them.
+	ExcludeBelow [][]string
 	// Verify re-reads every restored file and compares it with the snapshot.
 	Verify bool
 	// Progress, if set, is called for each restored file.
@@ -186,6 +191,11 @@ func RunDir(ctx context.Context, r *repo.Repository, dir *repo.Node, target stri
 // match reports whether comps should be restored (selected) and whether
 // anything below it could be (descend).
 func (rs *restorer) match(comps []string) (selected, descend bool) {
+	for _, ex := range rs.opts.ExcludeBelow {
+		if len(comps) > len(ex) && hasPrefix(comps, ex) {
+			return false, false
+		}
+	}
 	if len(rs.include) == 0 {
 		return true, true
 	}

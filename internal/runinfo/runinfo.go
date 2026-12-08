@@ -95,6 +95,9 @@ type SystemDisk struct {
 	Size  uint64 `json:"size"`
 	Table string `json:"table"`
 	Parts int    `json:"partitions"`
+	// Root marks the disk with /, restored onto the target disk; the
+	// others can be restored onto further disks at the same time.
+	Root bool `json:"root,omitempty"`
 }
 
 // System summarizes the disk layout of a Linux system backup.
@@ -104,8 +107,9 @@ func System(sn *repo.Snapshot) json.RawMessage {
 		return nil
 	}
 	sum := SystemSummary{OS: lay.OS, UEFI: lay.UEFI, FileSystems: lay.FileSystems}
+	root := lay.RootDisk()
 	for _, d := range lay.Disks {
-		sum.Disks = append(sum.Disks, SystemDisk{Name: d.Name, Size: d.Size, Table: d.Table, Parts: len(d.Partitions)})
+		sum.Disks = append(sum.Disks, SystemDisk{Name: d.Name, Size: d.Size, Table: d.Table, Parts: len(d.Partitions), Root: d.Name == root})
 	}
 	for _, v := range lay.VGs {
 		sum.VGs = append(sum.VGs, v.Name)

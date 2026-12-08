@@ -2705,5 +2705,9 @@
   "a restore point is no longer there": "un point de restauration n'existe plus",
   "the agent on %s (%s) cannot delete restore points yet; update it to %s or newer": "l'agent sur %s (%s) ne peut pas encore supprimer de points de restauration ; mettez-le à jour en %s ou plus récent",
   "no agent that backs up to this storage is left to delete the restore points there": "plus aucun agent qui sauvegarde sur ce stockage ne peut y supprimer les points de restauration",
-  "Delete restore points": "Suppression de points de restauration"
+  "Delete restore points": "Suppression de points de restauration",
+  "for the disk with /": "pour le disque contenant /",
+  "The system had several disks. Enter a target for each further disk to restore it as well; disks left empty are not restored and the system boots without them.": "Le système avait plusieurs disques. Indiquez une cible pour chaque disque supplémentaire à restaurer aussi ; les disques laissés vides ne sont pas restaurés et le système démarre sans eux.",
+  "Target for disk": "Cible du disque",
+  "/dev/sdc": "/dev/sdc"
 }

@@ -1,5 +1,10 @@
 package repo
 
+import (
+	"fmt"
+	"strings"
+)
+
 // SystemLayout describes the disks of a Linux system backup, so the system
 // can be recreated on an empty disk: partition tables, LVM, file systems
 // (with their UUIDs and labels, so /etc/fstab and the boot loader keep
@@ -18,6 +23,13 @@ type SystemLayout struct {
 	// Swap lists swap partitions and volumes to recreate.
 	Swap  []SystemFS `json:"swap,omitempty"`
 	Fstab string     `json:"fstab,omitempty"`
+	// FilesOnly lists mount points whose files are in the backup but whose
+	// disk could not be recorded (an unsupported partition table, LUKS or
+	// software RAID on a disk without /): a system restore leaves them
+	// out, their files come back with a file restore.
+	FilesOnly []string `json:"files_only,omitempty"`
+	// Warnings explain what the backup left out of the disk layout.
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 // SystemDisk is a disk with its partition table.
@@ -26,8 +38,11 @@ type SystemDisk struct {
 	Model      string `json:"model,omitempty"`
 	Size       uint64 `json:"size"`
 	SectorSize uint32 `json:"sector_size"`
-	Table      string `json:"table"`        // gpt | dos
-	ID         string `json:"id,omitempty"` // GPT disk GUID or MBR label id (0x...)
+	// Table is "gpt", "dos" or "none": a file system, LVM physical volume
+	// or swap area on the whole disk, without a partition table. Such a
+	// disk has one partition with Number 0 that stands for the disk.
+	Table string `json:"table"`
+	ID    string `json:"id,omitempty"` // GPT disk GUID or MBR label id (0x...)
 	// Head is a data blob with the first MiB of the disk: MBR boot code and
 	// the area after it, where GRUB keeps its core image on BIOS systems.
 	Head       ID                `json:"head"`
@@ -72,4 +87,47 @@ type SystemFS struct {
 	// Options for mkfs to recreate the same on-disk format, e.g. ext4
 	// features ("-O none,has_journal,...") or vfat FAT size.
 	MkfsArgs []string `json:"mkfs_args,omitempty"`
+}
+
+// RootDisk names the disk that holds /, or "".
+func (l *SystemLayout) RootDisk() string {
+	for _, fs := range l.FileSystems {
+		if fs.MountPoint == "/" {
+			return l.DiskOf(fs.Device)
+		}
+	}
+	return ""
+}
+
+// DiskOf names the disk that holds a file system device of the layout
+// (partition "sda2", whole disk "sdc", or LV "vg/lv": the disk with the
+// volume group's first physical volume), or "".
+func (l *SystemLayout) DiskOf(device string) string {
+	vg, _, isLV := strings.Cut(device, "/")
+	for i := range l.Disks {
+		d := &l.Disks[i]
+		for _, p := range d.Partitions {
+			if isLV && p.Content == "lvm" && p.VG == vg || !isLV && d.PartName(p) == device {
+				return d.Name
+			}
+		}
+	}
+	return ""
+}
+
+// PartName is the kernel name the partition had on the original machine:
+// sda2, nvme0n1p2, or the disk's own name without a partition table.
+func (d *SystemDisk) PartName(p SystemPartition) string {
+	if d.Table == "none" {
+		return d.Name
+	}
+	return PartDevName(d.Name, p.Number)
+}
+
+// PartDevName returns the kernel name of partition n of disk.
+func PartDevName(disk string, n int) string {
+	if disk != "" && disk[len(disk)-1] >= '0' && disk[len(disk)-1] <= '9' {
+		return fmt.Sprintf("%sp%d", disk, n) // nvme0n1p1, loop0p1, mmcblk0p1
+	}
+	return fmt.Sprintf("%s%d", disk, n)
 }

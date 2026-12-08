@@ -73,83 +73,9 @@ func Capture(ctx context.Context, r *repo.Repository) (*repo.SystemLayout, []str
 		lay.Fstab = string(b)
 	}
 
-	var paths []string
-	vgs := map[string]bool{}
-	for _, disk := range devices {
-		if disk.Type != "disk" || !holdsSystem(disk) {
-			continue
-		}
-		sd := repo.SystemDisk{Name: disk.Name, Model: strings.TrimSpace(disk.Model), Size: disk.Size, SectorSize: max(disk.LogSec, 512),
-			Table: disk.PTType, ID: disk.PTUUID}
-		if sd.Table != "gpt" && sd.Table != "dos" {
-			return nil, nil, fmt.Errorf("disk %s: partition table %q is not supported (GPT or MBR needed)", disk.Name, disk.PTType)
-		}
-		if head, err := readBlocks(disk.Path, 0, 1<<20); err == nil {
-			if sd.Head, _, err = r.SaveBlob(ctx, repo.DataBlob, head); err != nil {
-				return nil, nil, err
-			}
-		} else {
-			return nil, nil, fmt.Errorf("read the start of %s: %w", disk.Path, err)
-		}
-		for _, part := range disk.Children {
-			if part.Type != "part" {
-				continue
-			}
-			sp, err := partitionInfo(part)
-			if err != nil {
-				return nil, nil, err
-			}
-			switch {
-			case localFS[part.FSType] && len(part.mounts()) > 0:
-				sp.Content = "fs"
-				fs := fsInfo(ctx, part, part.Name)
-				lay.FileSystems = append(lay.FileSystems, fs)
-			case part.FSType == "swap":
-				sp.Content = "swap"
-				lay.Swap = append(lay.Swap, repo.SystemFS{Device: part.Name, Type: "swap", UUID: part.UUID, Label: part.Label, Size: part.Size})
-			case part.FSType == "LVM2_member":
-				sp.Content = "lvm"
-				sp.PVUUID = part.UUID
-				for _, lv := range part.Children {
-					vg, lvName := lvNames(ctx, lv.Path)
-					if vg == "" {
-						continue
-					}
-					sp.VG = vg
-					vgs[vg] = true
-					dev := vg + "/" + lvName
-					switch {
-					case localFS[lv.FSType] && len(lv.mounts()) > 0:
-						lay.FileSystems = append(lay.FileSystems, fsInfo(ctx, lv, dev))
-					case lv.FSType == "swap":
-						lay.Swap = append(lay.Swap, repo.SystemFS{Device: dev, Type: "swap", UUID: lv.UUID, Label: lv.Label, Size: lv.Size})
-					}
-				}
-			case strings.EqualFold(part.PartType, biosBootType) || (part.FSType == "" && part.Size <= 16<<20):
-				// BIOS boot partition (GRUB core) or other small raw area.
-				sp.Content = "raw"
-				if strings.EqualFold(part.PartType, biosBootType) {
-					sp.Content = "bios_grub"
-				}
-				data, err := readBlocks(part.Path, 0, part.Size)
-				if err != nil {
-					return nil, nil, fmt.Errorf("read %s: %w", part.Path, err)
-				}
-				for off := 0; off < len(data); off += 1 << 20 {
-					id, _, err := r.SaveBlob(ctx, repo.DataBlob, data[off:min(off+1<<20, len(data))])
-					if err != nil {
-						return nil, nil, err
-					}
-					sp.Raw = append(sp.Raw, id)
-				}
-			case part.FSType == "crypto_LUKS":
-				return nil, nil, fmt.Errorf("%s is encrypted (LUKS); encrypted system disks are not supported yet", part.Path)
-			case part.FSType == "linux_raid_member":
-				return nil, nil, fmt.Errorf("%s is part of a software RAID; RAID systems are not supported yet", part.Path)
-			}
-			sd.Partitions = append(sd.Partitions, sp)
-		}
-		lay.Disks = append(lay.Disks, sd)
+	vgs, err := captureDisks(ctx, r, lay, devices)
+	if err != nil {
+		return nil, nil, err
 	}
 	if len(lay.FileSystems) == 0 {
 		return nil, nil, fmt.Errorf("no local file systems found")
@@ -163,13 +89,180 @@ func Capture(ctx context.Context, r *repo.Repository) (*repo.SystemLayout, []str
 	}
 	sort.Slice(lay.VGs, func(i, j int) bool { return lay.VGs[i].Name < lay.VGs[j].Name })
 	sort.SliceStable(lay.FileSystems, func(i, j int) bool { return len(lay.FileSystems[i].MountPoint) < len(lay.FileSystems[j].MountPoint) })
+	var paths []string
 	for _, fs := range lay.FileSystems {
 		if fs.Type == "btrfs" {
 			return nil, nil, fmt.Errorf("%s is btrfs; btrfs systems are not supported yet", fs.MountPoint)
 		}
 		paths = append(paths, fs.MountPoint)
 	}
+	for _, mp := range lay.FilesOnly {
+		if !slices.Contains(paths, mp) {
+			paths = append(paths, mp)
+		}
+	}
 	return lay, paths, nil
+}
+
+// captureDisks records the disks that hold mounted local file systems and
+// returns the volume groups on them. A disk whose layout cannot be
+// recorded (a partition table other than GPT or MBR, LUKS, software RAID)
+// is left out of the layout with a warning, its files are still backed up
+// (FilesOnly); only the disk with / has to be recorded.
+func captureDisks(ctx context.Context, r *repo.Repository, lay *repo.SystemLayout, devices []lsblkDev) (map[string]bool, error) {
+	vgs := map[string]bool{}
+	for _, disk := range devices {
+		if disk.Type != "disk" || !holdsSystem(disk) {
+			continue
+		}
+		c := &diskCapture{ctx: ctx, r: r, vgs: map[string]bool{}}
+		sd, err := c.disk(disk)
+		if err != nil {
+			mounts := localMounts(disk)
+			if slices.Contains(mounts, "/") {
+				return nil, err
+			}
+			lay.Warnings = append(lay.Warnings, fmt.Sprintf("disk %s left out of the disk layout: %v; its files (%s) are backed up, restore them with a file restore",
+				disk.Name, err, strings.Join(mounts, ", ")))
+			lay.FilesOnly = append(lay.FilesOnly, mounts...)
+			continue
+		}
+		lay.Disks = append(lay.Disks, sd)
+		lay.FileSystems = append(lay.FileSystems, c.fs...)
+		lay.Swap = append(lay.Swap, c.swap...)
+		for vg := range c.vgs {
+			vgs[vg] = true
+		}
+	}
+	return vgs, nil
+}
+
+// localMounts lists the mount points of the local file systems on d.
+func localMounts(d lsblkDev) []string {
+	var out []string
+	if localFS[d.FSType] {
+		m := d.mounts()
+		sort.Slice(m, func(i, j int) bool { return len(m[i]) < len(m[j]) })
+		if len(m) > 0 {
+			out = append(out, m[0])
+		}
+	}
+	for _, c := range d.Children {
+		out = append(out, localMounts(c)...)
+	}
+	return out
+}
+
+// diskCapture collects one disk; its results count only when the whole
+// disk could be recorded.
+type diskCapture struct {
+	ctx  context.Context
+	r    *repo.Repository
+	fs   []repo.SystemFS
+	swap []repo.SystemFS
+	vgs  map[string]bool
+}
+
+func (c *diskCapture) disk(disk lsblkDev) (repo.SystemDisk, error) {
+	sd := repo.SystemDisk{Name: disk.Name, Model: strings.TrimSpace(disk.Model), Size: disk.Size, SectorSize: max(disk.LogSec, 512),
+		Table: disk.PTType, ID: disk.PTUUID}
+	if sd.Table == "" {
+		// A file system, physical volume or swap area on the whole disk
+		// (common for data disks of VMs): one partition 0 stands for it.
+		sd.Table, sd.ID = "none", ""
+		sp := repo.SystemPartition{Number: 0, Start: 0, Size: disk.Size}
+		if err := c.content(&sp, disk); err != nil {
+			return sd, err
+		}
+		if sp.Content == "" || sp.Content == "raw" {
+			return sd, fmt.Errorf("no file system, LVM or swap directly on the disk (%s)", orNone(disk.FSType))
+		}
+		sd.Partitions = []repo.SystemPartition{sp}
+		return sd, nil
+	}
+	if sd.Table != "gpt" && sd.Table != "dos" {
+		return sd, fmt.Errorf("partition table %q is not supported (GPT or MBR needed)", disk.PTType)
+	}
+	head, err := readBlocks(disk.Path, 0, 1<<20)
+	if err != nil {
+		return sd, fmt.Errorf("read the start of %s: %w", disk.Path, err)
+	}
+	if sd.Head, _, err = c.r.SaveBlob(c.ctx, repo.DataBlob, head); err != nil {
+		return sd, err
+	}
+	for _, part := range disk.Children {
+		if part.Type != "part" {
+			continue
+		}
+		sp, err := partitionInfo(part)
+		if err != nil {
+			return sd, err
+		}
+		if err := c.content(&sp, part); err != nil {
+			return sd, err
+		}
+		sd.Partitions = append(sd.Partitions, sp)
+	}
+	return sd, nil
+}
+
+func orNone(s string) string {
+	if s == "" {
+		return "nothing recognized"
+	}
+	return s
+}
+
+// content records what is on a partition (or on a whole disk, number 0).
+func (c *diskCapture) content(sp *repo.SystemPartition, part lsblkDev) error {
+	switch {
+	case localFS[part.FSType] && len(part.mounts()) > 0:
+		sp.Content = "fs"
+		c.fs = append(c.fs, fsInfo(c.ctx, part, part.Name))
+	case part.FSType == "swap":
+		sp.Content = "swap"
+		c.swap = append(c.swap, repo.SystemFS{Device: part.Name, Type: "swap", UUID: part.UUID, Label: part.Label, Size: part.Size})
+	case part.FSType == "LVM2_member":
+		sp.Content = "lvm"
+		sp.PVUUID = part.UUID
+		for _, lv := range part.Children {
+			vg, lvName := lvNames(c.ctx, lv.Path)
+			if vg == "" {
+				continue
+			}
+			sp.VG = vg
+			c.vgs[vg] = true
+			dev := vg + "/" + lvName
+			switch {
+			case localFS[lv.FSType] && len(lv.mounts()) > 0:
+				c.fs = append(c.fs, fsInfo(c.ctx, lv, dev))
+			case lv.FSType == "swap":
+				c.swap = append(c.swap, repo.SystemFS{Device: dev, Type: "swap", UUID: lv.UUID, Label: lv.Label, Size: lv.Size})
+			}
+		}
+	case sp.Number > 0 && (strings.EqualFold(part.PartType, biosBootType) || (part.FSType == "" && part.Size <= 16<<20)):
+		// BIOS boot partition (GRUB core) or other small raw area.
+		sp.Content = "raw"
+		if strings.EqualFold(part.PartType, biosBootType) {
+			sp.Content = "bios_grub"
+		}
+		data, err := readBlocks(part.Path, 0, part.Size)
+		if err != nil {
+			return fmt.Errorf("read %s: %w", part.Path, err)
+		}
+		for off := 0; off < len(data); off += 1 << 20 {
+			id, _, err := c.r.SaveBlob(c.ctx, repo.DataBlob, data[off:min(off+1<<20, len(data))])
+			if err != nil {
+				return err
+			}
+			sp.Raw = append(sp.Raw, id)
+		}
+	case part.FSType == "crypto_LUKS":
+		return fmt.Errorf("%s is encrypted (LUKS); encrypted system disks are not supported yet", part.Path)
+	case part.FSType == "linux_raid_member":
+		return fmt.Errorf("%s is part of a software RAID; RAID systems are not supported yet", part.Path)
+	}
+	return nil
 }
 
 // holdsSystem reports whether a disk carries a mounted local file system

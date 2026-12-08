@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -120,6 +121,17 @@ func (s *Server) handleSystemRestore(w http.ResponseWriter, r *http.Request, run
 			return
 		}
 		o.Device = r.FormValue("device")
+		// Further disks of the backup: pairs of extra_disk (source disk
+		// name) and extra_target (empty: not restored).
+		names, targets := r.Form["extra_disk"], r.Form["extra_target"]
+		for i := 0; i < len(names) && i < len(targets); i++ {
+			if t := strings.TrimSpace(targets[i]); t != "" {
+				if o.Disks == nil {
+					o.Disks = map[string]string{}
+				}
+				o.Disks[names[i]] = t
+			}
+		}
 		o.NewHardware = r.FormValue("new_hardware") == "on"
 		agentID = formID(r, "disk_agent_id")
 	case "pve-vm":
@@ -144,7 +156,7 @@ func (s *Server) handleSystemRestore(w http.ResponseWriter, r *http.Request, run
 		redirectErr(w, r, back, err)
 		return
 	}
-	s.audit(r, "restore.system", "run #%d from backup #%d (%s %s)", rid, runID, o.Mode, o.Device+o.Storage)
+	s.audit(r, "restore.system", "run #%d from backup #%d (%s %s%s)", rid, runID, o.Mode, o.Device+o.Storage, auditDisks(o.Disks))
 	redirectMsg(w, r, fmt.Sprintf("/runs/%d", rid), "System restore queued.")
 }
 
@@ -255,4 +267,21 @@ func (s *Server) clusterRestoreAgent(ctx context.Context, agentID int64, vmid in
 		}
 	}
 	return agentID, true
+}
+
+// auditDisks lists further restored disks for the audit log.
+func auditDisks(m map[string]string) string {
+	if len(m) == 0 {
+		return ""
+	}
+	names := make([]string, 0, len(m))
+	for n := range m {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	var b strings.Builder
+	for _, n := range names {
+		fmt.Fprintf(&b, ", %s onto %s", n, m[n])
+	}
+	return b.String()
 }

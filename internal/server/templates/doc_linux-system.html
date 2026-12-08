@@ -7,13 +7,13 @@
 <h2>What is backed up</h2>
 <ul>
   <li>Every local file system (ext2/3/4, xfs, vfat), also on LVM, file by file with owners, permissions, setuid bits, ACLs, extended attributes (SELinux labels, file capabilities), hard links and device files. Each file system is backed up separately; network shares and virtual file systems (<code>/proc</code>, <code>/sys</code>, <code>/run</code>) are skipped.</li>
-  <li>The disk layout: GPT or MBR partition tables with their IDs, LVM volume groups (<code>vgcfgbackup</code>), file system UUIDs, labels and on-disk features, and the boot code (MBR and the BIOS boot partition of GRUB).</li>
+  <li>The disk layout: GPT or MBR partition tables with their IDs, file systems, LVM physical volumes and swap directly on a disk without a partition table (common for data disks of VMs), LVM volume groups (<code>vgcfgbackup</code>), file system UUIDs, labels and on-disk features, and the boot code (MBR and the BIOS boot partition of GRUB).</li>
 </ul>
 <p>Like Relax-and-Recover, BackupZit does not copy the running disk block by block: Linux has no built-in snapshot of a running disk, so a raw copy would be inconsistent. Each file is read whole, and the layout makes the restored disk bootable again. Databases should be dumped before the backup or backed up with their own tools.</p>
 <p>Single files and folders are restored from a system backup like from any file backup (<b>Restore files from this backup</b> on the run page).</p>
 <p>The agent's own configuration (<code>/etc/backupzit/agent.json</code>, with the agent's secret) stays in system backups, so a whole-system restore comes back as the same enrolled agent. The console never hands the file out file by file: not from the file browser, nor from the downloads and file restores of disk image and VM backups (see <a href="/docs/agents#config-not-in-backups">Agents</a>).</p>
 <h3>Not supported yet</h3>
-<p>Encrypted disks (LUKS), software RAID (mdadm) and btrfs: the job reports these clearly instead of creating an incomplete backup. Systems spread over several disks are backed up, but the whole-system restore recreates one disk (the command line chooses it with <code>--disk</code>); MBR disks with logical partitions cannot be restored as a whole. The job's <b>Exclude</b> field leaves out paths, like <code>--exclude</code> on the command line.</p>
+<p>Encrypted disks (LUKS), software RAID (mdadm) and btrfs: on the disk with <code>/</code> the job reports these clearly instead of creating an incomplete backup. A further disk with LUKS, software RAID or a partition table other than GPT or MBR is left out of the disk layout with a warning; its files are still backed up and come back with a file restore. MBR disks with logical partitions cannot be restored as a whole. The job's <b>Exclude</b> field leaves out paths, like <code>--exclude</code> on the command line.</p>
 
 <h2>Restoring the whole system</h2>
 <p>Open the system backup run (job page or <a href="/runs">Activity</a>) and use <b>Restore the whole system</b>:</p>
@@ -33,11 +33,12 @@
   <li>The machine appears as a <span class="badge">recovery</span> agent. In the system backup run choose <b>Onto a disk</b>, that agent and its disk (usually <code>/dev/sda</code>, <code>/dev/nvme0n1</code> or <code>/dev/vda</code>).</li>
 </ol>
 <p>Any Linux live system works as well: start the agent there with <code>sudo backupzit-agent recovery --server https://console:8443 --token CODE</code>; the tools it needs (gdisk, LVM, mkfs) are named if missing. Tick <b>Different hardware</b> when the machine is not the original one.</p>
+<p>A system with several disks: <b>Target disk</b> takes the disk with <code>/</code>; each further disk of the backup has a field of its own. Disks left empty are not restored: their mount points stay empty folders and get <code>nofail</code> in <code>/etc/fstab</code>, so the system boots without them. LVM volume groups that span disks are recreated when all their disks are restored.</p>
 <p>The target may be larger or smaller than the original disk: the last partition grows to fill it, or shrinks as long as its data fits. The file system UUIDs and partition IDs stay the same, so <code>/etc/fstab</code> and the boot loader need no changes. For UEFI systems the boot loader is also installed at the removable-media path <code>\EFI\BOOT\BOOTX64.EFI</code>, which every UEFI firmware starts without a boot entry. RHEL-like systems (dracut) get a new initramfs with all drivers when moved to different hardware.</p>
 
 <h2>Command line</h2>
 <pre>backupzit-agent system-backup  --repo ... [--exclude PATTERN]
 backupzit-agent system-show    --repo ... latest
-backupzit-agent system-restore --repo ... --target /dev/sdb [--disk SRC] [--new-hardware | --rebuild-initramfs] --yes-erase-target latest</pre>
+backupzit-agent system-restore --repo ... --target /dev/sdb [--disk SRC] [--disk-target sdc=/dev/sdc] [--new-hardware | --rebuild-initramfs] --yes-erase-target latest</pre>
 {{template "docpager" .}}
 </article></div>{{end}}
