@@ -30,11 +30,7 @@ func (a *Agent) vmFileRestore(ctx context.Context, run api.Run) api.RunResult {
 	if err != nil {
 		return failed(err)
 	}
-	rd, size, _, err := vmfs.GuestDisk(ctx, r, sn, o.VMID, o.Disk)
-	if err != nil {
-		return failed(err)
-	}
-	vols, err := vmfs.Volumes(rd, size)
+	vols, _, err := vmfs.GuestVolumes(ctx, r, sn, o.VMID, o.Disk)
 	if err != nil {
 		return failed(err)
 	}

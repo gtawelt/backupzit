@@ -72,7 +72,7 @@ func TestGPTEntrySizeBound(t *testing.T) {
 	binary.LittleEndian.PutUint64(head[512+72:], 2)
 	binary.LittleEndian.PutUint32(head[512+80:], 1024)
 	binary.LittleEndian.PutUint32(head[512+84:], 1<<30) // a crafted entry size of 1 GiB
-	if _, err := gptPartitions(bytes.NewReader(make([]byte, 4096)), head); err == nil {
+	if _, err := gptPartitions(bytes.NewReader(make([]byte, 4096)), head[512:], 512); err == nil {
 		t.Fatal("a crafted GPT entry size was accepted")
 	}
 }

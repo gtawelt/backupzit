@@ -1170,7 +1170,7 @@
   "Page %d of %s": "Strona %d z %s",
   "Paid support by MaxZit: open a ticket in the customer portal": "Płatne wsparcie MaxZit: otwórz zgłoszenie w portalu klienta",
   "Part of the job for several agents": "Część zadania dla wielu agentów",
-  "Partition or volume)": "Partycja lub wolumin)",
+  "Partition or volume": "Partycja lub wolumin",
   "Passphrase": "Hasło",
   "Password": "Hasło",
   "Password changed; the user was signed out everywhere and their API tokens were revoked.": "Hasło zmienione; użytkownik został wszędzie wylogowany, a jego tokeny API unieważnione.",

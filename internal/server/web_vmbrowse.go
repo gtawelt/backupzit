@@ -64,19 +64,14 @@ func (s *Server) vmDisk(ctx context.Context, run Run, vmid int, disk string) (*c
 	}
 	bg := context.WithoutCancel(ctx)
 	var sn *repo.Snapshot
-	var rd io.ReaderAt
-	var size int64
+	var vols []vmfs.Volume
 	var d *repo.GuestDisk
 	var rp *repo.Repository
 	if err := s.openRunSnapshot(ctx, t, run, func(r *repo.Repository, s2 *repo.Snapshot) (err error) {
 		sn, rp = s2, r
-		rd, size, d, err = vmfs.GuestDisk(bg, r, s2, vmid, disk)
+		vols, d, err = vmfs.GuestVolumes(bg, r, s2, vmid, disk)
 		return err
 	}); err != nil {
-		return nil, err
-	}
-	vols, err := vmfs.Volumes(rd, size)
-	if err != nil {
 		return nil, err
 	}
 	c := &cachedVMDisk{vols: vols, fss: map[string]vmfs.FS{}, disk: d.Key, disks: vmfs.GuestDisks(sn, vmid), r: rp, used: time.Now()}

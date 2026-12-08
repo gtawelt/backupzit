@@ -49,6 +49,35 @@ func GuestDisk(ctx context.Context, r *repo.Repository, sn *repo.Snapshot, vmid 
 	return nil, 0, nil, fmt.Errorf("snapshot %s does not contain guest %d", sn.ID.Short(), vmid)
 }
 
+// GuestVolumes finds the partitions and logical volumes of a guest disk
+// (key "" = first disk). A volume group that extends to other disks of the
+// guest is read from those disks too.
+func GuestVolumes(ctx context.Context, r *repo.Repository, sn *repo.Snapshot, vmid int, key string) ([]Volume, *repo.GuestDisk, error) {
+	rd, size, d, err := GuestDisk(ctx, r, sn, vmid, key)
+	if err != nil {
+		return nil, nil, err
+	}
+	more := func() ([]Disk, error) {
+		var out []Disk
+		for _, k := range GuestDisks(sn, vmid) {
+			if k == d.Key {
+				continue
+			}
+			o, n, _, err := GuestDisk(ctx, r, sn, vmid, k)
+			if err != nil {
+				continue // a disk without image holds no volume group of ours
+			}
+			out = append(out, Disk{R: o, Size: n})
+		}
+		return out, nil
+	}
+	vols, err := VolumesAcross(rd, size, more)
+	if err != nil {
+		return nil, nil, err
+	}
+	return vols, d, nil
+}
+
 // FindVolume returns the volume with the given ID, or the first browsable
 // one for "".
 func FindVolume(vols []Volume, id string) (Volume, error) {

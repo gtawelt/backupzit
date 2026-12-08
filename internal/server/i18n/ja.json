@@ -1170,7 +1170,7 @@
   "Page %d of %s": "%d / %s ページ",
   "Paid support by MaxZit: open a ticket in the customer portal": "MaxZit の有償サポート：カスタマーポータルでチケットを作成",
   "Part of the job for several agents": "複数エージェントのジョブの一部",
-  "Partition or volume)": "パーティションまたはボリューム）",
+  "Partition or volume": "パーティションまたはボリューム",
   "Passphrase": "パスフレーズ",
   "Password": "パスワード",
   "Password changed; the user was signed out everywhere and their API tokens were revoked.": "パスワードを変更しました。ユーザーはすべての場所でサインアウトされ、API トークンは失効しました。",

@@ -33,8 +33,84 @@ func (v Volume) Browsable() bool {
 }
 
 // Volumes finds the partitions and logical volumes of a disk.
-func Volumes(disk io.ReaderAt, size int64) (vols []Volume, err error) {
+func Volumes(disk io.ReaderAt, size int64) ([]Volume, error) {
+	return VolumesAcross(disk, size, nil)
+}
+
+// Disk is a disk of the same machine that may hold physical volumes of a
+// volume group.
+type Disk struct {
+	R    io.ReaderAt
+	Size int64
+}
+
+// VolumesAcross is Volumes for a disk of a machine with several disks:
+// when a volume group on disk misses physical volumes, more is called once
+// and the partitions of its disks are searched for them. Volume groups
+// spanning several disks are common after a disk was added to grow one.
+func VolumesAcross(disk io.ReaderAt, size int64, more func() ([]Disk, error)) (vols []Volume, err error) {
 	defer guard(&err)
+	parts, err := diskPartitions(disk, size)
+	if err != nil {
+		return nil, err
+	}
+	var pvs []*lvmPV
+	for i, p := range parts {
+		if p.FS != "lvm" {
+			continue
+		}
+		pv, err := readPV(p.r)
+		if err != nil {
+			parts[i].Name += fmt.Sprintf(" (LVM: %v)", err)
+			continue
+		}
+		pvs = append(pvs, pv)
+	}
+	all := pvs
+	if more != nil && missingPVs(pvs) {
+		others, err := more()
+		if err != nil {
+			return nil, err
+		}
+		for _, d := range others {
+			ps, err := diskPartitions(d.R, d.Size)
+			if err != nil {
+				continue // another disk without a readable table holds no PV of ours
+			}
+			for _, p := range ps {
+				if p.FS != "lvm" {
+					continue
+				}
+				if pv, err := readPV(p.r); err == nil {
+					all = append(all, pv)
+				}
+			}
+		}
+	}
+	return append(parts, lvmVolumes(pvs, all)...), nil
+}
+
+// missingPVs tells whether a volume group of pvs has physical volumes
+// that are not in pvs.
+func missingPVs(pvs []*lvmPV) bool {
+	have := map[string]bool{}
+	for _, p := range pvs {
+		have[p.uuid] = true
+	}
+	for _, p := range pvs {
+		list, _ := p.vg["physical_volumes"].(map[string]any)
+		for _, v := range list {
+			m, _ := v.(map[string]any)
+			if !have[strings.ReplaceAll(fmt.Sprint(m["id"]), "-", "")] {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// diskPartitions finds the partitions of a disk and their file systems.
+func diskPartitions(disk io.ReaderAt, size int64) ([]Volume, error) {
 	head := make([]byte, 64*1024)
 	if _, err := disk.ReadAt(head[:min(int64(len(head)), size)], 0); err != nil && err != io.EOF {
 		return nil, err
@@ -42,7 +118,14 @@ func Volumes(disk io.ReaderAt, size int64) (vols []Volume, err error) {
 	var parts []Volume
 	switch {
 	case string(head[512:520]) == "EFI PART":
-		p, err := gptPartitions(disk, head)
+		p, err := gptPartitions(disk, head[512:], 512)
+		if err != nil {
+			return nil, err
+		}
+		parts = p
+	case string(head[4096:4104]) == "EFI PART":
+		// Disk with 4 KiB sectors (VHDX with a logical sector size of 4096).
+		p, err := gptPartitions(disk, head[4096:], 4096)
 		if err != nil {
 			return nil, err
 		}
@@ -52,21 +135,11 @@ func Volumes(disk io.ReaderAt, size int64) (vols []Volume, err error) {
 	default:
 		parts = []Volume{{ID: "disk", Name: "whole disk", Offset: 0, Size: size}}
 	}
-	var out []Volume
-	for _, p := range parts {
-		p.r = io.NewSectionReader(disk, p.Offset, p.Size)
-		detect(&p)
-		out = append(out, p)
-		if p.FS == "lvm" {
-			lvs, err := lvmVolumes(p)
-			if err != nil {
-				out[len(out)-1].Name += fmt.Sprintf(" (LVM: %v)", err)
-				continue
-			}
-			out = append(out, lvs...)
-		}
+	for i := range parts {
+		parts[i].r = io.NewSectionReader(disk, parts[i].Offset, parts[i].Size)
+		detect(&parts[i])
 	}
-	return out, nil
+	return parts, nil
 }
 
 // looksLikeFS reports a file system boot sector (NTFS/FAT also end in 55AA).
@@ -74,8 +147,7 @@ func looksLikeFS(head []byte) bool {
 	return string(head[3:11]) == "NTFS    " || string(head[54:59]) == "FAT12" || string(head[54:59]) == "FAT16" || string(head[82:87]) == "FAT32"
 }
 
-func gptPartitions(disk io.ReaderAt, head []byte) ([]Volume, error) {
-	h := head[512:]
+func gptPartitions(disk io.ReaderAt, h []byte, sector int64) ([]Volume, error) {
 	entriesLBA := int64(binary.LittleEndian.Uint64(h[72:])) // #nosec G115 -- a value from a damaged disk that does not fit makes the following read fail
 	count := int(binary.LittleEndian.Uint32(h[80:]))
 	esize := int(binary.LittleEndian.Uint32(h[84:]))
@@ -85,7 +157,7 @@ func gptPartitions(disk io.ReaderAt, head []byte) ([]Volume, error) {
 		return nil, fmt.Errorf("invalid GPT header")
 	}
 	buf := make([]byte, count*esize)
-	if _, err := disk.ReadAt(buf, entriesLBA*512); err != nil && err != io.EOF {
+	if _, err := disk.ReadAt(buf, entriesLBA*sector); err != nil && err != io.EOF {
 		return nil, err
 	}
 	var out []Volume
@@ -97,7 +169,7 @@ func gptPartitions(disk io.ReaderAt, head []byte) ([]Volume, error) {
 		first := int64(binary.LittleEndian.Uint64(e[32:])) // #nosec G115 -- a value from a damaged disk that does not fit makes the following read fail
 		last := int64(binary.LittleEndian.Uint64(e[40:]))  // #nosec G115 -- a value from a damaged disk that does not fit makes the following read fail
 		name := utf16z(e[56:128])
-		v := Volume{ID: fmt.Sprintf("p%d", i+1), Offset: first * 512, Size: (last - first + 1) * 512, Label: name}
+		v := Volume{ID: fmt.Sprintf("p%d", i+1), Offset: first * sector, Size: (last - first + 1) * sector, Label: name}
 		v.Name = fmt.Sprintf("Partition %d", i+1)
 		out = append(out, v)
 	}
