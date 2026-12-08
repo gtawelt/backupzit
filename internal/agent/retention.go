@@ -127,11 +127,18 @@ func (a *Agent) applyRetention(ctx context.Context, r *repo.Repository, run api.
 		}
 		forgotten = append(forgotten, sn.ID.String())
 	}
-	st, err := r.Prune(ctx, repo.PruneOptions{Progress: func(m string) { a.log.Info("prune", "run", run.ID, "msg", m) }})
+	// After a backup: from half unused and for at most 30 minutes, the
+	// packs with most unused data first; the rest waits for the next run.
+	st, err := r.Prune(ctx, repo.AutoPrune(repo.PruneOptions{Progress: func(m string) { a.log.Info("prune", "run", run.ID, "msg", m) },
+		Step: a.pruneProgress(ctx)}))
+	a.progressStage(ctx, "", 0, 0)
 	if err != nil {
 		return forgotten, fmt.Sprintf("removed %s; freeing space failed: %v", count(len(forgotten), "old backup", "old backups"), err), true
 	}
 	msg := fmt.Sprintf("removed %s, %s", count(len(forgotten), "old backup", "old backups"), backend.FreedText(run.Repository.URL, run.Repository.S3LockDays, humanSize(st.BytesFreed)))
+	if st.PacksPartlyUsed > 0 {
+		msg += fmt.Sprintf("; %s with %s unused stay for a later run", count(st.PacksPartlyUsed, "partly used pack", "partly used packs"), humanSize(st.BytesUnusedKept))
+	}
 	if note != "" {
 		msg += "; " + note
 	}

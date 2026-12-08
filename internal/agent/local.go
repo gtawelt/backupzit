@@ -163,6 +163,17 @@ func (a *Agent) progressStage(ctx context.Context, stage string, done, total uin
 	ls.mu.Lock()
 	defer ls.mu.Unlock()
 	id := runIDOf(ctx)
+	if c := ls.running[id]; c != nil {
+		// The tray shows the step too, with its own time left.
+		if c.Stage != stage || c.StageSince == nil {
+			now := time.Now()
+			c.StageSince = &now
+		}
+		c.Stage, c.StageDone, c.StageTotal = stage, done, total
+		if stage == "" {
+			c.StageSince = nil
+		}
+	}
 	if stage == "" {
 		delete(ls.stages, id)
 		return
@@ -171,6 +182,15 @@ func (a *Agent) progressStage(ctx context.Context, stage string, done, total uin
 		ls.stages = map[int64]api.RunProgress{}
 	}
 	ls.stages[id] = api.RunProgress{Stage: stage, StageDone: done, StageTotal: total}
+}
+
+// pruneProgress reports the steps of a prune in the run of ctx as the
+// stages "prune-read", "prune-repack" and "prune-delete": the console and
+// the tray show freeing space with its count instead of a backup at 100 %.
+func (a *Agent) pruneProgress(ctx context.Context) func(step string, done, total int) {
+	return func(step string, done, total int) {
+		a.progressStage(ctx, "prune-"+step, uint64(max(done, 0)), uint64(max(total, 0))) // #nosec G115 -- counts, not negative
+	}
 }
 
 // progressCopy reports the step of a copy run: the backup it works on

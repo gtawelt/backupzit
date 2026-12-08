@@ -37,3 +37,23 @@ func TestConsoleAddress(t *testing.T) {
 		}
 	}
 }
+
+// After the backup the tray shows freeing space with its count and the time
+// left, not a backup at 100 % (Hyper-V run 28: hours of repacking).
+func TestSummaryPrune(t *testing.T) {
+	now := time.Date(2026, 12, 8, 14, 48, 0, 0, time.UTC)
+	since := now.Add(-45 * time.Minute)
+	cur := &localipc.Run{Kind: "vm-backup", Job: "Hyper-V", Started: now.Add(-2 * time.Hour), Done: 100, Total: 100,
+		Stage: "prune-repack", StageDone: 1996, StageTotal: 9985, StageSince: &since}
+	s := summarize(&localipc.Status{Enrolled: true, Connected: true, Current: cur}, nil, now)
+	if s.State != "running" || s.Percent != 19 {
+		t.Fatalf("%+v", s)
+	}
+	if want := "Freeing space: rewriting data packs 1996 of 9985 · about 3 h 0 min left"; s.Detail != want {
+		t.Fatalf("detail %q, want %q", s.Detail, want)
+	}
+	cur.Stage, cur.StageDone, cur.StageTotal = "prune-read", 0, 0
+	if s := summarize(&localipc.Status{Enrolled: true, Connected: true, Current: cur}, nil, now); s.Detail != "Freeing space: reading the backups" || s.Percent != -1 {
+		t.Fatalf("%+v", s)
+	}
+}

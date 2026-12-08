@@ -77,6 +77,23 @@ func TestRunProgress(t *testing.T) {
 		t.Fatal("reading the kept backups is not shown")
 	}
 
+	// Hyper-V run 28: freeing space after the backup took hours at 100 %.
+	// It shows as its own step, with the packs as the percentage.
+	poll(api.RunProgress{Done: 1000 << 20, Total: 1000 << 20, Stage: "prune-repack", StageDone: 1996, StageTotal: 9985})
+	for _, p := range []string{"/runs", fmt.Sprint("/runs/", runID)} {
+		b := page(p)
+		if !strings.Contains(b, "Freeing space: rewriting data packs 1996 / 9985") || !strings.Contains(b, `<progress max="100" value="19">`) || strings.Contains(b, "<b>100%</b>") {
+			t.Fatalf("%s: freeing space not shown as its own step", p)
+		}
+	}
+	if code, body := apiCall(t, x.e, tok, "GET", fmt.Sprint("/api/v1/runs/", runID)); code != 200 || !strings.Contains(body, `"percent":19,`) || !strings.Contains(body, `"stage":"prune-repack","stage_done":1996,"stage_total":9985`) {
+		t.Fatalf("API freeing space: %d %s", code, body)
+	}
+	poll(api.RunProgress{Done: 1000 << 20, Total: 1000 << 20, Stage: "prune-read"})
+	if b := page(fmt.Sprint("/runs/", runID)); !strings.Contains(b, "Freeing space: reading the backups") || strings.Contains(b, "<progress") {
+		t.Fatal("reading the backups for freeing space is not shown")
+	}
+
 	// #44 (0.57): a VM backup shows the VM it is on and the VMs finished.
 	poll(api.RunProgress{Done: 300 << 20, Total: 1000 << 20, VM: "web-01", VMsDone: 1, VMsTotal: 4,
 		VMsFinished: []api.VMFinished{{Name: "db-<01>", Failed: true}}})
