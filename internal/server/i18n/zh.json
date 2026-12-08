@@ -2691,5 +2691,19 @@
   "Uploads limited to %s MB/s from now on": "今后上传限速为 %s MB/s",
   "Console address for SAML": "用于 SAML 的控制台地址",
   "the address the identity provider knows the console by; the entity ID and the assertion consumer service are made from it. Empty: for a new set-up the address of this page, for an existing one the address of its first accepted sign-in.": "身份提供商识别控制台所用的地址；实体 ID 和断言使用者服务由此生成。留空：新配置使用本页面的地址，已有配置使用其首次被接受的登录的地址。",
-  "the console address for single sign-on must be like https://backup.example.com or https://backup.example.com:8443, without a path": "单点登录的控制台地址必须类似 https://backup.example.com 或 https://backup.example.com:8443，且不含路径"
+  "the console address for single sign-on must be like https://backup.example.com or https://backup.example.com:8443, without a path": "单点登录的控制台地址必须类似 https://backup.example.com 或 https://backup.example.com:8443，且不含路径",
+  "Delete this restore point": "删除此还原点",
+  "Delete this restore point? It cannot be restored afterwards.": "删除此还原点？删除后将无法还原。",
+  "Deletes this backup on the storage and frees the space only it uses; the job's other backups stay. A VM backup that holds several VMs is deleted with all of them. Database backups of an existing job stay until the job's retention removes them, so the log chain stays restorable.": "删除存储上的此备份并释放仅由它占用的空间；作业的其他备份保留。包含多个虚拟机的虚拟机备份会连同所有虚拟机一起删除。现有作业的数据库备份会保留，直到作业的保留策略将其删除，以便日志链保持可还原。",
+  "The console cannot reach this storage itself (a disk of an agent's computer, SSH key sign-in or reachable by agents only): the agent that backs up to it deletes the restore points, which needs that agent online.": "控制台无法直接访问此存储（代理计算机上的磁盘、SSH 密钥登录或仅代理可访问）：由备份到此存储的代理删除还原点，因此该代理需要在线。",
+  "Tick restore points to delete them. A restore point that also holds other VMs of the same run is deleted as a whole, with the backups of those VMs, which the list names.": "勾选要删除的还原点。同时包含同一运行中其他虚拟机的还原点会整体删除，连同列表中列出的这些虚拟机的备份。",
+  "deleting it also deletes the backups of %s": "删除它也会删除 %s 的备份",
+  "Lists the backups on this storage by computer and job: tick restore points to delete them.": "按计算机和作业列出此存储上的备份：勾选要删除的还原点。",
+  "Lists the VM backups on this storage by VM: tick restore points to delete them.": "按虚拟机列出此存储上的虚拟机备份：勾选要删除的还原点。",
+  "Delete VM backups": "删除虚拟机备份",
+  "The agent that backs up to this storage deletes the restore points; its run under Activity shows the result.": "备份到此存储的代理会删除这些还原点；“活动”下它的运行记录显示结果。",
+  "a restore point is no longer there": "还原点已不存在",
+  "the agent on %s (%s) cannot delete restore points yet; update it to %s or newer": "%s 上的代理（%s）尚不能删除还原点；请将其更新到 %s 或更高版本",
+  "no agent that backs up to this storage is left to delete the restore points there": "已没有备份到此存储的代理可以删除那里的还原点",
+  "Delete restore points": "删除还原点"
 }

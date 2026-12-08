@@ -2691,5 +2691,19 @@
   "Uploads limited to %s MB/s from now on": "今後のアップロードは %s MB/s に制限",
   "Console address for SAML": "SAML 用のコンソールのアドレス",
   "the address the identity provider knows the console by; the entity ID and the assertion consumer service are made from it. Empty: for a new set-up the address of this page, for an existing one the address of its first accepted sign-in.": "ID プロバイダーがコンソールを認識しているアドレス。エンティティ ID とアサーションコンシューマーサービスはここから作られます。空欄: 新しい設定ではこのページのアドレス、既存の設定では最初に受け入れられたサインインのアドレス。",
-  "the console address for single sign-on must be like https://backup.example.com or https://backup.example.com:8443, without a path": "シングル サインオン用のコンソールのアドレスは https://backup.example.com や https://backup.example.com:8443 のような形式で、パスを含めないでください"
+  "the console address for single sign-on must be like https://backup.example.com or https://backup.example.com:8443, without a path": "シングル サインオン用のコンソールのアドレスは https://backup.example.com や https://backup.example.com:8443 のような形式で、パスを含めないでください",
+  "Delete this restore point": "この復元ポイントを削除",
+  "Delete this restore point? It cannot be restored afterwards.": "この復元ポイントを削除しますか？削除後は復元できません。",
+  "Deletes this backup on the storage and frees the space only it uses; the job's other backups stay. A VM backup that holds several VMs is deleted with all of them. Database backups of an existing job stay until the job's retention removes them, so the log chain stays restorable.": "ストレージ上のこのバックアップを削除し、それだけが使っている領域を解放します。ジョブの他のバックアップは残ります。複数の VM を含む VM バックアップはすべての VM ごと削除されます。既存ジョブのデータベースバックアップは、ログチェーンを復元可能に保つため、ジョブの保持ルールが削除するまで残ります。",
+  "The console cannot reach this storage itself (a disk of an agent's computer, SSH key sign-in or reachable by agents only): the agent that backs up to it deletes the restore points, which needs that agent online.": "コンソールはこのストレージに直接接続できません（エージェントのコンピューターのディスク、SSH 鍵によるサインイン、またはエージェントのみ到達可能）。そこへバックアップするエージェントが復元ポイントを削除するため、そのエージェントがオンラインである必要があります。",
+  "Tick restore points to delete them. A restore point that also holds other VMs of the same run is deleted as a whole, with the backups of those VMs, which the list names.": "削除する復元ポイントにチェックを付けてください。同じ実行の他の VM も含む復元ポイントは、一覧に示すそれらの VM のバックアップごと丸ごと削除されます。",
+  "deleting it also deletes the backups of %s": "削除すると %s のバックアップも削除されます",
+  "Lists the backups on this storage by computer and job: tick restore points to delete them.": "このストレージ上のバックアップをコンピューターとジョブ別に一覧表示します。削除する復元ポイントにチェックを付けてください。",
+  "Lists the VM backups on this storage by VM: tick restore points to delete them.": "このストレージ上の VM バックアップを VM 別に一覧表示します。削除する復元ポイントにチェックを付けてください。",
+  "Delete VM backups": "VM バックアップを削除",
+  "The agent that backs up to this storage deletes the restore points; its run under Activity shows the result.": "このストレージへバックアップするエージェントが復元ポイントを削除します。結果はアクティビティのその実行で確認できます。",
+  "a restore point is no longer there": "復元ポイントがもう存在しません",
+  "the agent on %s (%s) cannot delete restore points yet; update it to %s or newer": "%s のエージェント（%s）はまだ復元ポイントを削除できません。%s 以降に更新してください",
+  "no agent that backs up to this storage is left to delete the restore points there": "このストレージへバックアップし、そこで復元ポイントを削除できるエージェントが残っていません",
+  "Delete restore points": "復元ポイントの削除"
 }

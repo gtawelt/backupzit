@@ -286,6 +286,10 @@ func (s *Server) toAPIRun(ctx context.Context, run *Run) (*api.Run, error) {
 		// so the recovery key stays on the console.
 		ar.Repository = targetRepository(t, t.URL)
 		ar.Repository.Password = ""
+	case api.KindSnapshotDelete:
+		if err := s.addSnapshotDelete(ctx, run, ar); err != nil {
+			return nil, err
+		}
 	case api.KindRepoRepair:
 		// Removing the affected backups keeps the ones VMs run from (instant
 		// recovery) and stops while retention is paused after a suspicious

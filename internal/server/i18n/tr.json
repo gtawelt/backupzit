@@ -2691,5 +2691,19 @@
   "Uploads limited to %s MB/s from now on": "Yüklemeler bundan sonra %s MB/sn ile sınırlı",
   "Console address for SAML": "SAML için konsol adresi",
   "the address the identity provider knows the console by; the entity ID and the assertion consumer service are made from it. Empty: for a new set-up the address of this page, for an existing one the address of its first accepted sign-in.": "kimlik sağlayıcının konsolu tanıdığı adres; varlık kimliği ve onay tüketici hizmeti bundan oluşturulur. Boş: yeni bir kurulumda bu sayfanın adresi, mevcut bir kurulumda ilk kabul edilen oturum açmanın adresi.",
-  "the console address for single sign-on must be like https://backup.example.com or https://backup.example.com:8443, without a path": "çoklu oturum açma için konsol adresi https://backup.example.com veya https://backup.example.com:8443 gibi olmalı, yol içermemeli"
+  "the console address for single sign-on must be like https://backup.example.com or https://backup.example.com:8443, without a path": "çoklu oturum açma için konsol adresi https://backup.example.com veya https://backup.example.com:8443 gibi olmalı, yol içermemeli",
+  "Delete this restore point": "Bu geri yükleme noktasını sil",
+  "Delete this restore point? It cannot be restored afterwards.": "Bu geri yükleme noktası silinsin mi? Sonra geri yüklenemez.",
+  "Deletes this backup on the storage and frees the space only it uses; the job's other backups stay. A VM backup that holds several VMs is deleted with all of them. Database backups of an existing job stay until the job's retention removes them, so the log chain stays restorable.": "Bu yedeği depolamada siler ve yalnızca onun kullandığı alanı boşaltır; işin diğer yedekleri kalır. Birden çok VM içeren bir VM yedeği hepsiyle birlikte silinir. Var olan bir işin veritabanı yedekleri, günlük zinciri geri yüklenebilir kalsın diye işin saklama kuralı onları kaldırana kadar kalır.",
+  "The console cannot reach this storage itself (a disk of an agent's computer, SSH key sign-in or reachable by agents only): the agent that backs up to it deletes the restore points, which needs that agent online.": "Konsol bu depolamaya kendisi ulaşamıyor (bir ajanın bilgisayarındaki disk, SSH anahtarıyla oturum açma veya yalnızca ajanların erişebildiği): geri yükleme noktalarını oraya yedekleyen ajan siler; bunun için ajanın çevrimiçi olması gerekir.",
+  "Tick restore points to delete them. A restore point that also holds other VMs of the same run is deleted as a whole, with the backups of those VMs, which the list names.": "Silmek için geri yükleme noktalarını işaretleyin. Aynı çalıştırmanın başka VM'lerini de içeren bir geri yükleme noktası, listenin adlandırdığı o VM'lerin yedekleriyle birlikte bütün olarak silinir.",
+  "deleting it also deletes the backups of %s": "silindiğinde %s yedekleri de silinir",
+  "Lists the backups on this storage by computer and job: tick restore points to delete them.": "Bu depolamadaki yedekleri bilgisayara ve işe göre listeler: silmek için geri yükleme noktalarını işaretleyin.",
+  "Lists the VM backups on this storage by VM: tick restore points to delete them.": "Bu depolamadaki VM yedeklerini VM'ye göre listeler: silmek için geri yükleme noktalarını işaretleyin.",
+  "Delete VM backups": "VM yedeklerini sil",
+  "The agent that backs up to this storage deletes the restore points; its run under Activity shows the result.": "Bu depolamaya yedekleyen ajan geri yükleme noktalarını siler; Etkinlik altındaki çalıştırması sonucu gösterir.",
+  "a restore point is no longer there": "bir geri yükleme noktası artık yok",
+  "the agent on %s (%s) cannot delete restore points yet; update it to %s or newer": "%s üzerindeki ajan (%s) henüz geri yükleme noktası silemiyor; onu %s veya daha yeni sürüme güncelleyin",
+  "no agent that backs up to this storage is left to delete the restore points there": "bu depolamaya yedekleyen ve oradaki geri yükleme noktalarını silebilecek ajan kalmadı",
+  "Delete restore points": "Geri yükleme noktalarını silme"
 }

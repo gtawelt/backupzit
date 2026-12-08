@@ -24,11 +24,9 @@ import (
 // job is gone or no longer selects them ("no job": forgotten backups that
 // keep using storage), with their restore points. A restore point that
 // holds only this VM can be deleted from here; one that also holds other
-// VMs (a VM job writes one backup per run for all its VMs) stays until
-// the job's retention removes it, so the other VMs' history is never
-// touched. When that job is gone no retention runs for it any more, so
-// such a restore point can be deleted as a whole, with the backups of all
-// its VMs, which the page names (#79). Deleting asks for the password or
+// VMs (a VM job writes one backup per run for all its VMs) is deleted as a
+// whole, with the backups of all its VMs, which the page names (#79; since
+// 0.71.3 also while its job exists). Deleting asks for the password or
 // two-factor code, waits for a
 // second user with four-eyes approval on, and runs on the console like
 // the clean-up of a removed agent's backups (audit log entry with the
@@ -52,9 +50,10 @@ type storedPoint struct {
 	Held bool
 }
 
-// CanDelete reports whether the point can be deleted from the page: it
-// holds only this VM, or its job is gone and it goes with all its VMs.
-func (p storedPoint) CanDelete() bool { return p.Others == 0 || p.JobGone }
+// CanDelete reports whether the point can be deleted from the page. A
+// point that also holds other VMs goes as a whole, with their backups,
+// which the page names; the job's later backups keep their history.
+func (p storedPoint) CanDelete() bool { return true }
 
 // storedVM is a VM with restore points in one repository of a target.
 type storedVM struct {
@@ -82,7 +81,7 @@ func (v storedVM) Deletable() int {
 // holds other VMs.
 func (v storedVM) DeletesOthers() bool {
 	for _, p := range v.Points {
-		if p.Others > 0 && p.JobGone {
+		if p.Others > 0 {
 			return true
 		}
 	}
@@ -265,11 +264,13 @@ func (s *Server) handleTargetVMs(w http.ResponseWriter, r *http.Request, user st
 		}
 	}
 	s.render(w, r, "target_vms", pageData{Title: "VM backups", Nav: "targets", User: user, Data: map[string]any{
-		"Target": t, "VMs": vms, "NoJob": noJob, "Deletable": vmDeleteRefusal(t) == ""}})
+		"Target": t, "VMs": vms, "NoJob": noJob, "Deletable": true, "ViaAgent": vmDeleteRefusal(t) != ""}})
 }
 
 // vmDeleteRefusal says why the console cannot delete backups on a target
-// itself ("" when it can).
+// itself ("" when it can). Restore points there are deleted by an agent
+// that reaches the storage (snapshot-delete runs); whole repositories are
+// not.
 func vmDeleteRefusal(t Target) string {
 	switch {
 	case t.Kind == "local" || t.Kind == "usb":
@@ -299,10 +300,6 @@ func (s *Server) handleTargetVMsDelete(w http.ResponseWriter, r *http.Request, u
 		http.NotFound(w, r)
 		return
 	}
-	if why := vmDeleteRefusal(t); why != "" {
-		redirectErr(w, r, back, errors.New(l.T("The console cannot delete backups here: %s.", l.T(why))))
-		return
-	}
 	_ = r.ParseForm()
 	var d vmDelete
 	for _, v := range r.Form["run"] {
@@ -328,11 +325,12 @@ func (s *Server) handleTargetVMsDelete(w http.ResponseWriter, r *http.Request, u
 	if s.needsApproval(w, r, back, "storage.vm_delete", id, fmt.Sprintf("%s: %s (%d)", t.Name, d.VM, len(d.Runs)), d) {
 		return
 	}
-	if err := s.startVMDelete(ctx, t, d, user, s.guard.ClientIP(r)); err != nil {
-		redirectErr(w, r, back, errors.New(l.T(err.Error())))
+	msg, err := s.startVMDelete(ctx, t, d, user, s.guard.ClientIP(r))
+	if err != nil {
+		redirectErr(w, r, back, errors.New(errorIn(l, err)))
 		return
 	}
-	redirectMsg(w, r, back, l.T("The restore points are being deleted on the storage; the audit log shows the result."))
+	redirectMsg(w, r, back, l.T(msg))
 }
 
 // Deleting backups is refused like retention and repair refuse it (U4,
@@ -345,6 +343,10 @@ var (
 	errDeleteHold    = errors.New("Retention is paused after a suspicious backup: resume it on the job's page before these backups are deleted.")
 	errDeleteInstant = errors.New("A VM runs from a backup in the same repository (instant recovery): finish or discard it on its run page before these backups are deleted.")
 )
+
+// errPointGone: a restore point to delete is not (or no longer) a VM
+// backup on the target. English catalog key.
+var errPointGone = errors.New("a restore point is no longer there")
 
 // instantRepo reports whether a VM runs from a backup in the repository
 // (instant recovery; a failed check counts as yes).
@@ -396,7 +398,7 @@ func (s *Store) vmDeletePoints(ctx context.Context, targetID int64, d vmDelete) 
 	for _, id := range d.Runs {
 		p, ok := alone[id]
 		if !ok {
-			return nil, "", errors.New("a restore point is no longer there, or it also holds other VMs: it is removed with the job's retention")
+			return nil, "", errPointGone
 		}
 		if p.Held {
 			return nil, "", errDeleteHold
@@ -416,19 +418,50 @@ func (s *Store) vmDeletePoints(ctx context.Context, targetID int64, d vmDelete) 
 	return out, strings.Join(names, ", "), nil
 }
 
-// startVMDelete removes the snapshots in the background and records the
-// result in the audit log.
-func (s *Server) startVMDelete(ctx context.Context, t Target, d vmDelete, by, remote string) error {
+// startVMDelete removes the snapshots in the background (or has an agent
+// remove them, see deletePoints) and records the result in the audit log.
+// It returns the English message for the user.
+func (s *Server) startVMDelete(ctx context.Context, t Target, d vmDelete, by, remote string) (string, error) {
 	repos, names, err := s.store.vmDeletePoints(ctx, t.ID, d)
 	if err != nil {
-		return err
+		return "", err
 	}
 	d.VM = names
-	if err := s.auditBefore(ctx, by, "storage.vm_delete", fmt.Sprintf("%s on %s: %d restore points", d.VM, t.Name, len(d.Runs)), remote); err != nil {
-		return err
+	return s.deletePoints(ctx, t, repos, d.VM, by, remote, "storage.vm_delete", "storage.vm_backups", "vms", len(d.Runs))
+}
+
+// deletePoints starts the deletion of the restore points in repos (per
+// repository URL) on t: on storage the console reaches it deletes them
+// itself in the background; otherwise it queues a snapshot-delete run on
+// an agent that backs up to each repository (a disk of that agent's
+// computer, storage reachable by agents only, SFTP with key sign-in).
+// The agent's result marks the deleted points expired (RunResult.Forgotten).
+func (s *Server) deletePoints(ctx context.Context, t Target, repos map[string][]string, what, by, remote, auditAction, resultAction, page string, n int) (string, error) {
+	if vmDeleteRefusal(t) == "" {
+		if err := s.auditBefore(ctx, by, auditAction, fmt.Sprintf("%s on %s: %d restore points", what, t.Name, n), remote); err != nil {
+			return "", err
+		}
+		s.deleteInBackground(t, repos, what, by, remote, resultAction, page)
+		return "The restore points are being deleted on the storage; the audit log shows the result.", nil
 	}
-	s.deleteInBackground(t, repos, d.VM, by, remote, "storage.vm_backups", "vms")
-	return nil
+	agents := map[string]int64{}
+	for url := range repos {
+		id, err := s.store.deleteAgent(ctx, t, url)
+		if err != nil {
+			return "", err
+		}
+		agents[url] = id
+	}
+	if err := s.auditBefore(ctx, by, auditAction, fmt.Sprintf("%s on %s: %d restore points (by the agent)", what, t.Name, n), remote); err != nil {
+		return "", err
+	}
+	for url, ids := range repos {
+		if _, err := s.store.queueSnapshotDelete(ctx, t, url, agents[url], ids); err != nil {
+			return "", err
+		}
+	}
+	s.forgetNoJobCache()
+	return "The agent that backs up to this storage deletes the restore points; its run under Activity shows the result.", nil
 }
 
 // deleteInBackground removes the snapshots of repos (per repository URL)
@@ -570,12 +603,10 @@ func (s *Server) executeVMDelete(ctx context.Context, ap Approval, approver stri
 	if err := json.Unmarshal(ap.Payload, &d); err != nil {
 		return err
 	}
-	if why := vmDeleteRefusal(t); why != "" {
-		return errors.New(why)
-	}
 	by := ap.RequestedBy
 	if approver != "" {
 		by += ", approved by " + approver
 	}
-	return s.startVMDelete(ctx, t, d, by, "")
+	_, err = s.startVMDelete(ctx, t, d, by, "")
+	return err
 }

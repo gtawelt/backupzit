@@ -2691,5 +2691,19 @@
   "Uploads limited to %s MB/s from now on": "Отправка отныне ограничена %s МБ/с",
   "Console address for SAML": "Адрес консоли для SAML",
   "the address the identity provider knows the console by; the entity ID and the assertion consumer service are made from it. Empty: for a new set-up the address of this page, for an existing one the address of its first accepted sign-in.": "адрес, по которому поставщик удостоверений знает консоль; из него строятся идентификатор сущности и служба приёма утверждений. Пусто: для новой настройки — адрес этой страницы, для существующей — адрес её первого принятого входа.",
-  "the console address for single sign-on must be like https://backup.example.com or https://backup.example.com:8443, without a path": "адрес консоли для единого входа должен иметь вид https://backup.example.com или https://backup.example.com:8443, без пути"
+  "the console address for single sign-on must be like https://backup.example.com or https://backup.example.com:8443, without a path": "адрес консоли для единого входа должен иметь вид https://backup.example.com или https://backup.example.com:8443, без пути",
+  "Delete this restore point": "Удалить эту точку восстановления",
+  "Delete this restore point? It cannot be restored afterwards.": "Удалить эту точку восстановления? Восстановить из неё будет нельзя.",
+  "Deletes this backup on the storage and frees the space only it uses; the job's other backups stay. A VM backup that holds several VMs is deleted with all of them. Database backups of an existing job stay until the job's retention removes them, so the log chain stays restorable.": "Удаляет эту резервную копию в хранилище и освобождает место, которое занимает только она; остальные копии задания остаются. Копия ВМ с несколькими ВМ удаляется вместе со всеми. Копии баз данных существующего задания остаются, пока их не удалит хранение задания, чтобы цепочка журналов оставалась восстанавливаемой.",
+  "The console cannot reach this storage itself (a disk of an agent's computer, SSH key sign-in or reachable by agents only): the agent that backs up to it deletes the restore points, which needs that agent online.": "Консоль не может сама подключиться к этому хранилищу (диск компьютера агента, вход по SSH-ключу или доступ только для агентов): точки восстановления удаляет агент, который делает туда копии, и для этого он должен быть в сети.",
+  "Tick restore points to delete them. A restore point that also holds other VMs of the same run is deleted as a whole, with the backups of those VMs, which the list names.": "Отметьте точки восстановления, чтобы удалить их. Точка восстановления, в которой есть и другие ВМ того же запуска, удаляется целиком, вместе с копиями этих ВМ, которые указаны в списке.",
+  "deleting it also deletes the backups of %s": "при удалении удаляются и копии %s",
+  "Lists the backups on this storage by computer and job: tick restore points to delete them.": "Показывает копии в этом хранилище по компьютерам и заданиям: отметьте точки восстановления, чтобы удалить их.",
+  "Lists the VM backups on this storage by VM: tick restore points to delete them.": "Показывает копии ВМ в этом хранилище по ВМ: отметьте точки восстановления, чтобы удалить их.",
+  "Delete VM backups": "Удалить копии ВМ",
+  "The agent that backs up to this storage deletes the restore points; its run under Activity shows the result.": "Точки восстановления удаляет агент, который делает копии в это хранилище; его запуск в разделе Активность показывает результат.",
+  "a restore point is no longer there": "точки восстановления больше нет",
+  "the agent on %s (%s) cannot delete restore points yet; update it to %s or newer": "агент на %s (%s) пока не умеет удалять точки восстановления; обновите его до %s или новее",
+  "no agent that backs up to this storage is left to delete the restore points there": "не осталось агента, который делает копии в это хранилище и мог бы удалить там точки восстановления",
+  "Delete restore points": "Удаление точек восстановления"
 }

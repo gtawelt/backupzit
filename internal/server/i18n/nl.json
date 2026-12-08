@@ -2691,5 +2691,19 @@
   "Uploads limited to %s MB/s from now on": "Uploads vanaf nu beperkt tot %s MB/s",
   "Console address for SAML": "Adres van de console voor SAML",
   "the address the identity provider knows the console by; the entity ID and the assertion consumer service are made from it. Empty: for a new set-up the address of this page, for an existing one the address of its first accepted sign-in.": "het adres waaronder de identiteitsprovider de console kent; de entiteits-ID en de assertion consumer service worden ervan afgeleid. Leeg: bij een nieuwe configuratie het adres van deze pagina, bij een bestaande het adres van de eerste geaccepteerde aanmelding.",
-  "the console address for single sign-on must be like https://backup.example.com or https://backup.example.com:8443, without a path": "het adres van de console voor single sign-on moet zijn zoals https://backup.example.com of https://backup.example.com:8443, zonder pad"
+  "the console address for single sign-on must be like https://backup.example.com or https://backup.example.com:8443, without a path": "het adres van de console voor single sign-on moet zijn zoals https://backup.example.com of https://backup.example.com:8443, zonder pad",
+  "Delete this restore point": "Dit herstelpunt verwijderen",
+  "Delete this restore point? It cannot be restored afterwards.": "Dit herstelpunt verwijderen? Het kan daarna niet meer worden hersteld.",
+  "Deletes this backup on the storage and frees the space only it uses; the job's other backups stay. A VM backup that holds several VMs is deleted with all of them. Database backups of an existing job stay until the job's retention removes them, so the log chain stays restorable.": "Verwijdert deze back-up op de opslag en geeft de ruimte vrij die alleen deze gebruikt; de andere back-ups van de taak blijven. Een VM-back-up met meerdere VM's wordt met alle verwijderd. Databaseback-ups van een bestaande taak blijven tot de bewaring van de taak ze verwijdert, zodat de logketen herstelbaar blijft.",
+  "The console cannot reach this storage itself (a disk of an agent's computer, SSH key sign-in or reachable by agents only): the agent that backs up to it deletes the restore points, which needs that agent online.": "De console bereikt deze opslag niet zelf (een schijf van de computer van een agent, aanmelding met SSH-sleutel of alleen bereikbaar voor agents): de agent die erheen back-upt verwijdert de herstelpunten, en moet daarvoor online zijn.",
+  "Tick restore points to delete them. A restore point that also holds other VMs of the same run is deleted as a whole, with the backups of those VMs, which the list names.": "Vink herstelpunten aan om ze te verwijderen. Een herstelpunt dat ook andere VM's van dezelfde run bevat, wordt in zijn geheel verwijderd, met de back-ups van die VM's, die de lijst noemt.",
+  "deleting it also deletes the backups of %s": "verwijderen verwijdert ook de back-ups van %s",
+  "Lists the backups on this storage by computer and job: tick restore points to delete them.": "Toont de back-ups op deze opslag per computer en taak: vink herstelpunten aan om ze te verwijderen.",
+  "Lists the VM backups on this storage by VM: tick restore points to delete them.": "Toont de VM-back-ups op deze opslag per VM: vink herstelpunten aan om ze te verwijderen.",
+  "Delete VM backups": "VM-back-ups verwijderen",
+  "The agent that backs up to this storage deletes the restore points; its run under Activity shows the result.": "De agent die naar deze opslag back-upt verwijdert de herstelpunten; zijn run onder Activiteit toont het resultaat.",
+  "a restore point is no longer there": "een herstelpunt bestaat niet meer",
+  "the agent on %s (%s) cannot delete restore points yet; update it to %s or newer": "de agent op %s (%s) kan nog geen herstelpunten verwijderen; werk hem bij naar %s of nieuwer",
+  "no agent that backs up to this storage is left to delete the restore points there": "er is geen agent meer die naar deze opslag back-upt om de herstelpunten daar te verwijderen",
+  "Delete restore points": "Herstelpunten verwijderen"
 }

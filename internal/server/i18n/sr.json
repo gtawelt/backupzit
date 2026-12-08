@@ -2691,5 +2691,19 @@
   "Uploads limited to %s MB/s from now on": "Slanje od sada ograničeno na %s MB/s",
   "Console address for SAML": "Adresa konzole za SAML",
   "the address the identity provider knows the console by; the entity ID and the assertion consumer service are made from it. Empty: for a new set-up the address of this page, for an existing one the address of its first accepted sign-in.": "adresa po kojoj dobavljač identiteta poznaje konzolu; od nje se prave ID entiteta i assertion consumer service. Prazno: za novo podešavanje adresa ove stranice, za postojeće adresa njegove prve prihvaćene prijave.",
-  "the console address for single sign-on must be like https://backup.example.com or https://backup.example.com:8443, without a path": "adresa konzole za jedinstvenu prijavu mora biti kao https://backup.example.com ili https://backup.example.com:8443, bez putanje"
+  "the console address for single sign-on must be like https://backup.example.com or https://backup.example.com:8443, without a path": "adresa konzole za jedinstvenu prijavu mora biti kao https://backup.example.com ili https://backup.example.com:8443, bez putanje",
+  "Delete this restore point": "Obriši ovu tačku vraćanja",
+  "Delete this restore point? It cannot be restored afterwards.": "Obrisati ovu tačku vraćanja? Posle se više ne može vratiti.",
+  "Deletes this backup on the storage and frees the space only it uses; the job's other backups stay. A VM backup that holds several VMs is deleted with all of them. Database backups of an existing job stay until the job's retention removes them, so the log chain stays restorable.": "Briše ovu rezervnu kopiju na skladištu i oslobađa prostor koji samo ona koristi; ostale kopije posla ostaju. Kopija VM sa više VM briše se sa svima. Kopije baza podataka postojećeg posla ostaju dok ih ne ukloni čuvanje posla, da bi lanac logova ostao vraćiv.",
+  "The console cannot reach this storage itself (a disk of an agent's computer, SSH key sign-in or reachable by agents only): the agent that backs up to it deletes the restore points, which needs that agent online.": "Konzola sama ne dopire do ovog skladišta (disk računara agenta, prijava SSH ključem ili dostupno samo agentima): tačke vraćanja briše agent koji tamo pravi kopije, za šta mora biti na mreži.",
+  "Tick restore points to delete them. A restore point that also holds other VMs of the same run is deleted as a whole, with the backups of those VMs, which the list names.": "Označite tačke vraćanja da biste ih obrisali. Tačka vraćanja koja sadrži i druge VM istog pokretanja briše se cela, sa kopijama tih VM, koje lista navodi.",
+  "deleting it also deletes the backups of %s": "brisanjem se brišu i kopije %s",
+  "Lists the backups on this storage by computer and job: tick restore points to delete them.": "Prikazuje kopije na ovom skladištu po računaru i poslu: označite tačke vraćanja da biste ih obrisali.",
+  "Lists the VM backups on this storage by VM: tick restore points to delete them.": "Prikazuje kopije VM na ovom skladištu po VM: označite tačke vraćanja da biste ih obrisali.",
+  "Delete VM backups": "Obriši kopije VM",
+  "The agent that backs up to this storage deletes the restore points; its run under Activity shows the result.": "Agent koji pravi kopije na ovo skladište briše tačke vraćanja; njegovo pokretanje pod Aktivnost pokazuje rezultat.",
+  "a restore point is no longer there": "tačka vraćanja više ne postoji",
+  "the agent on %s (%s) cannot delete restore points yet; update it to %s or newer": "agent na %s (%s) još ne može da briše tačke vraćanja; ažurirajte ga na %s ili noviju",
+  "no agent that backs up to this storage is left to delete the restore points there": "nije ostao nijedan agent koji pravi kopije na ovo skladište da tamo obriše tačke vraćanja",
+  "Delete restore points": "Brisanje tačaka vraćanja"
 }

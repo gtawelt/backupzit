@@ -2691,5 +2691,19 @@
   "Uploads limited to %s MB/s from now on": "Caricamenti limitati a %s MB/s d'ora in poi",
   "Console address for SAML": "Indirizzo della console per SAML",
   "the address the identity provider knows the console by; the entity ID and the assertion consumer service are made from it. Empty: for a new set-up the address of this page, for an existing one the address of its first accepted sign-in.": "l'indirizzo con cui il provider di identità conosce la console; da esso derivano l'ID entità e l'assertion consumer service. Vuoto: per una nuova configurazione l'indirizzo di questa pagina, per una esistente quello del suo primo accesso accettato.",
-  "the console address for single sign-on must be like https://backup.example.com or https://backup.example.com:8443, without a path": "l'indirizzo della console per il single sign-on deve essere come https://backup.example.com o https://backup.example.com:8443, senza percorso"
+  "the console address for single sign-on must be like https://backup.example.com or https://backup.example.com:8443, without a path": "l'indirizzo della console per il single sign-on deve essere come https://backup.example.com o https://backup.example.com:8443, senza percorso",
+  "Delete this restore point": "Elimina questo punto di ripristino",
+  "Delete this restore point? It cannot be restored afterwards.": "Eliminare questo punto di ripristino? Dopo non potrà più essere ripristinato.",
+  "Deletes this backup on the storage and frees the space only it uses; the job's other backups stay. A VM backup that holds several VMs is deleted with all of them. Database backups of an existing job stay until the job's retention removes them, so the log chain stays restorable.": "Elimina questo backup sullo storage e libera lo spazio usato solo da esso; gli altri backup del job restano. Un backup VM che contiene più VM viene eliminato con tutte. I backup di database di un job esistente restano finché la sua conservazione non li rimuove, così la catena dei log resta ripristinabile.",
+  "The console cannot reach this storage itself (a disk of an agent's computer, SSH key sign-in or reachable by agents only): the agent that backs up to it deletes the restore points, which needs that agent online.": "La console non raggiunge da sé questo storage (un disco del computer di un agente, accesso con chiave SSH o raggiungibile solo dagli agenti): l'agente che vi esegue i backup elimina i punti di ripristino, e per questo deve essere online.",
+  "Tick restore points to delete them. A restore point that also holds other VMs of the same run is deleted as a whole, with the backups of those VMs, which the list names.": "Spunta i punti di ripristino per eliminarli. Un punto di ripristino che contiene anche altre VM della stessa esecuzione viene eliminato per intero, con i backup di quelle VM, che l'elenco nomina.",
+  "deleting it also deletes the backups of %s": "eliminarlo elimina anche i backup di %s",
+  "Lists the backups on this storage by computer and job: tick restore points to delete them.": "Elenca i backup su questo storage per computer e job: spunta i punti di ripristino per eliminarli.",
+  "Lists the VM backups on this storage by VM: tick restore points to delete them.": "Elenca i backup VM su questo storage per VM: spunta i punti di ripristino per eliminarli.",
+  "Delete VM backups": "Elimina backup VM",
+  "The agent that backs up to this storage deletes the restore points; its run under Activity shows the result.": "L'agente che esegue i backup su questo storage elimina i punti di ripristino; la sua esecuzione in Attività mostra il risultato.",
+  "a restore point is no longer there": "un punto di ripristino non esiste più",
+  "the agent on %s (%s) cannot delete restore points yet; update it to %s or newer": "l'agente su %s (%s) non può ancora eliminare punti di ripristino; aggiornalo a %s o successiva",
+  "no agent that backs up to this storage is left to delete the restore points there": "non resta alcun agente che esegua backup su questo storage per eliminarvi i punti di ripristino",
+  "Delete restore points": "Eliminazione punti di ripristino"
 }
