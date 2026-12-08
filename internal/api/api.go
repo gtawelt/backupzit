@@ -109,6 +109,11 @@ type PollRequest struct {
 	// Hypervisor is the Proxmox VE inventory (JSON hypinv.Inventory) of an agent
 	// on a Proxmox node, sent like Disks.
 	Hypervisor json.RawMessage `json:"hypervisor,omitempty"`
+	// BlockDisks are the disks of a Linux agent (JSON array of
+	// sysbackup.BlockDisk, 0.71.3) for the targets of a system restore:
+	// sent with the inventory and whenever they change (a disk was added or
+	// mounted); nil means unchanged.
+	BlockDisks json.RawMessage `json:"block_disks,omitempty"`
 	// Leftovers is the agent's list (JSON array of leftover.Item) of what
 	// its backups left on a hypervisor and could not remove yet (0.56): sent
 	// when it changes and with the inventory; nil means unchanged.

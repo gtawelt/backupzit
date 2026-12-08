@@ -31,6 +31,7 @@ import (
 	"github.com/max-zit/backupzit/internal/macperm"
 	"github.com/max-zit/backupzit/internal/repo"
 	"github.com/max-zit/backupzit/internal/restorer"
+	"github.com/max-zit/backupzit/internal/sysbackup"
 	"github.com/max-zit/backupzit/internal/tlsutil"
 	"github.com/max-zit/backupzit/internal/vmware"
 )
@@ -262,6 +263,10 @@ type Agent struct {
 	VSS bool
 	// InventoryInterval is how often disks are reported (default 15 min).
 	InventoryInterval time.Duration
+	// OnDisksChanged is called when the disks of a Linux machine changed
+	// (a disk was connected, removed or mounted); the recovery console
+	// shows them again.
+	OnDisksChanged func([]sysbackup.BlockDisk)
 
 	mu sync.Mutex
 	// running counts the runs in progress (the console may hand out several
@@ -303,6 +308,10 @@ type Agent struct {
 	janitorAt      time.Time
 	janitorRunning bool
 	leftoversSent  json.RawMessage
+	// blockDisksSent is the Linux disk list the console got last,
+	// blockDisksSeen the one read last.
+	blockDisksSent json.RawMessage
+	blockDisksSeen json.RawMessage
 }
 
 func New(cfg *Config, log *slog.Logger, version string) *Agent {
@@ -351,6 +360,9 @@ func (a *Agent) PollOnce(ctx context.Context) (time.Duration, error) {
 		req.Hypervisor = a.hypervisorInventory(ctx)
 	}
 	req.Leftovers = a.leftoverReport(sendInventory)
+	if !busy {
+		req.BlockDisks = a.blockDiskReport(ctx, sendInventory)
+	}
 	req.Time = time.Now().UnixMilli()
 	err := a.client.post(ctx, api.PathPoll, req, &resp, true)
 	a.recordPoll(err, resp.Status)
@@ -365,6 +377,11 @@ func (a *Agent) PollOnce(ctx context.Context) (time.Duration, error) {
 	if req.Leftovers != nil {
 		a.mu.Lock()
 		a.leftoversSent = req.Leftovers
+		a.mu.Unlock()
+	}
+	if req.BlockDisks != nil {
+		a.mu.Lock()
+		a.blockDisksSent = req.BlockDisks
 		a.mu.Unlock()
 	}
 	if resp.Relay {

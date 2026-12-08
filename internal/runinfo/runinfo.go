@@ -6,6 +6,7 @@ package runinfo
 import (
 	"encoding/json"
 	"path"
+	"slices"
 	"strconv"
 
 	"github.com/max-zit/backupzit/internal/repo"
@@ -98,6 +99,12 @@ type SystemDisk struct {
 	// Root marks the disk with /, restored onto the target disk; the
 	// others can be restored onto further disks at the same time.
 	Root bool `json:"root,omitempty"`
+	// Model of the original disk; Devices are the file systems on it
+	// (SystemFS.Device: partitions, the whole disk, or logical volumes of
+	// the volume groups in VGs). Both 0.71.3 and newer.
+	Model   string   `json:"model,omitempty"`
+	Devices []string `json:"devices,omitempty"`
+	VGs     []string `json:"vgs,omitempty"`
 }
 
 // System summarizes the disk layout of a Linux system backup.
@@ -109,7 +116,18 @@ func System(sn *repo.Snapshot) json.RawMessage {
 	sum := SystemSummary{OS: lay.OS, UEFI: lay.UEFI, FileSystems: lay.FileSystems}
 	root := lay.RootDisk()
 	for _, d := range lay.Disks {
-		sum.Disks = append(sum.Disks, SystemDisk{Name: d.Name, Size: d.Size, Table: d.Table, Parts: len(d.Partitions), Root: d.Name == root})
+		sd := SystemDisk{Name: d.Name, Size: d.Size, Table: d.Table, Parts: len(d.Partitions), Root: d.Name == root, Model: d.Model}
+		for _, fs := range lay.FileSystems {
+			if lay.DiskOf(fs.Device) == d.Name {
+				sd.Devices = append(sd.Devices, fs.Device)
+			}
+		}
+		for _, p := range d.Partitions {
+			if p.Content == "lvm" && p.VG != "" && !slices.Contains(sd.VGs, p.VG) {
+				sd.VGs = append(sd.VGs, p.VG)
+			}
+		}
+		sum.Disks = append(sum.Disks, sd)
 	}
 	for _, v := range lay.VGs {
 		sum.VGs = append(sum.VGs, v.Name)

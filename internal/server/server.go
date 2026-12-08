@@ -1649,6 +1649,7 @@ func (s *Server) restoreFormData(ctx context.Context, run Run) (map[string]any, 
 		return nil, err
 	}
 	vm := vmDetails(run)
+	sysRows, sysOther, sysTargets := systemForm(sysDetails(run), agents)
 	var hosts []VMwareHost
 	if vm.Platform() == "vmware" {
 		all, err := s.store.ListVMwareHosts(ctx)
@@ -1665,6 +1666,7 @@ func (s *Server) restoreFormData(ctx context.Context, run Run) (map[string]any, 
 		"Run": run, "Agents": agents, "Inventory": inventories(agents), "VMwareHosts": hosts, "Damaged": damagedPacks(run), "DamagedIndex": damagedIndexFiles(run), "RepairCopy": s.repairCopyOffer(ctx, run),
 		"Missing": s.store.stillMissing(ctx, run), "VM": vm, "PVEAgents": pveAgents(agents), "VMAgents": hypervisorAgents(agents, vm.Platform()), "VMPlatform": vm.Platform(),
 		"System": sysDetails(run), "LinuxAgents": linuxAgents(agents), "SelectedVMID": 0,
+		"SystemRows": sysRows, "SystemOther": sysOther, "SystemTargets": sysTargets,
 		"SQL": sqlDetails(run), "SQLPoints": s.store.sqlRestorePoints(ctx, run), "WindowsAgents": sqlRestoreAgents(agents, sqlDetails(run)),
 		"SQLInstance": s.store.jobSQLInstance(ctx, run), "SelectedDB": "", "SQLRestore": sqlRestoreOptions(run),
 		"M365": s.store.isM365Run(ctx, run), "Containers": containerFiles(run), "RestoreAgent": s.store.restoreAgent(ctx, run),

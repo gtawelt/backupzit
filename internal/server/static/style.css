@@ -559,3 +559,16 @@ details.newjob[open] > summary { margin-bottom: 14px; }
 .shell, main, .panel, .settings-body { min-width: 0; }
 .panel p, .panel li, .panel code, .panel .mono { overflow-wrap: anywhere; }
 @media (max-width: 700px) { .choice label.check { flex-wrap: wrap; } }
+
+/* Linux system restore: disks of the backup and their targets */
+table.sys-targets td { vertical-align: top; }
+table.sys-targets td:last-child { min-width: 240px; }
+table.sys-targets select, table.sys-targets input { width: 100%; }
+.warn-text { display: block; color: var(--warn); margin-top: 4px; }
+@media (max-width: 700px) {
+  table.sys-targets, table.sys-targets tbody, table.sys-targets tr, table.sys-targets td { display: block; }
+  table.sys-targets tr:first-child { display: none; }
+  table.sys-targets td { border-bottom: 0; padding: 6px 0; }
+  table.sys-targets tr { border-bottom: 1px solid var(--line); padding: 8px 0; }
+  table.sys-targets td:last-child { min-width: 0; }
+}

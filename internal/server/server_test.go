@@ -2322,6 +2322,21 @@ func TestSystemJobs(t *testing.T) {
 		}
 	}
 
+	// The agent reports its disks: the one it runs from is in use, an
+	// empty one is large enough for sda, a small one holds data.
+	blockDisks := `[{"name":"sda","path":"/dev/sda","size":53687091200,"model":"Virtual Disk","table":"gpt","partitions":2,"file_systems":["ext4"],"mounts":["/"]},
+		{"name":"sdb","path":"/dev/sdb","size":137438953472,"model":"Virtual Disk","serial":"SER-B"},
+		{"name":"sdd","path":"/dev/sdd","size":8589934592,"model":"Stick","bus":"usb","removable":true,"table":"dos","partitions":1,"file_systems":["vfat"]}]`
+	if err := e.store.TouchAgent(ctx, linux.ID, api.PollRequest{Hostname: "web1", OS: "Ubuntu 24.04.1 LTS", BlockDisks: json.RawMessage(blockDisks)}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.store.QueueSystemRestore(ctx, runID, linux.ID, api.SystemRestore{Mode: "disk", Device: "/dev/sda"}); err == nil || !strings.Contains(err.Error(), "in use") {
+		t.Errorf("restore onto the reported disk in use: err = %v", err)
+	}
+	if _, err := e.store.QueueSystemRestore(ctx, runID, linux.ID, api.SystemRestore{Mode: "disk", Device: "/dev/sdb", Disks: map[string]string{"sdc": "/dev/sda"}}); err == nil {
+		t.Error("further disk onto the reported disk in use accepted")
+	}
+
 	jar, _ := cookiejar.New(nil)
 	hc := e.ts.Client()
 	hc.Jar = jar
@@ -2339,14 +2354,63 @@ func TestSystemJobs(t *testing.T) {
 	b, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
 	page := html.UnescapeString(string(b))
+	lid := linux.ID
 	for _, want := range []string{"System backup #", "Ubuntu 24.04.1 LTS, UEFI boot", "/boot/efi", "As a new Proxmox VM", "UEFI (OVMF)", "Onto a disk",
-		`name="extra_disk" value="sdc"`, "Target for disk sdc", "</html>"} {
+		`name="extra_disk" value="sdc"`, "Disk of the backup", "Partition table",
+		// the backup's disks with their file systems
+		`<span class="mono">sda2</span> ext4 <span class="mono">/</span>`, `<span class="mono">sdc</span> ext4 <span class="mono">/data</span>`,
+		// a target list per agent; web1 reported its disks, the node did not
+		fmt.Sprintf(`<select name="device_%d"`, lid), fmt.Sprintf(`<select name="extra_target_%d"`, lid),
+		fmt.Sprintf(`<input name="device_%d"`, node.ID), "This agent does not report its disks",
+		"/dev/sda · 50.0 GiB · Virtual Disk · in use: /",
+		"/dev/sdb · 128.0 GiB · Virtual Disk · SER-B · empty",
+		"/dev/sdd · 8.0 GiB · Stick · holds data (vfat) · smaller than the original",
+		"</html>"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("system run page lacks %q", want)
 		}
 	}
-	if strings.Contains(page, "Target for disk sda") {
+	// The disk in use cannot be chosen; the empty disk is preselected for
+	// the disk with /, the further disk stays "not restored" on an
+	// installed system.
+	if !regexp.MustCompile(`value="/dev/sda"[^>]*disabled`).MatchString(page) {
+		t.Error("the disk in use can be chosen")
+	}
+	if n := len(regexp.MustCompile(`value="/dev/sdb"[^>]*selected`).FindAllString(page, -1)); n != 1 {
+		t.Errorf("/dev/sdb preselected %d times, want once (for sda)", n)
+	}
+	if regexp.MustCompile(`value="/dev/sdd"[^>]*selected`).MatchString(page) {
+		t.Error("a disk holding data was preselected on an installed system")
+	}
+	if strings.Contains(page, `name="extra_disk" value="sda"`) {
 		t.Error("the disk with / got a field for a further target")
+	}
+
+	// The form's per-agent fields arrive as the restore of the chosen agent.
+	post := url.Values{"kind": {"system"}, "mode": {"disk"}, "confirm_erase": {"on"}, "disk_agent_id": {fmt.Sprint(lid)},
+		fmt.Sprintf("device_%d", lid): {"/dev/sdb"}, "extra_disk": {"sdc"}, fmt.Sprintf("extra_target_%d", lid): {"/dev/sdd"},
+		fmt.Sprintf("device_%d", node.ID): {"/dev/vdz"}, fmt.Sprintf("extra_target_%d", node.ID): {""}}
+	req, _ = http.NewRequest(http.MethodPost, e.ts.URL+fmt.Sprintf("/runs/%d/restore", runID), strings.NewReader(post.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Origin", e.ts.URL)
+	hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err = hc.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	hc.CheckRedirect = nil
+	var formRun int64
+	if _, err := fmt.Sscanf(resp.Header.Get("Location"), "/runs/%d", &formRun); err != nil || formRun == runID {
+		t.Fatalf("form restore: status %d, location %q", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	fr, err := e.store.GetRun(ctx, formRun)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fo api.SystemRestore
+	if json.Unmarshal(fr.SystemRestore, &fo) != nil || fo.Device != "/dev/sdb" || fo.Disks["sdc"] != "/dev/sdd" || len(fo.Disks) != 1 || fr.AgentID != lid {
+		t.Fatalf("form restore run: agent %d, %s", fr.AgentID, fr.SystemRestore)
 	}
 	if strings.Contains(page, "Disk 0 —") {
 		t.Error("system run page shows an image panel")

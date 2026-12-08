@@ -465,6 +465,10 @@ type Agent struct {
 	// agents imported from storage); the pages show when it reports another
 	// one later (0.71 S25).
 	EnrollHostname string
+	// BlockDisks is the disk list of a Linux agent (sysbackup.BlockDisk),
+	// reported at BlockDisksAt; nil before the agent reported one.
+	BlockDisks   []byte
+	BlockDisksAt *time.Time
 }
 
 // Renamed reports whether the agent reports another host name than the one
@@ -487,11 +491,11 @@ func (a Agent) Online() bool {
 	return a.LastSeen != nil && time.Since(*a.LastSeen) < 3*time.Minute
 }
 
-const agentCols = `id, uuid, hostname, repo_dir, os, arch, version, enrolled_at, last_seen_at, inventory, inventory_at, recovery, local_ips, remote_addr, hypervisor, hypervisor_at, max_runs, removed_at, display_name, tags, full_disk_access, missing_after, os_family, hv_cluster_ok, enroll_hostname`
+const agentCols = `id, uuid, hostname, repo_dir, os, arch, version, enrolled_at, last_seen_at, inventory, inventory_at, recovery, local_ips, remote_addr, hypervisor, hypervisor_at, max_runs, removed_at, display_name, tags, full_disk_access, missing_after, os_family, hv_cluster_ok, enroll_hostname, block_disks, block_disks_at`
 
 func scanAgent(r pgx.Row, extra ...any) (Agent, error) {
 	var a Agent
-	dest := append([]any{&a.ID, &a.UUID, &a.Hostname, &a.RepoDir, &a.OS, &a.Arch, &a.Version, &a.EnrolledAt, &a.LastSeen, &a.Inventory, &a.InventoryAt, &a.Recovery, &a.LocalIPs, &a.RemoteAddr, &a.Hypervisor, &a.HypervisorAt, &a.MaxRuns, &a.RemovedAt, &a.DisplayName, &a.Tags, &a.FullDiskAccess, &a.MissingAfter, &a.OSFamily, &a.HVClusterOK, &a.EnrollHostname}, extra...)
+	dest := append([]any{&a.ID, &a.UUID, &a.Hostname, &a.RepoDir, &a.OS, &a.Arch, &a.Version, &a.EnrolledAt, &a.LastSeen, &a.Inventory, &a.InventoryAt, &a.Recovery, &a.LocalIPs, &a.RemoteAddr, &a.Hypervisor, &a.HypervisorAt, &a.MaxRuns, &a.RemovedAt, &a.DisplayName, &a.Tags, &a.FullDiskAccess, &a.MissingAfter, &a.OSFamily, &a.HVClusterOK, &a.EnrollHostname, &a.BlockDisks, &a.BlockDisksAt}, extra...)
 	err := r.Scan(dest...)
 	return a, err
 }
@@ -529,6 +533,11 @@ func (s *Store) touchAgent(ctx context.Context, id int64, req api.PollRequest, r
 	// The disk list is written when it changed, and only of a sane size (S26).
 	if len(req.Disks) > 0 && len(req.Disks) <= maxDiskInventory {
 		if _, err := s.db.Exec(ctx, `UPDATE agents SET inventory=$2, inventory_at=now() WHERE id=$1 AND inventory IS DISTINCT FROM $2::jsonb`, id, req.Disks); err != nil {
+			return ch, err
+		}
+	}
+	if len(req.BlockDisks) > 0 && len(req.BlockDisks) <= maxDiskInventory && json.Valid(req.BlockDisks) {
+		if _, err := s.db.Exec(ctx, `UPDATE agents SET block_disks=$2, block_disks_at=now() WHERE id=$1`, id, req.BlockDisks); err != nil {
 			return ch, err
 		}
 	}

@@ -46,3 +46,6 @@ type RestoreResult struct {
 func Restore(context.Context, *repo.Repository, *repo.Snapshot, RestoreOptions) (*RestoreResult, error) {
 	return nil, ErrUnsupported
 }
+
+// ListDisks is Linux only.
+func ListDisks(context.Context) ([]BlockDisk, error) { return nil, ErrUnsupported }

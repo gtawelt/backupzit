@@ -290,6 +290,35 @@ function renderRestoreDisks() {
   });
 }
 
+// ---- Linux system restore: the target disks of the chosen agent
+
+function syncSysAgent() {
+  document.querySelectorAll("select[data-sys-agent]").forEach(function (sel) {
+    var form = sel.form;
+    form.querySelectorAll("[data-agent-of]").forEach(function (box) {
+      var on = box.getAttribute("data-agent-of") === sel.value;
+      box.hidden = !on;
+      box.querySelectorAll("input,select").forEach(function (i) { i.disabled = !on; });
+    });
+    syncSysTargets(form);
+  });
+}
+
+// syncSysTargets shows the warnings of the chosen targets: smaller than
+// the original disk, holds data, or chosen twice.
+function syncSysTargets(form) {
+  var sels = Array.prototype.slice.call(form.querySelectorAll("select[data-need]")).filter(function (s) { return !s.disabled; });
+  var count = {};
+  sels.forEach(function (s) { if (s.value) count[s.value] = (count[s.value] || 0) + 1; });
+  sels.forEach(function (s) {
+    var o = s.options[s.selectedIndex], chosen = !!(o && o.value);
+    var small = s.parentNode.querySelector("[data-small-warn]"), data = s.parentNode.querySelector("[data-data-warn]");
+    if (small) small.hidden = !(chosen && +o.getAttribute("data-size") < +s.getAttribute("data-need"));
+    if (data) data.hidden = !(chosen && o.hasAttribute("data-holds"));
+    s.setCustomValidity(chosen && count[s.value] > 1 ? s.getAttribute("data-dup") : "");
+  });
+}
+
 // ---- Proxmox VM jobs
 
 function renderVMPicker() {
@@ -419,6 +448,8 @@ document.addEventListener("change", function (e) {
   if (e.target.name === "vms") { var all = document.querySelector("input[name=vm_mode][value=all]"), s = document.querySelector("input[name=vm_mode][value=selected]"); if (all && all.checked && s) s.checked = true; }
   if (e.target.name === "image_disk") syncDiskChoice();
   if (e.target.id === "restore_agent") renderRestoreDisks();
+  if (e.target.hasAttribute && e.target.hasAttribute("data-sys-agent")) syncSysAgent();
+  if (e.target.hasAttribute && e.target.hasAttribute("data-need") && e.target.form) syncSysTargets(e.target.form);
 });
 document.addEventListener("DOMContentLoaded", function () {
   renderDiskPicker();
@@ -428,6 +459,7 @@ document.addEventListener("DOMContentLoaded", function () {
   syncGroupChoice();
   syncGroupScope();
   renderRestoreDisks();
+  syncSysAgent();
 });
 
 // "Select all" checkbox: <input type="checkbox" data-checkall="name">

@@ -116,7 +116,10 @@ var lsblkWanted = []string{"NAME", "PATH", "TYPE", "SIZE", "FSTYPE", "FSVER", "U
 // column list of its --help: MOUNTPOINT stands in for MOUNTPOINTS, and a
 // column it lacks is left out (FSVER then comes from blkid). Without a
 // readable list all wanted columns are asked for.
-func lsblkColumns(help []byte) []string {
+func lsblkColumns(help []byte) []string { return lsblkPick(help, lsblkWanted) }
+
+// lsblkPick is lsblkColumns for another list of wanted columns.
+func lsblkPick(help []byte, wanted []string) []string {
 	have := map[string]bool{}
 	in := false
 	for _, line := range strings.Split(string(help), "\n") {
@@ -139,10 +142,10 @@ func lsblkColumns(help []byte) []string {
 		}
 	}
 	if !have["NAME"] || !have["SIZE"] {
-		return lsblkWanted
+		return wanted
 	}
 	var cols []string
-	for _, c := range lsblkWanted {
+	for _, c := range wanted {
 		switch {
 		case have[c]:
 			cols = append(cols, c)
