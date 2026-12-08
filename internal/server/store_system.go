@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/max-zit/backupzit/internal/agentcap"
 	"github.com/max-zit/backupzit/internal/api"
 )
 
@@ -19,6 +20,7 @@ type systemDetails struct {
 		Size       uint64 `json:"size"`
 		Table      string `json:"table"`
 		Partitions int    `json:"partitions"`
+		Root       bool   `json:"root"`
 	} `json:"disks"`
 	FileSystems []struct {
 		Device     string `json:"device"`
@@ -82,8 +84,21 @@ func (s *Store) QueueSystemRestore(ctx context.Context, backupRunID, agentID int
 			return 0, fmt.Errorf("%s is not a Linux machine; boot the target from a Linux live system with the agent, or restore into a Proxmox VM", a.Hostname)
 		}
 		o.Device = strings.TrimSpace(o.Device)
-		if !strings.HasPrefix(o.Device, "/dev/") || strings.ContainsAny(o.Device, " \t\n;'\"`$") {
+		if !validDevice(o.Device) {
 			return 0, errors.New("enter the target disk as a device path, e.g. /dev/sdb")
+		}
+		if len(o.Disks) > 0 && agentOlder(a, agentcap.SystemDisks) {
+			return 0, fmt.Errorf("the agent on %s (%s) restores only one disk per system restore; update it to %s or newer, or leave the further disks empty", a.Hostname, a.Version, agentcap.SystemDisks)
+		}
+		seen := map[string]bool{o.Device: true}
+		for name, dev := range o.Disks {
+			if name == "" || strings.ContainsAny(name, "/ \t\n") || !validDevice(dev) {
+				return 0, fmt.Errorf("enter the target of disk %s as a device path, e.g. /dev/sdc", name)
+			}
+			if seen[dev] {
+				return 0, fmt.Errorf("%s is given for two disks; each disk needs its own target", dev)
+			}
+			seen[dev] = true
 		}
 	case "pve-vm":
 		inv := a.PVE()
@@ -124,4 +139,9 @@ func (s *Store) QueueSystemRestore(ctx context.Context, backupRunID, agentID int
 		VALUES($1,$2,'system-restore','manual',$3,$4,$5,$6) RETURNING id`,
 		agentID, b.JobID, b.RepoURL, b.TargetID, b.SnapshotID, opts).Scan(&id)
 	return id, err
+}
+
+// validDevice accepts a device path for a system restore target.
+func validDevice(d string) bool {
+	return strings.HasPrefix(d, "/dev/") && !strings.ContainsAny(d, " \t\n;'\"`$")
 }

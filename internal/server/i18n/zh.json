@@ -2705,5 +2705,9 @@
   "a restore point is no longer there": "还原点已不存在",
   "the agent on %s (%s) cannot delete restore points yet; update it to %s or newer": "%s 上的代理（%s）尚不能删除还原点；请将其更新到 %s 或更高版本",
   "no agent that backs up to this storage is left to delete the restore points there": "已没有备份到此存储的代理可以删除那里的还原点",
-  "Delete restore points": "删除还原点"
+  "Delete restore points": "删除还原点",
+  "for the disk with /": "用于含 / 的磁盘",
+  "The system had several disks. Enter a target for each further disk to restore it as well; disks left empty are not restored and the system boots without them.": "该系统有多块磁盘。为每块需要一并还原的其他磁盘输入目标；留空的磁盘不会还原，系统在没有它们的情况下启动。",
+  "Target for disk": "磁盘目标",
+  "/dev/sdc": "/dev/sdc"
 }

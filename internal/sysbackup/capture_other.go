@@ -22,6 +22,7 @@ func Capture(context.Context, *repo.Repository) (*repo.SystemLayout, []string, e
 type RestoreOptions struct {
 	Target           string
 	Disk             string
+	Disks            map[string]string
 	NewHardware      bool
 	DisableAgent     bool
 	RebuildInitramfs bool

@@ -628,6 +628,9 @@ type SystemRestore struct {
 	// Proxmox VM on the agent's node and restore into it.
 	Mode   string `json:"mode"`
 	Device string `json:"device,omitempty"`
+	// Disks restores further disks of a system with several disks (mode
+	// "disk"): source disk name (sdc) to the target device on the agent.
+	Disks map[string]string `json:"disks,omitempty"`
 	// NewHardware adapts network settings and the initramfs.
 	NewHardware bool `json:"new_hardware,omitempty"`
 	// Proxmox VM.

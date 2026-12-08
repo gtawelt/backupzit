@@ -2705,5 +2705,9 @@
   "a restore point is no longer there": "bir geri yükleme noktası artık yok",
   "the agent on %s (%s) cannot delete restore points yet; update it to %s or newer": "%s üzerindeki ajan (%s) henüz geri yükleme noktası silemiyor; onu %s veya daha yeni sürüme güncelleyin",
   "no agent that backs up to this storage is left to delete the restore points there": "bu depolamaya yedekleyen ve oradaki geri yükleme noktalarını silebilecek ajan kalmadı",
-  "Delete restore points": "Geri yükleme noktalarını silme"
+  "Delete restore points": "Geri yükleme noktalarını silme",
+  "for the disk with /": "/ bulunan disk için",
+  "The system had several disks. Enter a target for each further disk to restore it as well; disks left empty are not restored and the system boots without them.": "Sistemde birden fazla disk vardı. Ayrıca geri yüklenecek her ek disk için bir hedef girin; boş bırakılan diskler geri yüklenmez ve sistem onlar olmadan başlar.",
+  "Target for disk": "Disk için hedef",
+  "/dev/sdc": "/dev/sdc"
 }

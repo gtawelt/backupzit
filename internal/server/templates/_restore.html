@@ -49,12 +49,18 @@ page data; .Data holds the keys built by restoreFormData. */}}
 <form method="post" action="/runs/{{.Data.Run.ID}}/restore" class="stack" data-confirm="{{T "Erase the target disk and restore the system onto it?"}}">
   {{template "restore_back" .}}
   <input type="hidden" name="kind" value="system"><input type="hidden" name="mode" value="disk">
+  {{$multi := false}}{{with .Data.System}}{{if gt (len .Disks) 1}}{{$multi = true}}{{end}}{{end}}
   <div class="row">
     <label>{{T "On agent"}} <small>{{T "a Linux machine with an empty disk, or the new machine booted from the Linux recovery ISO"}}</small>
       <select name="disk_agent_id">{{range .Data.LinuxAgents}}<option value="{{.ID}}">{{.Label}}{{if .Recovery}} {{T "(recovery)"}}{{end}}</option>{{end}}</select>
     </label>
-    <label>{{T "Target disk"}}<input name="device" placeholder="{{T "/dev/sdb"}}" required></label>
+    <label>{{T "Target disk"}}{{if $multi}} <small>{{T "for the disk with /"}}</small>{{end}}<input name="device" placeholder="{{T "/dev/sdb"}}" required></label>
   </div>
+  {{if $multi}}
+  <p class="muted small">{{T "The system had several disks. Enter a target for each further disk to restore it as well; disks left empty are not restored and the system boots without them."}}</p>
+  <div class="row">
+    {{range .Data.System.Disks}}{{if not .Root}}<label>{{T "Target for disk"}} {{.Name}} <small>{{bytes .Size}}</small><input type="hidden" name="extra_disk" value="{{.Name}}"><input name="extra_target" placeholder="{{T "/dev/sdc"}}"></label>{{end}}{{end}}
+  </div>{{end}}
   <label class="check"><input type="checkbox" name="new_hardware"> {{T "Different hardware"}} <small>{{T "adapt network settings bound to MAC addresses and rebuild the initramfs"}}</small></label>
   <label class="check"><input type="checkbox" name="confirm_erase" required> {{T "I understand that all data on the target disk will be destroyed"}}</label>
   <div><button class="danger">{{T "Restore system"}}</button></div>

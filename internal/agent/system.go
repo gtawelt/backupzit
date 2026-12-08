@@ -43,9 +43,12 @@ func (a *Agent) systemBackup(ctx context.Context, run api.Run) api.RunResult {
 	lay := sn.System
 	stats, _ := json.Marshal(sn.Stats)
 	details := runinfo.System(sn)
-	res := api.RunResult{Status: api.StatusSuccess, SnapshotID: sn.ID.String(), Stats: stats, Details: details, Errors: sn.Stats.Errors,
+	// Disks left out of the layout (their files are backed up) are
+	// warnings: the run says so instead of failing.
+	errs := append(append([]string(nil), lay.Warnings...), sn.Stats.Errors...)
+	res := api.RunResult{Status: api.StatusSuccess, SnapshotID: sn.ID.String(), Stats: stats, Details: details, Errors: errs,
 		Message: fmt.Sprintf("%s: %d file systems, %d files", lay.OS, len(lay.FileSystems), sn.Stats.Files)}
-	if len(sn.Stats.Errors) > 0 {
+	if len(errs) > 0 {
 		res.Status = api.StatusWarning
 	}
 	_ = lock.Unlock()
@@ -101,7 +104,11 @@ func (a *Agent) systemRestore(ctx context.Context, run api.Run) api.RunResult {
 		newHW = true
 	}
 	var lastLog time.Time
-	res, err := sysbackup.Restore(ctx, r, sn, sysbackup.RestoreOptions{Target: target, NewHardware: newHW, DisableAgent: vmid > 0,
+	var disks map[string]string
+	if o.Mode == "disk" {
+		disks = o.Disks
+	}
+	res, err := sysbackup.Restore(ctx, r, sn, sysbackup.RestoreOptions{Target: target, Disks: disks, NewHardware: newHW, DisableAgent: vmid > 0,
 		Log: func(s string) { a.log.Info("system restore", "run", run.ID, "step", s) },
 		Progress: func(_ string, s *restorer.Stats) {
 			a.progress(ctx, s.Bytes, 0, s.Files)

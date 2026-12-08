@@ -2705,5 +2705,9 @@
   "a restore point is no longer there": "punkt przywracania już nie istnieje",
   "the agent on %s (%s) cannot delete restore points yet; update it to %s or newer": "agent na %s (%s) nie potrafi jeszcze usuwać punktów przywracania; zaktualizuj go do %s lub nowszej",
   "no agent that backs up to this storage is left to delete the restore points there": "nie ma już agenta wykonującego kopie do tego magazynu, który mógłby usunąć tam punkty przywracania",
-  "Delete restore points": "Usuwanie punktów przywracania"
+  "Delete restore points": "Usuwanie punktów przywracania",
+  "for the disk with /": "dla dysku z /",
+  "The system had several disks. Enter a target for each further disk to restore it as well; disks left empty are not restored and the system boots without them.": "System miał kilka dysków. Podaj cel dla każdego kolejnego dysku, który ma zostać również przywrócony; dyski pozostawione puste nie są przywracane, a system uruchamia się bez nich.",
+  "Target for disk": "Cel dla dysku",
+  "/dev/sdc": "/dev/sdc"
 }

@@ -72,6 +72,9 @@ func printLayout(l *repo.SystemLayout) {
 	for _, v := range l.VGs {
 		fmt.Printf("  LVM volume group %s\n", v.Name)
 	}
+	for _, w := range l.Warnings {
+		fmt.Printf("  warning: %s\n", w)
+	}
 }
 
 func cmdSystemShow(ctx context.Context, args []string) error {
@@ -102,7 +105,16 @@ func cmdSystemRestore(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("system-restore", flag.ExitOnError)
 	rf := addRepoFlags(fs)
 	target := fs.String("target", "", "empty disk, logical volume or image file to restore onto, e.g. /dev/sdb")
-	disk := fs.String("disk", "", "source disk of the backup (default: the system disk)")
+	disk := fs.String("disk", "", "source disk of the backup (default: the disk with /)")
+	more := map[string]string{}
+	fs.Func("disk-target", "restore a further disk of the backup as well: NAME=DEVICE, e.g. sdc=/dev/sdc (repeatable)", func(v string) error {
+		name, dev, ok := strings.Cut(v, "=")
+		if !ok || name == "" || dev == "" {
+			return errors.New("use NAME=DEVICE, e.g. sdc=/dev/sdc")
+		}
+		more[name] = dev
+		return nil
+	})
 	confirm := fs.Bool("yes-erase-target", false, "confirm that everything on the target is destroyed")
 	initramfs := fs.Bool("rebuild-initramfs", false, "rebuild the initramfs with all drivers (dracut systems moved to new hardware)")
 	newHW := fs.Bool("new-hardware", false, "adapt to a different machine or VM: network settings bound to MAC addresses, initramfs")
@@ -128,7 +140,7 @@ func cmdSystemRestore(ctx context.Context, args []string) error {
 		return err
 	}
 	last := time.Now()
-	res, err := sysbackup.Restore(ctx, r, sn, sysbackup.RestoreOptions{Target: *target, Disk: *disk, RebuildInitramfs: *initramfs, NewHardware: *newHW,
+	res, err := sysbackup.Restore(ctx, r, sn, sysbackup.RestoreOptions{Target: *target, Disk: *disk, Disks: more, RebuildInitramfs: *initramfs, NewHardware: *newHW,
 		Log: func(s string) { fmt.Println(" ", s) },
 		Progress: func(p string, s *restorer.Stats) {
 			if time.Since(last) > 5*time.Second {

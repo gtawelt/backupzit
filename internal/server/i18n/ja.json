@@ -2705,5 +2705,9 @@
   "a restore point is no longer there": "復元ポイントがもう存在しません",
   "the agent on %s (%s) cannot delete restore points yet; update it to %s or newer": "%s のエージェント（%s）はまだ復元ポイントを削除できません。%s 以降に更新してください",
   "no agent that backs up to this storage is left to delete the restore points there": "このストレージへバックアップし、そこで復元ポイントを削除できるエージェントが残っていません",
-  "Delete restore points": "復元ポイントの削除"
+  "Delete restore points": "復元ポイントの削除",
+  "for the disk with /": "/ があるディスク用",
+  "The system had several disks. Enter a target for each further disk to restore it as well; disks left empty are not restored and the system boots without them.": "このシステムには複数のディスクがありました。追加で復元するディスクごとに復元先を入力してください。空欄のディスクは復元されず、システムはそれらなしで起動します。",
+  "Target for disk": "ディスクの復元先",
+  "/dev/sdc": "/dev/sdc"
 }

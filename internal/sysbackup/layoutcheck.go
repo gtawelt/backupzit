@@ -17,7 +17,8 @@ import (
 // points must be clean absolute paths ("/", "/boot/efi"; no ".." that
 // mounts a file system on a folder of the machine doing the restore), and
 // the mkfs options must be those the capture records (block and inode size
-// and features of ext2/3/4, the FAT size, xfs metadata features).
+// and features of ext2/3/4, the FAT size, xfs metadata features). Disks
+// have a GPT, an MBR or no partition table (one partition 0 for the disk).
 func checkLayout(lay *repo.SystemLayout) error {
 	for _, fs := range lay.FileSystems {
 		mp := fs.MountPoint
@@ -26,6 +27,23 @@ func checkLayout(lay *repo.SystemLayout) error {
 		}
 		if err := checkMkfsArgs(fs.Type, fs.MkfsArgs); err != nil {
 			return fmt.Errorf("file system %s: %w", mp, err)
+		}
+	}
+	for _, d := range lay.Disks {
+		switch d.Table {
+		case "gpt", "dos":
+			for _, p := range d.Partitions {
+				if p.Number < 1 {
+					return fmt.Errorf("disk %s: invalid partition number %d (damaged or changed backup)", d.Name, p.Number)
+				}
+			}
+		case "none":
+			// The whole disk is the one partition 0.
+			if len(d.Partitions) != 1 || d.Partitions[0].Number != 0 || d.Partitions[0].Start != 0 || len(d.Partitions[0].Raw) > 0 {
+				return fmt.Errorf("disk %s without a partition table has an invalid layout (damaged or changed backup)", d.Name)
+			}
+		default:
+			return fmt.Errorf("disk %s: partition table %q is not supported (damaged or changed backup)", d.Name, d.Table)
 		}
 	}
 	for _, sw := range lay.Swap {

@@ -2261,8 +2261,8 @@ func TestSystemJobs(t *testing.T) {
 	if err != nil || claimed == nil || claimed.Kind != api.KindSystemBackup || strings.Join(claimed.Paths, ",") != "/" {
 		t.Fatalf("claimed: %+v %v", claimed, err)
 	}
-	details := `{"system":{"os":"Ubuntu 24.04.1 LTS","uefi":true,"disks":[{"name":"sda","size":107374182400,"table":"gpt","partitions":2}],
-		"file_systems":[{"device":"sda2","type":"ext4","mount_point":"/","size":100000000000,"used":20000000000},{"device":"sda1","type":"vfat","mount_point":"/boot/efi","size":1000000000}]}}`
+	details := `{"system":{"os":"Ubuntu 24.04.1 LTS","uefi":true,"disks":[{"name":"sda","size":107374182400,"table":"gpt","partitions":2,"root":true},{"name":"sdc","size":12884901888,"table":"none","partitions":1}],
+		"file_systems":[{"device":"sda2","type":"ext4","mount_point":"/","size":100000000000,"used":20000000000},{"device":"sda1","type":"vfat","mount_point":"/boot/efi","size":1000000000},{"device":"sdc","type":"ext4","mount_point":"/data","size":12884901888}]}}`
 	if err := e.store.FinishRun(ctx, linux.ID, runID, api.RunResult{Status: api.StatusSuccess, SnapshotID: strings.Repeat("ab", 32),
 		Stats: json.RawMessage(`{"files":1000}`), Details: json.RawMessage(details)}); err != nil {
 		t.Fatal(err)
@@ -2277,6 +2277,9 @@ func TestSystemJobs(t *testing.T) {
 		{node.ID, api.SystemRestore{Mode: "pve-vm", Storage: "nfs"}},
 		{node.ID, api.SystemRestore{Mode: "pve-vm", Storage: "local-lvm", VMID: 100}},
 		{node.ID, api.SystemRestore{Mode: "other"}},
+		{linux.ID, api.SystemRestore{Mode: "disk", Device: "/dev/sdb", Disks: map[string]string{"sdc": "/dev/sdb"}}},
+		{linux.ID, api.SystemRestore{Mode: "disk", Device: "/dev/sdb", Disks: map[string]string{"sdc": "sdc; reboot"}}},
+		{linux.ID, api.SystemRestore{Mode: "disk", Device: "/dev/sdb", Disks: map[string]string{"../sdc": "/dev/sdc"}}},
 	} {
 		if _, err := e.store.QueueSystemRestore(ctx, runID, bad.agent, bad.o); err == nil {
 			t.Errorf("accepted system restore %+v on agent %d", bad.o, bad.agent)
@@ -2292,6 +2295,20 @@ func TestSystemJobs(t *testing.T) {
 	}
 	if _, err := e.store.QueueSystemRestore(ctx, runID, linux.ID, api.SystemRestore{Mode: "disk", Device: "/dev/sdb", NewHardware: true}); err != nil {
 		t.Fatal(err)
+	}
+	// A further disk of the backup (data disk without a partition table)
+	// goes to the agent with the run.
+	more, err := e.store.QueueSystemRestore(ctx, runID, linux.ID, api.SystemRestore{Mode: "disk", Device: "/dev/sdb", Disks: map[string]string{"sdc": "/dev/sdd"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mr, err := e.store.GetRun(ctx, more)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mo api.SystemRestore
+	if json.Unmarshal(mr.SystemRestore, &mo) != nil || mo.Disks["sdc"] != "/dev/sdd" {
+		t.Fatalf("restore run with a further disk: %s", mr.SystemRestore)
 	}
 	// Single files can be restored from a system backup.
 	if _, err := e.store.QueueRestore(ctx, runID, linux.ID, "/tmp/r", []string{"/etc"}, false); err != nil {
@@ -2322,10 +2339,14 @@ func TestSystemJobs(t *testing.T) {
 	b, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
 	page := html.UnescapeString(string(b))
-	for _, want := range []string{"System backup #", "Ubuntu 24.04.1 LTS, UEFI boot", "/boot/efi", "As a new Proxmox VM", "UEFI (OVMF)", "Onto a disk", "</html>"} {
+	for _, want := range []string{"System backup #", "Ubuntu 24.04.1 LTS, UEFI boot", "/boot/efi", "As a new Proxmox VM", "UEFI (OVMF)", "Onto a disk",
+		`name="extra_disk" value="sdc"`, "Target for disk sdc", "</html>"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("system run page lacks %q", want)
 		}
+	}
+	if strings.Contains(page, "Target for disk sda") {
+		t.Error("the disk with / got a field for a further target")
 	}
 	if strings.Contains(page, "Disk 0 —") {
 		t.Error("system run page shows an image panel")
