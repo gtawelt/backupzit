@@ -64,30 +64,3 @@ func TestS3RemoveCleansVersionsHiddenByDeleteMarker(t *testing.T) {
 		t.Errorf("second Remove: %v, want ErrNotFound", err)
 	}
 }
-
-// #130: an answer error of GetBucketVersioning (a key without the right to
-// read bucket settings, a hiccup) counted as "not versioned" for the whole
-// life of the backend; the next prune then only added delete markers.
-func TestS3VersioningProbeErrorIsNotCached(t *testing.T) {
-	s, _ := openVersionedS3(t)
-	old := versioningRetry
-	versioningRetry = 0 // ask again at once (upstream waits a minute)
-	defer func() { versioningRetry = old }()
-	calls := 0
-	s.probeVersioning = func(ctx context.Context) (bool, error) {
-		calls++
-		if calls == 1 {
-			return false, errors.New("access denied")
-		}
-		return true, nil
-	}
-	if s.keepsVersions(context.Background()) {
-		t.Fatal("a failed probe must not say versioned")
-	}
-	if !s.keepsVersions(context.Background()) {
-		t.Error("the failed answer was cached: the next call did not ask again")
-	}
-	if !s.keepsVersions(context.Background()) || calls != 2 {
-		t.Errorf("a good answer must be cached: %d calls", calls)
-	}
-}

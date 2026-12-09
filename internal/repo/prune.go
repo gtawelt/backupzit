@@ -8,7 +8,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/max-zit/backupzit/internal/backend"
@@ -298,9 +297,9 @@ func (r *Repository) Prune(ctx context.Context, opts PruneOptions) (*PruneStats,
 	// Under the exclusive lock no upload of a client that holds a lock is
 	// running; a temporary file older than a day is what a cut-off upload
 	// left behind. Best effort: a failure here does not fail the prune.
-	if n, err := backend.SweepTemp(ctx, r.be, tempFileAge); err != nil {
+	if n, ok, err := backend.SweepTemp(ctx, r.be, time.Now().Add(-tempFileAge)); err != nil {
 		r.warnLog("could not remove leftover temporary files", "location", r.be.Location(), "err", err)
-	} else {
+	} else if ok {
 		st.TempRemoved = n
 	}
 	return st, nil
@@ -339,10 +338,10 @@ func (r *Repository) prune(ctx context.Context, opts PruneOptions) (*PruneStats,
 	}
 	st := &PruneStats{}
 	// Only what this prune writes is protected from its own deletions below;
-	// packs this value stored for earlier backups may be garbage by now.
-	r.indexMu.Lock()
-	r.wrote = nil
-	r.indexMu.Unlock()
+	// packs this value stored for earlier backups may be garbage by now. The
+	// list is kept only while the prune runs.
+	r.recordWrites(true)
+	defer r.recordWrites(false)
 
 	say("reading the backups")
 	step(PruneRead, 0, 0)
@@ -639,22 +638,18 @@ func (r *Repository) prune(ctx context.Context, opts PruneOptions) (*PruneStats,
 	// (kept packs plus repacked blobs): otherwise deleting the old index files
 	// and packs below would lose it. This is checked before anything is
 	// written or deleted, so a bug in the steps above ends in an error and
-	// not in lost data.
-	inNew := map[BlobHandle]bool{}
+	// not in lost data. A set of the kept packs is enough (the index has
+	// one pack per blob): no second copy of every blob handle in memory.
+	keptPacks := make(map[ID]bool, len(keep))
 	for _, kp := range keep {
-		for _, b := range kp.Blobs {
-			inNew[BlobHandle{Type: b.Type, ID: b.ID}] = true
-		}
-	}
-	for h := range repacked {
-		inNew[h] = true
+		keptPacks[kp.ID] = true
 	}
 	missing := 0
 	for h := range used {
-		if inNew[h] {
+		if repacked[h] {
 			continue
 		}
-		if l, ok := r.idx.Lookup(h); ok && !gone[l.Pack] {
+		if l, ok := r.idx.Lookup(h); ok && !gone[l.Pack] && !keptPacks[l.Pack] {
 			missing++
 		}
 	}
@@ -697,6 +692,7 @@ func (r *Repository) prune(ctx context.Context, opts PruneOptions) (*PruneStats,
 		return nil, err
 	}
 	say("deleting %d packs", len(deletePacks))
+	step(PruneDelete, 0, len(deletePacks))
 	var packGone []string
 	for _, p := range deletePacks {
 		// A pack this prune wrote is in its new index. It can also be on the
@@ -707,18 +703,13 @@ func (r *Repository) prune(ctx context.Context, opts PruneOptions) (*PruneStats,
 		if r.wroteObject(packName(p)) {
 			continue
 		}
+		if err := r.be.Remove(ctx, packName(p)); err != nil && !errors.Is(err, backend.ErrNotFound) {
+			return nil, fmt.Errorf("remove pack %s: %w", p.Short(), err)
+		}
+		st.PacksDeleted++
 		packGone = append(packGone, packName(p))
+		step(PruneDelete, len(packGone), len(deletePacks))
 	}
-	step(PruneDelete, 0, len(packGone))
-	var deleted atomic.Int64
-	if err := r.removeObjectsDone(ctx, packGone, func() {
-		step(PruneDelete, int(deleted.Add(1)), len(packGone))
-	}, func(n string, err error) error {
-		return fmt.Errorf("remove pack %s: %w", n[strings.LastIndex(n, "/")+1:][:8], err)
-	}); err != nil {
-		return nil, err
-	}
-	st.PacksDeleted += len(packGone)
 	st.PacksDeleted = max(st.PacksDeleted-st.PacksRepacked, 0) // reported separately
 
 	// Reload the in-memory index from what is now on disk.

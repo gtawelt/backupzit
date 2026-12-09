@@ -288,6 +288,18 @@ func (s *Store) SessionUser(ctx context.Context, token string, idle time.Duratio
 		hashToken(token), int64(idle.Seconds())))
 }
 
+// SessionActive checks the session without recording activity: the browser
+// polls it, and polling must not keep an idle session alive.
+func (s *Store) SessionActive(ctx context.Context, token string, idle time.Duration) (bool, error) {
+	var active bool
+	err := s.db.QueryRow(ctx, `SELECT EXISTS(
+		SELECT 1 FROM sessions s JOIN users u ON u.id=s.user_id
+		WHERE s.token_hash=$1 AND s.expires_at > now() AND NOT u.disabled
+		AND ($2::bigint = 0 OR s.last_seen_at > now() - make_interval(secs => $2::bigint)))`,
+		hashToken(token), int64(idle.Seconds())).Scan(&active)
+	return active, err
+}
+
 var errBadLogin = errors.New("invalid username or password")
 
 // authenticate checks a password against the local account or LDAP.

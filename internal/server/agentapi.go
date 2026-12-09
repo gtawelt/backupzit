@@ -166,7 +166,7 @@ func (s *Server) handlePoll(w http.ResponseWriter, r *http.Request) {
 		s.agentFullDiskAccess(r.Context(), a, req.FullDiskAccess, remoteIP(r))
 	}
 	s.clocks.seen(a.ID, req.Time, s.clock())
-	resp := api.PollResponse{PollIntervalSec: s.PollInterval}
+	resp := api.PollResponse{PollIntervalSec: s.PollInterval, HideTray: a.HideTray}
 	if _, ok := s.inventoryWanted.LoadAndDelete(a.ID); ok {
 		resp.SendInventory = true
 	}
@@ -375,8 +375,12 @@ func (s *Server) toAPIRun(ctx context.Context, run *Run) (*api.Run, error) {
 					ar.AppConsistent = true
 				}
 				if len(j.Options.ExcludeDisks) > 0 {
-					if a, err := s.store.GetAgent(ctx, run.AgentID); err == nil && strings.Count(a.Version, ".") == 2 && update.Newer(agentcap.ExcludeDisks, a.Version) {
-						return nil, fmt.Errorf("the agent on %s (%s) cannot exclude disks yet and would back up every disk; update it to %s or newer (Agents page)", a.Hostname, a.Version, agentcap.ExcludeDisks)
+					min := agentcap.ExcludeDisks
+					if j.VMwareHostID != nil {
+						min = agentcap.VMwareDiskExclude
+					}
+					if a, err := s.store.GetAgent(ctx, run.AgentID); err == nil && agentOlder(a, min) {
+						return nil, fmt.Errorf("the agent on %s (%s) cannot exclude disks yet and would back up every disk; update it to %s or newer (Agents page)", a.Hostname, a.Version, min)
 					}
 					ar.VMExcludeDisks = j.Options.ExcludeDisks
 				}
@@ -579,6 +583,10 @@ func (s *Server) addRetention(ctx context.Context, run *Run, ar *api.Run) {
 			return
 		}
 	}
+	// The agent may free what an interrupted backup left (0.72, #143 idea):
+	// it deletes under its own exclusive lock and judges other agents'
+	// locks by its clock, so not while one of them is off (S29).
+	ar.AutoPrune = s.writerClockOff(ctx, ar.Repository.URL) == nil
 	if !j.Retention.Empty() {
 		p := j.Retention
 		if p.KeepYearly > 0 {

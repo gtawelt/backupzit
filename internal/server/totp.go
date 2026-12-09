@@ -3,8 +3,11 @@ package server
 import (
 	"context"
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base32"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
@@ -44,6 +47,30 @@ func (s *Store) setPendingSecret(ctx context.Context, userID int64, secret strin
 	_, err := s.db.Exec(ctx, `UPDATE users SET totp_secret=$2, totp_enabled=false, totp_last_step=0 WHERE id=$1`,
 		userID, s.box.seal("users.totp_secret", secret))
 	return err
+}
+
+func hashCode(c string) string {
+	// Dashes and spaces are only for reading: "K7QM-2XRD-5P3F-AB9W",
+	// "k7qm 2xrd 5p3f ab9w" and the 8-character codes of versions before
+	// 0.72 are compared without them.
+	c = strings.ToUpper(strings.NewReplacer("-", "", " ", "").Replace(strings.TrimSpace(c)))
+	h := sha256.Sum256([]byte("backupzit-recovery-code:" + c))
+	return hex.EncodeToString(h[:])
+}
+
+// newRecoveryCodes returns ten codes with 80 bits of entropy each
+// (10 bytes, 16 base32 characters). A database dump must not make unused
+// codes guessable offline: the login guard throttles online attempts, but
+// it does not reach into a stolen copy of the database.
+func newRecoveryCodes() (plain, hashed []string) {
+	for i := 0; i < 10; i++ {
+		b := make([]byte, 10)
+		rand.Read(b)
+		c := strings.ToUpper(base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(b)) // 16 chars
+		plain = append(plain, c[:4]+"-"+c[4:8]+"-"+c[8:12]+"-"+c[12:])
+		hashed = append(hashed, hashCode(c))
+	}
+	return
 }
 
 func (s *Store) enableTwoFactor(ctx context.Context, userID, step int64, codes []string) error {
@@ -203,7 +230,7 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request, u User, ho
 		Name: sessionCookie, Value: tok, Path: "/", HttpOnly: true, Secure: s.guard.Secure(r),
 		SameSite: http.SameSiteStrictMode, MaxAge: int(sess.Lifetime().Seconds()),
 	})
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	http.Redirect(w, r, s.takeReturnPath(w, r), http.StatusSeeOther)
 }
 
 func (s *Server) handleAccount2FA(w http.ResponseWriter, r *http.Request, user string) {

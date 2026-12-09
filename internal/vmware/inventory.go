@@ -55,12 +55,18 @@ type Disk struct {
 	File     string `json:"file"`
 	Capacity uint64 `json:"capacity"`
 	Thin     bool   `json:"thin"`
+	Mode     string `json:"mode,omitempty"`
 	// Delta is true when File is a snapshot delta, not the base disk.
 	Delta    bool   `json:"delta,omitempty"`
 	ChangeID string `json:"change_id,omitempty"`
 	// Base is the base disk at the end of a delta's parent chain ("" for a
 	// base disk, or a delta whose chain is not known).
 	Base string `json:"-"`
+}
+
+// Independent reports whether vSphere leaves the disk out of snapshots.
+func (d Disk) Independent() bool {
+	return strings.HasPrefix(strings.ToLower(d.Mode), "independent_")
 }
 
 // NIC is a network adapter.
@@ -154,7 +160,7 @@ func devices(devs object.VirtualDeviceList) ([]Disk, []NIC) {
 				disk.Key = fmt.Sprintf("%s:%d", ctrl[x.ControllerKey], *x.UnitNumber)
 			}
 			if b, ok := x.Backing.(*types.VirtualDiskFlatVer2BackingInfo); ok {
-				disk.File, disk.ChangeID, disk.Delta = b.FileName, b.ChangeId, b.Parent != nil
+				disk.File, disk.ChangeID, disk.Delta, disk.Mode = b.FileName, b.ChangeId, b.Parent != nil, strings.ToLower(b.DiskMode)
 				disk.Thin = b.ThinProvisioned != nil && *b.ThinProvisioned
 				for p := b.Parent; p != nil; p = p.Parent {
 					disk.Base = p.FileName
@@ -162,7 +168,7 @@ func devices(devs object.VirtualDeviceList) ([]Disk, []NIC) {
 			} else if b, ok := x.Backing.(*types.VirtualDiskSeSparseBackingInfo); ok {
 				// SEsparse, the delta format on VMFS 6: never read directly,
 				// only through hot-add or a copy on the datastore.
-				disk.File, disk.ChangeID, disk.Delta, disk.Thin = b.FileName, b.ChangeId, true, true
+				disk.File, disk.ChangeID, disk.Delta, disk.Thin, disk.Mode = b.FileName, b.ChangeId, true, true, strings.ToLower(b.DiskMode)
 				for p := b.Parent; p != nil; p = p.Parent {
 					disk.Base = p.FileName
 				}
@@ -349,8 +355,12 @@ func (c *Client) Inventory(ctx context.Context, host string) (*hypinv.Inventory,
 		if c.VCenter && v.Host != "" {
 			node = v.Host
 		}
-		inv.Guests = append(inv.Guests, hypinv.Guest{VMID: v.VMID, FormerVMID: v.BIOSVMID, ID: v.UUID, BIOSUUID: v.BIOSUUID, Name: v.Name, Type: "vm", Node: node,
-			Status: status, MaxDisk: v.DiskSize(), MaxMem: uint64(v.MemoryMB) << 20, Template: v.Template, BackupSnapshots: v.BackupSnapshots}) // #nosec G115 -- disk and datastore sizes from vSphere are within range
+		g := hypinv.Guest{VMID: v.VMID, FormerVMID: v.BIOSVMID, ID: v.UUID, BIOSUUID: v.BIOSUUID, Name: v.Name, Type: "vm", Node: node,
+			Status: status, MaxDisk: v.DiskSize(), MaxMem: uint64(v.MemoryMB) << 20, Template: v.Template, BackupSnapshots: v.BackupSnapshots} // #nosec G115 -- disk and datastore sizes from vSphere are within range
+		for _, d := range v.Disks {
+			g.Disks = append(g.Disks, hypinv.GuestDisk{Key: d.Key, File: d.File, Capacity: d.Capacity, Mode: d.Mode})
+		}
+		inv.Guests = append(inv.Guests, g)
 	}
 	for _, d := range dss {
 		inv.Storage = append(inv.Storage, d.Name)

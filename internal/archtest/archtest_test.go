@@ -34,7 +34,8 @@ var layerOf = map[string]int{
 	"hypinv": lFoundation, "launchd": lFoundation, "leftover": lFoundation,
 	"localipc": lFoundation, "logfile": lFoundation, "macperm": lFoundation,
 	"nbd": lFoundation, "netcfg": lFoundation, "tlsutil": lFoundation,
-	"uicheck": lFoundation, "uilang": lFoundation, "units": lFoundation,
+	"trayhide": lFoundation,
+	"uicheck":  lFoundation, "uilang": lFoundation, "units": lFoundation,
 	"vmlock": lFoundation, "vss": lFoundation, "winenc": lFoundation,
 	"imaging/ntfsresize": lFoundation, "schedule": lFoundation, "cloudflare": lFoundation, "syslogsend": lFoundation, "totp": lFoundation, "samlcheck": lFoundation, "markdown": lFoundation, "uilang/uilangtest": lFoundation,
 

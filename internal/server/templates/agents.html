@@ -208,4 +208,35 @@ echo "{{.Code}}" | sudo sh -c 'umask 077; mkdir -p "/Library/Application Support
   {{end}}
 </div>
 
+<div class="row">
+{{if $.Me.Can "storage"}}  <div class="panel">
+    <h2>{{T "Add agents"}}</h2>
+    <p class="muted">{{T "Create an enrollment token, then install the agent on each machine with it."}}</p>
+    <form method="post" action="/agents/token" class="stack">
+      <div><button>{{T "Create enrollment token"}}</button></div>
+    </form>
+    <form method="post" action="/agents/tokens/revoke" class="mt" data-confirm="{{T "Revoke every enrollment code, also those on recovery media? Enrolled agents keep working; new machines need a new code."}}">
+      <button class="link">{{T "Revoke all enrollment codes"}}</button> <small class="muted">{{T "e.g. when a code was shared by mistake; codes of installs from the console work once anyway"}}</small>
+    </form>
+    {{if $.Me.Can "agents"}}<form method="post" action="/agents/tray-default" class="mt" id="tray-default">
+      <label class="check"><input type="checkbox" name="hide_tray" value="1" {{if .Data.NewAgentsHideTray}}checked{{end}} data-autosubmit> {{T "Hide the tray icon on new Windows agents"}}</label>
+      <noscript><button class="link">{{T "Save"}}</button></noscript>
+      <small class="muted">{{T "otherwise the installation decides (MSI property HIDETRAY=1); each agent's page can change it"}} <a href="/docs/agents#tray">{{T "help"}}</a></small>
+    </form>{{end}}
+  </div>{{end}}
+  <div class="panel">
+    <h2>{{T "Downloads"}}</h2>
+    {{if .Data.Downloads}}
+    <ul class="dl-list">
+      {{range .Data.Downloads}}
+      <li class="{{if .Primary}}primary{{end}}">
+        <a href="/downloads/{{.Name}}" class="btn {{if not .Primary}}secondary-link{{end}}">{{template "icon" "download"}}{{T .Title}}</a>
+        <div><span class="muted small">{{T .Desc}}</span><br><span class="mono small">{{.Name}} · {{.Size}}</span></div>
+      </li>
+      {{end}}
+    </ul>
+    <p class="muted small mt">{{T "Install the MSI on Windows (double-click, or silently with the command shown after"}} <i>{{T "Create enrollment token"}}</i>{{T "); it installs the agent as a service."}}</p>
+    {{else}}<p class="muted">{{T "No agent installers found. Place the MSI, deb and rpm packages in the server's"}} <code>dist</code> {{T "directory ("}}<code>/var/lib/backupzit/dist</code>).</p>{{end}}
+  </div>
+</div>
 {{end}}

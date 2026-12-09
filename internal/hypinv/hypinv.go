@@ -34,6 +34,15 @@ type Guest struct {
 	// inventory, 0.56): one that stays after its backup is a leftover the
 	// console lists.
 	BackupSnapshots []SnapRef `json:"backup_snapshots,omitempty"`
+	// Disks are reported by VMware proxies for the job's disk selection.
+	Disks []GuestDisk `json:"disks,omitempty"`
+}
+
+type GuestDisk struct {
+	Key      string `json:"key"`
+	File     string `json:"file"`
+	Capacity uint64 `json:"capacity"`
+	Mode     string `json:"mode,omitempty"`
 }
 
 // SnapRef is a snapshot by name and creation time.

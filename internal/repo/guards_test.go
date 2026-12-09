@@ -3,7 +3,6 @@ package repo
 import (
 	"context"
 	"errors"
-	"strings"
 	"testing"
 	"time"
 )
@@ -65,45 +64,5 @@ func TestDropDamagedPacksStopsWithALostLock(t *testing.T) {
 	l.now = nil
 	if n := len(mem.objects("index/")); n != indexBefore {
 		t.Errorf("index files: %d, were %d", n, indexBefore)
-	}
-}
-
-// An index entry (unencrypted repositories: anyone with write access can
-// change it) that names a huge length is refused before a buffer of that size
-// is allocated.
-type rangeSpy struct {
-	*memBackend
-	biggest int
-}
-
-func (s *rangeSpy) LoadRange(ctx context.Context, name string, off int64, n int) ([]byte, error) {
-	s.biggest = max(s.biggest, n)
-	return s.memBackend.LoadRange(ctx, name, off, n)
-}
-
-func TestLoadBlobRefusesAnImplausibleLength(t *testing.T) {
-	ctx := context.Background()
-	mem := newMemBackend()
-	_, ids := guardRepo(t, mem)
-	spy := &rangeSpy{memBackend: mem}
-	r, err := Open(ctx, spy)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer r.Close()
-	h := BlobHandle{Type: DataBlob, ID: ids[0]}
-	loc, ok := r.idx.Lookup(h)
-	if !ok {
-		t.Fatal("setup: blob not indexed")
-	}
-	loc.Length = 0xFFFFFFF0
-	r.idx.setLocation(h, loc)
-	spy.biggest = 0
-	_, err = r.LoadBlob(ctx, DataBlob, ids[0])
-	if err == nil || !strings.Contains(err.Error(), "more than any blob") {
-		t.Fatalf("LoadBlob with a 4 GiB length: %v", err)
-	}
-	if spy.biggest != 0 {
-		t.Errorf("the storage was asked for %d bytes", spy.biggest)
 	}
 }

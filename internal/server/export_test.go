@@ -167,17 +167,6 @@ func (rep *Report) ReportPDFForTest() ([]byte, error) {
 	return rep.PDF(languages[0], "https://console")
 }
 
-// AgentStatusForTest is what the tray app gets for an agent (benchmarks).
-func (s *Server) AgentStatusForTest(ctx context.Context, agentID int64) (*api.AgentStatus, error) {
-	return s.agentStatus(ctx, agentID)
-}
-
-// CoverageLastForTest runs the overview's "newest run of every job" query (benchmarks).
-func (s *Store) CoverageLastForTest(ctx context.Context) (int, error) {
-	l, err := s.coverageLast(ctx)
-	return len(l), err
-}
-
 // HoldConsoleBackup holds the lock of a running console backup (tests);
 // it returns the function that releases it.
 func (s *Server) HoldConsoleBackup() func() {
@@ -202,3 +191,14 @@ func (s *Server) LiveProgressRuns() int {
 
 // SyncGroups is syncGroups for tests.
 func (s *Store) SyncGroups(ctx context.Context) error { return s.syncGroups(ctx) }
+
+// AgentStatusForTest is what the tray app gets for an agent (benchmarks).
+func (s *Server) AgentStatusForTest(ctx context.Context, agentID int64) (*api.AgentStatus, error) {
+	return s.agentStatus(ctx, agentID)
+}
+
+// CoverageLastForTest runs the overview's "newest run of every job" query (benchmarks).
+func (s *Store) CoverageLastForTest(ctx context.Context) (int, error) {
+	l, err := s.coverageLast(ctx)
+	return len(l), err
+}

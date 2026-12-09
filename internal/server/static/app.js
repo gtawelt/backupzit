@@ -15,6 +15,31 @@
   });
 })();
 
+// A console session that ends while a page is open goes straight to sign-in;
+// the status check is read-only, so polling does not extend the idle timer.
+(function () {
+  var status = document.body && document.body.getAttribute("data-session-status");
+  if (!status) return;
+  var pending = false;
+  function expired() {
+    document.documentElement.style.visibility = "hidden";
+    var next = location.pathname + location.search;
+    location.replace("/login?next=" + encodeURIComponent(next));
+  }
+  function check() {
+    if (pending) return;
+    pending = true;
+    fetch(status, { credentials: "same-origin", cache: "no-store", headers: { "Accept": "application/json" } })
+      .then(function (r) { if (r.status === 401) expired(); })
+      .catch(function () { /* a temporary network error does not sign out */ })
+      .finally(function () { pending = false; });
+  }
+  check();
+  setInterval(check, 15000);
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) check(); });
+  window.addEventListener("pageshow", check);
+})();
+
 // Confirmation for destructive actions: <form data-confirm="Really?">
 document.addEventListener("submit", function (e) {
   var msg = e.target.getAttribute("data-confirm");
@@ -355,6 +380,60 @@ function renderVMPicker() {
   });
 }
 
+// VMware disk exclusion: list the disks of the selected VMs and keep the
+// textarea as the stored value, so file-name and full-path patterns still
+// work when a VM has not reported its disks yet.
+function renderVMDisks() {
+  var box = document.getElementById("vm-disk-picker");
+  var area = document.getElementById("exclude_disks");
+  var agentSel = document.getElementById("agent_sel");
+  var data = document.getElementById("pve-inventory");
+  if (!box || !area || !data) return;
+  box.hidden = true;
+  box.textContent = "";
+  var agent = (agentSel && agentSel.value) || box.getAttribute("data-agent") || "";
+  if (agent.indexOf("vmware:") !== 0) return;
+  var inv = {};
+  try { inv = JSON.parse(data.textContent) || {}; } catch (e) { return; }
+  var guests = inv[agent] || [];
+  var mode = document.querySelector("input[name=vm_mode]:checked");
+  mode = mode ? mode.value : "all";
+  var picked = Array.prototype.slice.call(document.querySelectorAll("input[name=vms]:checked")).map(function (c) { return String(c.value); });
+  var except = Array.prototype.slice.call(document.querySelectorAll(".vmlist input[type=checkbox]:not(:checked)")).map(function (c) { return String(c.value); });
+  guests = guests.filter(function (g) {
+    if (mode === "selected") return picked.indexOf(String(g.vmid)) >= 0;
+    if (mode === "except") return except.indexOf(String(g.vmid)) >= 0;
+    return true;
+  });
+  var lines = function () { return area.value.split(/\r?\n/).map(function (s) { return s.trim(); }).filter(Boolean); };
+  var current = lines();
+  var known = [];
+  var changed = false;
+  box.appendChild(el("p", { "class": "muted small" }, box.getAttribute("data-disks") || "Attached disks"));
+  guests.forEach(function (g) {
+    (g.disks || []).forEach(function (d) {
+      var independent = (d.mode || "").indexOf("independent_") === 0;
+      if (!d.file) return;
+      known.push(d.file);
+      var label = el("label", { "class": "check" });
+      var cb = el("input", { type: "checkbox", value: d.file });
+      cb.checked = current.indexOf(d.file) >= 0;
+      cb.disabled = independent;
+      cb.addEventListener("change", function () {
+        var v = lines().filter(function (x) { return known.indexOf(x) < 0; });
+        box.querySelectorAll("input[type=checkbox]:checked:not(:disabled)").forEach(function (c) { v.push(c.value); });
+        area.value = v.join("\n");
+      });
+      label.appendChild(cb);
+      label.appendChild(document.createTextNode(" " + (g.name || g.vmid) + " · " + d.key + " · " + d.file + (independent ? " — " + (box.getAttribute("data-independent") || "independent disk, skipped automatically") : "")));
+      box.appendChild(label);
+      changed = true;
+    });
+  });
+  if (!changed) box.appendChild(el("p", { "class": "muted small" }, box.getAttribute("data-empty") || ""));
+  box.hidden = false;
+}
+
 // ---- Proxmox host configuration (files job on a Proxmox VE node)
 
 function syncPVEHostHint() {
@@ -443,6 +522,7 @@ document.addEventListener("change", function (e) {
   if (e.target.id === "group_scope") syncGroupScope();
   if (e.target.id === "agent_sel") renderDiskPicker();
   if (e.target.id === "agent_sel") renderVMPicker();
+  if (e.target.id === "agent_sel" || e.target.name === "vm_mode" || e.target.name === "vms") renderVMDisks();
   // Ticking a VM while "All VMs" is chosen means "only these"; with "all
   // except" the ticked VMs are the exceptions.
   if (e.target.name === "vms") { var all = document.querySelector("input[name=vm_mode][value=all]"), s = document.querySelector("input[name=vm_mode][value=selected]"); if (all && all.checked && s) s.checked = true; }
@@ -454,6 +534,7 @@ document.addEventListener("change", function (e) {
 document.addEventListener("DOMContentLoaded", function () {
   renderDiskPicker();
   renderVMPicker();
+  renderVMDisks();
   syncPVEHostHint();
   syncJobKind();
   syncGroupChoice();

@@ -130,6 +130,9 @@ type PollRequest struct {
 	// Time is the agent's clock in unix milliseconds when it sent the poll
 	// (0.44.0 and newer); the console warns when it is off.
 	Time int64 `json:"time,omitempty"`
+	// TrayHidden is whether the tray icon is hidden on this computer
+	// (Windows agents 0.72 and newer, #146; nil elsewhere).
+	TrayHidden *bool `json:"tray_hidden,omitempty"`
 }
 
 // PollResponse returns work for the agent.
@@ -154,6 +157,9 @@ type PollResponse struct {
 	// Relay asks the agent to fetch the storage reads the console has waiting
 	// for it (PathRelayNext, 0.61, #63).
 	Relay bool `json:"relay,omitempty"`
+	// HideTray hides (true) or shows (false) the tray icon of a Windows
+	// agent (0.72, #146); nil keeps what the installation set (HIDETRAY).
+	HideTray *bool `json:"hide_tray,omitempty"`
 }
 
 // Run kinds.
@@ -297,6 +303,13 @@ type Run struct {
 	// does not count the new data and new files (anomaly.Options).
 	ScopeGrew   bool     `json:"scope_grew,omitempty"`
 	KnownGuests []string `json:"known_guests,omitempty"`
+	// AutoPrune lets the agent free, after this backup, what an earlier
+	// backup to the same repository left when it failed or was cut off,
+	// and sweep old temporary files (0.72, idea from gtawelt #143). The
+	// console sets it only when no agent using the repository has a clock
+	// its locks cannot be judged by (S29) and retention is not paused; an
+	// older console never sets it, so the agent then leaves it alone.
+	AutoPrune bool `json:"auto_prune,omitempty"`
 	// Part: a VMware backup split over several proxies (0.55) tags its
 	// snapshot with Part; retention (and a copy) deals with that part only,
 	// and every policy applies to each part on its own.
@@ -734,7 +747,10 @@ type SQLRun struct {
 	System    bool     `json:"system,omitempty"`    // with all: also master, model, msdb
 	// Logs: the job also backs up transaction logs, so full backups start
 	// the log chain (not COPY_ONLY).
-	Logs    bool        `json:"logs,omitempty"`
+	Logs bool `json:"logs,omitempty"`
+	// NoData: MySQL/MariaDB "database.table" patterns (* and ?) of tables
+	// backed up without their rows, structure and triggers only (#145).
+	NoData  []string    `json:"no_data,omitempty"`
 	Restore *SQLRestore `json:"restore,omitempty"`
 }
 

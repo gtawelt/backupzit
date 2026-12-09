@@ -33,5 +33,6 @@
     <div class="actions"><button>{{T "Save changes"}}</button> <a class="btn secondary-link" href="/jobs/{{.ID}}">{{T "Cancel"}}</a></div>
   </form>
 </div>
+{{with .Data.PVE}}<script type="application/json" id="pve-inventory">{{.}}</script>{{end}}
 {{end}}
 {{end}}

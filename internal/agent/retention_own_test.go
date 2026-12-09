@@ -50,7 +50,7 @@ func TestRetentionNeverRemovesTheRunsOwnSnapshot(t *testing.T) {
 	}
 
 	a := &Agent{log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	run := api.Run{ID: 2, JobID: 5, Retention: &repo.RetentionPolicy{KeepLast: 1}, Repository: api.Repository{URL: filepath.Join(dir, "repo")}}
+	run := api.Run{ID: 2, JobID: 5, Retention: &repo.RetentionPolicy{KeepLast: 1}, KeepSnapshots: []string{ownID.String()}, Repository: api.Repository{URL: filepath.Join(dir, "repo")}}
 	forgotten, note, _ := a.applyRetention(ctx, r, run)
 	for _, id := range forgotten {
 		if id == ownID.String() {

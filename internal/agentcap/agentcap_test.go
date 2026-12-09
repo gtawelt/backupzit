@@ -54,7 +54,7 @@ func TestCompare(t *testing.T) {
 func TestGatesWellFormed(t *testing.T) {
 	var last Version
 	first := true
-	for _, gate := range []string{AllDisks, M365, M365PIM, AgentLog, M365Exclude, RepoCheck, ParallelRuns, Uninstall, RepoScan, UserPatterns, AppConsistent, ExcludeDisks, AgentInventory, RepoRepair, ProxyParts, LeftoverLedger, VMwareProbe, NoQuiesce, KeepGuest, IndexRepair, TargetTest, Relay, FingerprintProbe, YearlyRetention, StdinCode, VSSMode, ImageExclude, RepairFromCopy, SnapshotDelete} {
+	for _, gate := range []string{AllDisks, M365, M365PIM, AgentLog, M365Exclude, RepoCheck, ParallelRuns, Uninstall, RepoScan, UserPatterns, AppConsistent, ExcludeDisks, AgentInventory, RepoRepair, ProxyParts, LeftoverLedger, VMwareProbe, NoQuiesce, KeepGuest, IndexRepair, TargetTest, Relay, FingerprintProbe, YearlyRetention, StdinCode, VSSMode, ImageExclude, RepairFromCopy, SnapshotDelete, SystemDisks, VMwareDiskExclude} {
 		v, ok := Parse(gate)
 		if !ok {
 			t.Fatalf("gate %q does not parse", gate)
@@ -72,5 +72,8 @@ func TestNewerForkSerial(t *testing.T) {
 	}
 	if !Newer("0.71.2-gtawelt.1", "0.71.1") || Newer("0.71.1", "0.71.2-gtawelt.1") {
 		t.Error("a fork release must order by its base version first")
+	}
+	if !Has("0.72.0-gtawelt.1", VMwareDiskExclude) || Has("0.72.0", VMwareDiskExclude) {
+		t.Error("the VMware disk gate must not accept the official 0.72 agent")
 	}
 }

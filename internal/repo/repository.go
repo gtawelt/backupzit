@@ -77,10 +77,11 @@ type Repository struct {
 	// written since, or everything again when one is gone: a prune).
 	indexMu    sync.Mutex
 	indexFiles map[string]bool
-	// wrote are the packs and index files (by storage name) this value
-	// stored. Packs and index files are named by their content, so storing
-	// what is already there is possible, and prune must never delete an object
-	// its own new index relies on, even if it also looked like garbage before
+	// wrote are the packs and index files (by storage name) a running
+	// prune stored; nil outside a prune, so a long backup keeps no list.
+	// Packs and index files are named by their content, so storing what is
+	// already there is possible, and prune must never delete an object its
+	// own new index relies on, even if it also looked like garbage before
 	// (guarded by indexMu).
 	wrote map[string]struct{}
 	// damagedIndex are index files that could not be read; their packs
@@ -1148,6 +1149,25 @@ func (r *Repository) cacheSnapshot(name string, id ID, data []byte) {
 	r.snapBytes += len(data)
 }
 
+// keepCachedSnapshots drops cached files the storage no longer lists.
+func (r *Repository) keepCachedSnapshots(names []string) {
+	r.snapMu.Lock()
+	defer r.snapMu.Unlock()
+	if len(r.snapCache) == 0 {
+		return
+	}
+	listed := make(map[string]struct{}, len(names))
+	for _, n := range names {
+		listed[n] = struct{}{}
+	}
+	for n, c := range r.snapCache {
+		if _, ok := listed[n]; !ok {
+			r.snapBytes -= len(c.data)
+			delete(r.snapCache, n)
+		}
+	}
+}
+
 // snapshotLoaders is how many snapshot files ListSnapshots reads at once:
 // each is one request, and on a storage with some latency (B2, SFTP, SMB
 // over a VPN) the requests one after another are what a long snapshot list
@@ -1178,6 +1198,7 @@ func (r *Repository) listSnapshots(ctx context.Context, strict bool) ([]*Snapsho
 	if err != nil {
 		return nil, nil, err
 	}
+	r.keepCachedSnapshots(names)
 	out := make([]*Snapshot, len(names))
 	errs := make([]error, len(names))
 	var wg sync.WaitGroup
@@ -1309,17 +1330,28 @@ func (r *Repository) saveIndexFile(ctx context.Context, packs []indexPack) (stri
 	return name, nil
 }
 
-// noteWrote records an object this value stored (see Repository.wrote).
+// noteWrote records an object a running prune stored (see
+// Repository.wrote); outside a prune it does nothing.
 func (r *Repository) noteWrote(name string) {
 	r.indexMu.Lock()
 	defer r.indexMu.Unlock()
-	if r.wrote == nil {
-		r.wrote = map[string]struct{}{}
+	if r.wrote != nil {
+		r.wrote[name] = struct{}{}
 	}
-	r.wrote[name] = struct{}{}
 }
 
-// wroteObject reports whether this value stored the object.
+// recordWrites starts (on) or ends the list of what a prune stores.
+func (r *Repository) recordWrites(on bool) {
+	r.indexMu.Lock()
+	defer r.indexMu.Unlock()
+	if on {
+		r.wrote = map[string]struct{}{}
+	} else {
+		r.wrote = nil
+	}
+}
+
+// wroteObject reports whether the running prune stored the object.
 func (r *Repository) wroteObject(name string) bool {
 	r.indexMu.Lock()
 	defer r.indexMu.Unlock()

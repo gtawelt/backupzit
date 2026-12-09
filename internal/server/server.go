@@ -25,6 +25,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"github.com/max-zit/backupzit/internal/agentcap"
 	"github.com/max-zit/backupzit/internal/api"
@@ -44,6 +45,7 @@ var templateFS embed.FS
 var staticFS embed.FS
 
 const sessionCookie = "bz_session"
+const returnCookie = "bz_return"
 
 // Server is the management console.
 type Server struct {
@@ -475,6 +477,7 @@ func (s *Server) handler(main bool) http.Handler {
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.FS(static))))
 	mux.HandleFunc("GET /login", s.handleLoginPage)
 	mux.HandleFunc("POST /login", s.handleLogin)
+	mux.HandleFunc("GET /session/status", s.handleSessionStatus)
 	mux.HandleFunc("POST /lang", s.handleLanguage)
 	mux.HandleFunc("GET /login/2fa", s.handleLogin2FA)
 	mux.HandleFunc("POST /login/2fa", s.handleLogin2FA)
@@ -496,6 +499,8 @@ func (s *Server) handler(main bool) http.Handler {
 	mux.HandleFunc("POST /agents/{id}/hvcluster-ok", s.ui(PermAgents, s.handleAgentHVClusterOK))
 	mux.HandleFunc("POST /agents/{id}/update", s.ui(PermAgents, s.handleAgentUpdate))
 	mux.HandleFunc("POST /agents/{id}/max-runs", s.ui(PermAgents, s.handleAgentMaxRuns))
+	mux.HandleFunc("POST /agents/{id}/tray", s.ui(PermAgents, s.handleAgentTray))
+	mux.HandleFunc("POST /agents/tray-default", s.ui(PermAgents, s.handleNewAgentsTray))
 	mux.HandleFunc("GET /agents/{id}", s.ui(PermView, s.handleAgentPage))
 	mux.HandleFunc("POST /agents/{id}/labels", s.ui(PermAgents, s.handleAgentLabels))
 	mux.HandleFunc("POST /agents/{id}/missing", s.ui(PermAgents, s.handleAgentMissing))
@@ -656,6 +661,9 @@ const (
 	maxLoginBody  = 64 << 10
 	maxFormBody   = 8 << 20
 	maxUploadBody = 4 << 30
+	// A signed SAML response lists the user's groups: with hundreds of
+	// groups (Entra ID, AD FS) it is several hundred KiB of base64.
+	maxSAMLBody = 1 << 20
 )
 
 // bodyLimit is the largest body a request may carry; 0 for requests without
@@ -671,7 +679,9 @@ func bodyLimit(r *http.Request) int64 {
 		return 0
 	case p == "/settings/updates/upload":
 		return maxUploadBody
-	case p == "/login" || p == "/login/2fa" || p == "/lang" || p == "/login/sso/acs":
+	case p == "/login/sso/acs":
+		return maxSAMLBody
+	case p == "/login" || p == "/login/2fa" || p == "/lang":
 		return maxLoginBody
 	}
 	return maxFormBody
@@ -697,10 +707,6 @@ func securityHeaders(h http.Handler) http.Handler {
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "same-origin")
-		// Both ports serve TLS; browsers ignore the header over plain
-		// HTTP (RFC 6797 7.2), so setting it here is always safe. Without
-		// includeSubDomains: the domain may host unrelated services.
-		w.Header().Set("Strict-Transport-Security", "max-age=31536000")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 		w.Header().Set("Cross-Origin-Opener-Policy", "same-origin")
 		w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
@@ -866,6 +872,55 @@ func validFlash(text, sig string) bool {
 	return text != "" && hmac.Equal([]byte(sig), []byte(flashSig(text)))
 }
 
+func safeReturnPath(p string) string {
+	if p == "" || len(p) > 2048 || !strings.HasPrefix(p, "/") || strings.HasPrefix(p, "//") || strings.ContainsRune(p, '\\') || strings.ContainsFunc(p, unicode.IsControl) {
+		return ""
+	}
+	u, err := url.Parse(p)
+	if err != nil || u.IsAbs() || u.Host != "" || strings.ContainsRune(u.Path, '\\') || strings.HasPrefix(u.Path, "/login") {
+		return ""
+	}
+	return u.RequestURI()
+}
+
+func returnSignature(p string) string {
+	m := hmac.New(sha256.New, flashKey)
+	m.Write([]byte("return:" + p))
+	return base64.RawURLEncoding.EncodeToString(m.Sum(nil)[:16])
+}
+
+// rememberReturnPath keeps a safe in-console target across password, 2FA
+// and SSO sign-in.
+func (s *Server) rememberReturnPath(w http.ResponseWriter, r *http.Request) {
+	p := safeReturnPath(r.URL.Query().Get("next"))
+	if p == "" {
+		return
+	}
+	v := base64.RawURLEncoding.EncodeToString([]byte(p)) + "." + returnSignature(p)
+	http.SetCookie(w, &http.Cookie{Name: returnCookie, Value: v, Path: "/", MaxAge: 600, HttpOnly: true, Secure: s.guard.Secure(r), SameSite: http.SameSiteLaxMode}) // #nosec G124 -- Secure is set when the console is reached over HTTPS; HttpOnly and SameSite are set
+}
+
+func (s *Server) takeReturnPath(w http.ResponseWriter, r *http.Request) string {
+	http.SetCookie(w, &http.Cookie{Name: returnCookie, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: s.guard.Secure(r), SameSite: http.SameSiteLaxMode}) // #nosec G124 -- Secure is set when the console is reached over HTTPS; HttpOnly and SameSite are set
+	c, err := r.Cookie(returnCookie)
+	if err != nil {
+		return "/"
+	}
+	raw, sig, ok := strings.Cut(c.Value, ".")
+	if !ok {
+		return "/"
+	}
+	b, err := base64.RawURLEncoding.DecodeString(raw)
+	if err != nil {
+		return "/"
+	}
+	p := safeReturnPath(string(b))
+	if p == "" || !hmac.Equal([]byte(sig), []byte(returnSignature(p))) {
+		return "/"
+	}
+	return p
+}
+
 func (s *Server) serverError(w http.ResponseWriter, err error) {
 	s.log.Error("request failed", "err", err)
 	http.Error(w, "internal error", http.StatusInternalServerError)
@@ -894,7 +949,27 @@ func lines(s string) []string {
 // ---- auth pages
 
 func (s *Server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
+	s.rememberReturnPath(w, r)
 	s.render(w, r, "login", pageData{Title: "Sign in"})
+}
+
+func (s *Server) handleSessionStatus(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	c, err := r.Cookie(sessionCookie)
+	if err != nil {
+		writeJSON(w, http.StatusUnauthorized, map[string]bool{"active": false})
+		return
+	}
+	active, err := s.store.SessionActive(r.Context(), c.Value, s.sessionSettings(r.Context()).Idle())
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]bool{"active": false})
+		return
+	}
+	if !active {
+		writeJSON(w, http.StatusUnauthorized, map[string]bool{"active": false})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"active": true})
 }
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
@@ -945,6 +1020,10 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request, _ string) 
 
 // ---- dashboard
 
+// dashboardQueries is how many parts of the dashboard read the database at
+// the same time.
+const dashboardQueries = 3
+
 func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request, user string) {
 	// Attention, protection and RPO each read the jobs' coverage: once.
 	ctx := withCoverageCache(r.Context())
@@ -961,10 +1040,28 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request, user st
 		rpo            *RPOSummary
 		sumErr, runErr error
 	)
+	// The coverage runs its three queries at once; it is read first, so the
+	// parts that use it find it ready. Then at most dashboardQueries parts
+	// run at once: the console's connection pool on a small appliance holds
+	// four, and agent polls must not wait behind one page.
+	_, _ = s.store.jobCoverage(ctx)
+	slots := make(chan struct{}, dashboardQueries)
+	var panicMu sync.Mutex
+	var panicErr error
+	failPart := func(err error) {
+		panicMu.Lock()
+		if panicErr == nil {
+			panicErr = err
+		}
+		panicMu.Unlock()
+	}
 	spawn := func(fn func()) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			defer recoverInto(failPart) // one broken part fails the page, not the console
 			fn()
 		}()
 	}
@@ -975,6 +1072,10 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request, user st
 	spawn(func() { prot = s.protection(ctx) })
 	spawn(func() { rpo = s.rpoSummary(ctx, now) })
 	wg.Wait()
+	if panicErr != nil {
+		s.serverError(w, panicErr)
+		return
+	}
 	if sumErr != nil {
 		s.serverError(w, sumErr)
 		return
@@ -1044,6 +1145,7 @@ func (s *Server) agentsPage(w http.ResponseWriter, r *http.Request, user string,
 	s.render(w, r, "agents", pageData{Title: "Agents", Nav: "agents", User: user, Data: map[string]any{
 		"Agents": agents, "Enroll": enroll, "Downloads": s.downloads(), "Updates": s.availableUpdates(allAgents), "VMwareHosts": hosts, "Duplicates": s.dups.current(s.clock()), "ClockSkew": s.clocks.skewed(s.clock()), "Removed": removed, "EnrolledBefore": enrolledBefore,
 		"Unprotected": unprotected, "AllTags": allTags, "Tag": tag, "ProxyChoices": s.store.proxyChoices(r.Context(), hosts, allAgents),
+		"NewAgentsHideTray": s.store.newAgentsHideTray(r.Context()),
 	}})
 }
 
@@ -1255,6 +1357,16 @@ func (s *Server) handleTargetAgentsOnly(w http.ResponseWriter, r *http.Request, 
 	redirectMsg(w, r, "/targets", "The console connects to the storage target again: it tests it, searches it and browses the files of its backups.")
 }
 
+// consoleBackupUsesTarget refuses removing a storage target the console
+// backup uses: checked when the removal is asked for and again when it is
+// approved (0.72 review R2-4: the setting may change in between).
+func (s *Server) consoleBackupUsesTarget(ctx context.Context, id int64) error {
+	if cb := s.consoleBackupSettings(ctx); cb.Enabled && cb.TargetID == id {
+		return errors.New("the console backup uses this storage target: choose another one under Settings → Console backup first")
+	}
+	return nil
+}
+
 func (s *Server) handleTargetDelete(w http.ResponseWriter, r *http.Request, _ string) {
 	id, _ := pathID(r)
 	t, err := s.store.GetTarget(r.Context(), id)
@@ -1262,7 +1374,7 @@ func (s *Server) handleTargetDelete(w http.ResponseWriter, r *http.Request, _ st
 		http.NotFound(w, r)
 		return
 	}
-	if cb := s.consoleBackupSettings(r.Context()); cb.Enabled && cb.TargetID == id {
+	if s.consoleBackupUsesTarget(r.Context(), id) != nil {
 		redirectFlash(w, r, "/targets", "err", "The console backup uses this storage target: choose another one under Settings → Console backup first.")
 		return
 	}
@@ -1358,7 +1470,8 @@ func (s *Server) handleJobCreate(w http.ResponseWriter, r *http.Request, _ strin
 		return
 	}
 	if job.Kind == JobSQL {
-		job.Paths, job.Excludes = lines(r.FormValue("sql_databases")), nil
+		// Excludes: MySQL/MariaDB tables backed up without data (#145).
+		job.Paths, job.Excludes = lines(r.FormValue("sql_databases")), lines(r.FormValue("sql_nodata"))
 	}
 	if job.Kind == JobM365 {
 		job.Paths, job.Excludes = m365FormUsers(r), nil
@@ -1493,6 +1606,9 @@ func (s *Server) handleJobEditPage(w http.ResponseWriter, r *http.Request, user 
 		return
 	}
 	data := map[string]any{"Job": j, "Form": s.jobForm(r, j, true, nil), "Guests": s.jobGuests(r.Context(), j)}
+	if j.Kind == JobVM && j.VMwareHostID != nil {
+		data["PVE"] = map[string][]hypinv.Guest{"vmware:" + strconv.FormatInt(*j.VMwareHostID, 10): s.jobGuests(r.Context(), j)}
+	}
 	if j.Kind == JobImage && j.ImageDisk != nil && *j.ImageDisk == imaging.AllDisks {
 		a, _ := s.store.GetAgent(r.Context(), j.AgentID)
 		data["ExcludeChoices"] = imageExcludeChoices(a, j.Options.ImageExclude) // #83
@@ -1703,8 +1819,15 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request, _ string)
 		redirectErr(w, r, back, errors.New("enter a folder to restore into, or choose original location"))
 		return
 	}
+	includes := lines(r.FormValue("includes"))
+	if b, err := s.store.GetRun(r.Context(), id); err == nil {
+		if err := s.checkConsoleConfigRestore(r, b, includes); err != nil {
+			redirectErr(w, r, back, err)
+			return
+		}
+	}
 	rid, err := s.store.QueueRestore(r.Context(), id, formID(r, "agent_id"), target,
-		lines(r.FormValue("includes")), r.FormValue("verify") == "on")
+		includes, r.FormValue("verify") == "on")
 	if err != nil {
 		redirectErr(w, r, back, err)
 		return

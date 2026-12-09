@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"sync/atomic"
 )
 
 // MapBlob holds a block map of a partition image: one 32 byte blob ID per
@@ -66,6 +67,44 @@ type PartitionImage struct {
 	Maps []ID `json:"maps,omitempty"`
 	// StoredBytes is the size of all blocks that carry data.
 	StoredBytes uint64 `json:"stored_bytes,omitempty"`
+	// UnreadableBytes (0.72, #141) is how much of the partition the disk
+	// could not read (media errors); the image holds zeros there, so files
+	// in those places are damaged in this backup. UnreadableRanges are the
+	// first MaxUnreadableRanges of the places (offsets in the partition),
+	// UnreadableCount the number of all of them. Older programs ignore the
+	// fields; images without them were read completely.
+	UnreadableBytes  uint64      `json:"unreadable_bytes,omitempty"`
+	UnreadableRanges []ByteRange `json:"unreadable_ranges,omitempty"`
+	UnreadableCount  int         `json:"unreadable_count,omitempty"`
+}
+
+// MaxUnreadableRanges bounds the unreadable places a partition image lists.
+const MaxUnreadableRanges = 32
+
+// ByteRange is a run of bytes, Offset from the start of a partition.
+type ByteRange struct {
+	Offset uint64 `json:"offset"`
+	Length uint64 `json:"length"`
+}
+
+// UnreadableBytes is how much of the disk's partitions could not be read
+// when it was backed up (PartitionImage.UnreadableBytes).
+func (d DiskImage) UnreadableBytes() uint64 {
+	var n uint64
+	for _, p := range d.Partitions {
+		n += p.UnreadableBytes
+	}
+	return n
+}
+
+// UnreadableBytes is how much of the snapshot's disk images could not be
+// read when they were backed up; 0 for every other snapshot.
+func (sn *Snapshot) UnreadableBytes() uint64 {
+	var n uint64
+	for _, d := range sn.Images {
+		n += d.UnreadableBytes()
+	}
+	return n
 }
 
 // SaveBlockMap stores the block IDs of a partition as map blobs.
@@ -104,70 +143,60 @@ func (r *Repository) SaveBlockMap(ctx context.Context, ids []ID) ([]ID, error) {
 // storage; a 16 TiB disk at 1 MiB blocks holds 2048 of them).
 const mapReaders = 8
 
+// mapWindow is how many map blobs are read ahead of the IDs taken from
+// them (16 MiB at most), so that the loaded blobs and the IDs are never
+// both held in full.
+const mapWindow = 64
+
 // LoadBlockMap returns the block IDs of a partition image.
 func (r *Repository) LoadBlockMap(ctx context.Context, p *PartitionImage) ([]ID, error) {
-	blobs := make([][]byte, len(p.Maps))
-	jobs := make(chan int)
-	var (
-		wg       sync.WaitGroup
-		mu       sync.Mutex
-		firstErr error
-	)
-	lctx, stop := context.WithCancel(ctx)
-	defer stop()
-	fail := func(err error) {
-		mu.Lock()
-		if firstErr == nil {
-			firstErr = err
-			stop()
-		}
-		mu.Unlock()
-	}
 	readers := 1
+	// An empty map needs no repository (callers pass nil for one).
 	if len(p.Maps) > 0 && (r.Concurrency() > 1 || r.ReadConcurrency() > 1) {
 		readers = mapReaders
-	}
-	for i := 0; i < min(readers, max(len(p.Maps), 1)); i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for j := range jobs {
-				b, err := r.LoadBlob(lctx, MapBlob, p.Maps[j])
-				if err != nil {
-					fail(fmt.Errorf("block map %s: %w", p.Maps[j].Short(), err))
-					return
-				}
-				if len(b)%len(ID{}) != 0 {
-					fail(fmt.Errorf("block map %s: bad length %d", p.Maps[j].Short(), len(b)))
-					return
-				}
-				blobs[j] = b
-			}
-		}()
-	}
-	for i := range p.Maps {
-		if lctx.Err() != nil {
-			break
-		}
-		jobs <- i
-	}
-	close(jobs)
-	wg.Wait()
-	if firstErr != nil {
-		return nil, firstErr
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
 	}
 	// Blocks comes from the snapshot: reserve for at most 1 Mi entries up
 	// front (a 1 TiB disk in 1 MiB blocks), the rest grows with what the maps
 	// really hold (0.71 S9).
 	ids := make([]ID, 0, min(p.Blocks, 1<<20))
-	for _, b := range blobs {
-		for i := 0; i < len(b); i += len(ID{}) {
-			var id ID
-			copy(id[:], b[i:])
-			ids = append(ids, id)
+	blobs := make([][]byte, min(mapWindow, len(p.Maps)))
+	errs := make([]error, len(blobs))
+	for start := 0; start < len(p.Maps); start += mapWindow {
+		maps := p.Maps[start:min(start+mapWindow, len(p.Maps))]
+		// Every reader ends on its own (no queue to block on when one fails).
+		var wg sync.WaitGroup
+		var next atomic.Int64
+		for range min(readers, len(maps)) {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for {
+					j := int(next.Add(1)) - 1
+					if j >= len(maps) || ctx.Err() != nil {
+						return
+					}
+					blobs[j], errs[j] = r.LoadBlob(ctx, MapBlob, maps[j])
+				}
+			}()
+		}
+		wg.Wait()
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		for j, m := range maps {
+			b := blobs[j]
+			if errs[j] != nil {
+				return nil, fmt.Errorf("block map %s: %w", m.Short(), errs[j])
+			}
+			if len(b)%len(ID{}) != 0 {
+				return nil, fmt.Errorf("block map %s: bad length %d", m.Short(), len(b))
+			}
+			for i := 0; i < len(b); i += len(ID{}) {
+				var id ID
+				copy(id[:], b[i:])
+				ids = append(ids, id)
+			}
+			blobs[j], errs[j] = nil, nil
 		}
 	}
 	if uint64(len(ids)) != p.Blocks {

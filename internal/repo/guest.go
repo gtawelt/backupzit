@@ -91,8 +91,9 @@ type GuestDisk struct {
 
 // ExcludedDisk is a disk a job left out of a VM backup.
 type ExcludedDisk struct {
-	Key  string `json:"key"`  // controller location, e.g. scsi0:1
-	Path string `json:"path"` // disk file on the host
+	Key    string `json:"key"`              // controller location, e.g. scsi0:1
+	Path   string `json:"path"`             // disk file on the host
+	Reason string `json:"reason,omitempty"` // "job" or "independent"
 }
 
 // Files reports whether the volume is stored as files rather than as a disk

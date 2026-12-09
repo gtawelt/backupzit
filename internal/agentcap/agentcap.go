@@ -94,14 +94,19 @@ const (
 	// SystemDisks restores further disks of a Linux system backup in the
 	// same system restore (SystemRestore.Disks); older agents ignore them.
 	SystemDisks = "0.71.3"
+	// VMwareDiskExclude leaves matching disks out of VMware backups. The
+	// base fix is fork-only, so an official 0.72 agent must not pass.
+	VMwareDiskExclude = "0.72.0-gtawelt.1"
 )
 
 // Version is a parsed version ("0.65.0") in comparable form.
 type Version struct {
 	p [3]int
+	// fork is N of "-gtawelt.N"; 0 for an official release.
+	fork int
 }
 
-var versionRe = regexp.MustCompile(`^v?(\d+)\.(\d+)\.(\d+)`)
+var versionRe = regexp.MustCompile(`^v?(\d+)\.(\d+)\.(\d+)(?:-gtawelt\.(\d+))?`)
 
 // Parse reads "1.2.3" into comparable numbers (an optional leading v and
 // any suffix such as -legacy are ignored; so is anything after the third
@@ -116,6 +121,7 @@ func Parse(v string) (Version, bool) {
 	for i := range out.p {
 		out.p[i], _ = strconv.Atoi(m[i+1])
 	}
+	out.fork, _ = strconv.Atoi(m[4])
 	return out, true
 }
 
@@ -126,11 +132,15 @@ func (v Version) Less(o Version) bool {
 			return v.p[i] < o.p[i]
 		}
 	}
-	return false
+	return v.fork < o.fork
 }
 
 func (v Version) String() string {
-	return fmt.Sprintf("%d.%d.%d", v.p[0], v.p[1], v.p[2])
+	s := fmt.Sprintf("%d.%d.%d", v.p[0], v.p[1], v.p[2])
+	if v.fork > 0 {
+		s += fmt.Sprintf("-gtawelt.%d", v.fork)
+	}
+	return s
 }
 
 // Has reports whether agentVersion names a version that has the feature

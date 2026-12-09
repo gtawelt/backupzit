@@ -40,6 +40,7 @@
 <h2>Backup jobs</h2>
 <p>In <a href="/jobs">Backup jobs</a>, choose the ESXi host (listed under <i>VMware ESXi hosts</i> in the agent list) and <b>Virtual machines</b>. Back up all VMs of the host (VMs created later are included automatically) or tick individual ones. The job runs on the host's proxy agent. If you change the proxy, the existing jobs follow.</p>
 <p id="vmware-except">To leave out single VMs, e.g. the VM of the BackupZit console, choose <b>All VMs (and containers) on the host except the ticked ones</b> and tick them.</p>
+<p id="exclude-disks">Data disks that are backed up another way can be left out under <b>Exclude disks</b>: tick a reported VMDK or enter a case-insensitive file name pattern such as <code>*-data.vmdk</code> or the full datastore path. Independent disks are always skipped because vSphere does not include them in a snapshot. A VM restored as a new VM gets only the backed-up disks; an in-place restore leaves excluded disks attached and unchanged. A VM with no disk left produces a failed run instead of an empty VM. The proxy agent must be <code>0.72.0-gtawelt.1</code> or newer.</p>
 
 <h3>How a VM is backed up</h3>
 <ol>

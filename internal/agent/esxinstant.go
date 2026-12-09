@@ -70,14 +70,32 @@ type esxiInstant struct {
 	Datastore string               `json:"datastore"`
 	MoID      string               `json:"moid,omitempty"`
 	Run       int64                `json:"run"`
+	// base is the folder the VM's files are in (esxiBase when it was
+	// loaded or started): all its paths come from the same folder, also
+	// when removing its configuration makes esxiBase switch (0.72 review
+	// R1-9).
+	base string
 }
 
 func esxiPath(parts ...string) string {
-	return filepath.Join(append([]string{esxiBase()}, parts...)...)
+	return esxiPathIn(esxiBase(), parts...)
+}
+
+func esxiPathIn(base string, parts ...string) string {
+	return filepath.Join(append([]string{base}, parts...)...)
+}
+
+// path is a path in the VM's folder.
+func (c esxiInstant) path(parts ...string) string {
+	if c.base == "" {
+		return esxiPath(parts...)
+	}
+	return esxiPathIn(c.base, parts...)
 }
 
 func loadESXiInstants() []esxiInstant {
-	files, _ := filepath.Glob(esxiPath("vms", "*.json"))
+	base := esxiBase()
+	files, _ := filepath.Glob(esxiPathIn(base, "vms", "*.json"))
 	var out []esxiInstant
 	for _, f := range files {
 		b, err := os.ReadFile(f) // #nosec G304 -- the agent's own configuration, update or work file
@@ -88,6 +106,7 @@ func loadESXiInstants() []esxiInstant {
 		// Dir names files and folders the agent reads, writes and removes:
 		// a name, never a path (S19).
 		if json.Unmarshal(b, &c) == nil && validInstantDir(c.Dir) {
+			c.base = base
 			out = append(out, c)
 		}
 	}
@@ -95,26 +114,34 @@ func loadESXiInstants() []esxiInstant {
 }
 
 func saveESXiInstant(c esxiInstant) error {
-	if err := os.MkdirAll(esxiPath("vms"), 0o700); err != nil {
+	if c.base == "" {
+		c.base = esxiBase()
+	}
+	if err := os.MkdirAll(c.path("vms"), 0o700); err != nil {
 		return err
 	}
 	b, _ := json.MarshalIndent(c, "", "  ")
-	tmp := esxiPath("vms", c.Dir+".json.tmp")
+	tmp := c.path("vms", c.Dir+".json.tmp")
 	if err := os.WriteFile(tmp, b, 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, esxiPath("vms", c.Dir+".json"))
+	return os.Rename(tmp, c.path("vms", c.Dir+".json"))
 }
 
 func removeESXiInstant(c esxiInstant) {
-	_ = os.Remove(esxiPath("vms", c.Dir+".json"))
-	_ = os.RemoveAll(esxiPath("vms", c.Dir))
-	_ = os.RemoveAll(esxiPath("export", c.Dir))
+	if c.base == "" {
+		c.base = esxiBase()
+	}
+	_ = os.Remove(c.path("vms", c.Dir+".json"))
+	_ = os.RemoveAll(c.path("vms", c.Dir))
+	_ = os.RemoveAll(c.path("export", c.Dir))
 }
 
 // ServeESXiInstant runs the NFS server of the instant VMs (the
 // esxi-nfs-serve command, started as a systemd unit).
 func ServeESXiInstant(ctx context.Context, logf func(string, ...any)) error {
+	base := esxiBase() // one folder for the whole serve (R1-9)
+	esxiPath := func(parts ...string) string { return esxiPathIn(base, parts...) }
 	export := esxiPath("export")
 	if err := os.MkdirAll(export, 0o700); err != nil {
 		return err
@@ -186,42 +213,13 @@ func ServeESXiInstant(ctx context.Context, logf func(string, ...any)) error {
 	if err != nil {
 		return err
 	}
-	// The allowed clients are the ESXi hosts of the running instant
-	// recoveries. Every host is resolved once: a resolver that turns
-	// hostile during the recovery must not widen the list, and the hosts
-	// of an ESXi cluster do not change their addresses while their VMs
-	// are served. Hosts that appear later (another instant recovery
-	// started meanwhile) are resolved when they first show up.
-	var allowMu sync.Mutex
-	var allowAt time.Time
-	allowIPs := map[string][]net.IP{} // by host name, resolved once each
-	h.Allowed = func(ip net.IP) bool {
-		allowMu.Lock()
-		defer allowMu.Unlock()
-		if time.Since(allowAt) > 30*time.Second {
-			allowAt = time.Now()
-			for _, c := range loadESXiInstants() {
-				for _, host := range c.Allow {
-					if _, ok := allowIPs[host]; ok {
-						continue
-					}
-					if ips, err := net.LookupIP(host); err == nil {
-						allowIPs[host] = ips
-					} else {
-						logf("cannot resolve %s for the allowed clients of the instant recovery: %v", host, err)
-					}
-				}
-			}
+	h.Allowed = instantAllowList(func() []string {
+		var hosts []string
+		for _, c := range loadESXiInstants() {
+			hosts = append(hosts, c.Allow...)
 		}
-		for _, ips := range allowIPs {
-			for _, a := range ips {
-				if a.Equal(ip) {
-					return true
-				}
-			}
-		}
-		return false
-	}
+		return hosts
+	}, net.LookupIP, time.Now, logf)
 	// Close the disks of VMs that were finished or discarded.
 	go func() {
 		t := time.NewTicker(30 * time.Second)
@@ -374,6 +372,8 @@ func (a *Agent) vmwareInstant(ctx context.Context, run api.Run) api.RunResult {
 	if dir == "" {
 		dir = "vm"
 	}
+	ebase := esxiBase() // one folder for the whole start (R1-9)
+	esxiPath := func(parts ...string) string { return esxiPathIn(ebase, parts...) }
 	base := dir
 	for i := 2; ; i++ {
 		if _, err := os.Stat(esxiPath("export", dir)); os.IsNotExist(err) {
@@ -410,7 +410,7 @@ func (a *Agent) vmwareInstant(ctx context.Context, run api.Run) api.RunResult {
 		node, allow, esxAddr = h.Name, h.Addresses, h.Addresses[0]
 	}
 	cfg := esxiInstant{Dir: dir, Name: name, Snapshot: sn.ID.String(), VMID: o.VMID, Repo: run.Repository, Disks: plan.Disks,
-		Allow: allow, Host: node, Datastore: vmware.InstantDatastore(hostnameShort()), Run: run.ID}
+		Allow: allow, Host: node, Datastore: vmware.InstantDatastore(hostnameShort()), Run: run.ID, base: ebase}
 	if err := saveESXiInstant(cfg); err != nil {
 		return failed(err)
 	}
@@ -461,4 +461,42 @@ var badDirChars = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
 func hostnameShort() string {
 	h, _ := os.Hostname()
 	return h
+}
+
+// instantAllowList returns the rule for the NFS and portmapper clients: the
+// ESXi hosts of the instant recoveries running now. The list is built again
+// from the running recoveries every 30 seconds, so a host whose recovery
+// was finished or discarded loses access and a host that could not be
+// resolved is tried again (logged once until it resolves).
+func instantAllowList(hosts func() []string, lookup func(string) ([]net.IP, error), now func() time.Time, logf func(string, ...any)) func(net.IP) bool {
+	var mu sync.Mutex
+	var at time.Time
+	var ips []net.IP
+	failed := map[string]bool{}
+	return func(ip net.IP) bool {
+		mu.Lock()
+		defer mu.Unlock()
+		if t := now(); at.IsZero() || t.Sub(at) > 30*time.Second {
+			at, ips = t, nil
+			stillFailed := map[string]bool{}
+			for _, host := range hosts() {
+				found, err := lookup(host)
+				if err != nil {
+					if !failed[host] {
+						logf("cannot resolve %s for the allowed clients of the instant recovery: %v", host, err)
+					}
+					stillFailed[host] = true
+					continue
+				}
+				ips = append(ips, found...)
+			}
+			failed = stillFailed
+		}
+		for _, a := range ips {
+			if a.Equal(ip) {
+				return true
+			}
+		}
+		return false
+	}
 }

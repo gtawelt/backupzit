@@ -172,6 +172,7 @@ page data; .Data holds the keys built by restoreFormData. */}}
 
 {{define "restore_image"}}
 <p class="muted">{{T "The partition table is recreated with the original disk and partition IDs and all imaged partitions are written."}} <b>{{T "Everything on the target disk is erased."}}</b> {{T "The disk running Windows on the agent cannot be selected; to restore a system disk in place, boot the machine from"}} <a href="/recovery">{{T "recovery media"}}</a>.</p>
+{{range $img := .Data.Image}}{{with .UnreadableBytes}}<div class="flash err">{{template "icon" "warn"}}<span>{{T "Disk %v of this backup has %v the disk could not read when it was backed up (bad sectors): those places are restored as zeros, files there may be damaged." $img.Number (bytes .)}}</span></div>{{end}}{{end}}
 <form method="post" action="/runs/{{.Data.Run.ID}}/restore" class="stack" data-confirm="{{T "Erase the selected disk and restore this image onto it?"}}">
   {{template "restore_back" .}}
   <input type="hidden" name="kind" value="image">
@@ -217,7 +218,7 @@ page data; .Data holds the keys built by restoreFormData. */}}
     <label class="check"><input type="radio" name="point" value="time"> {{T "At a point in time"}} <input type="datetime-local" name="stop_at" step="1"> <small class="muted">{{zone}}</small></label>
     <div class="table-wrap"><table>
       <tr><th>{{T "Database"}}</th><th>{{T "Full backup"}}</th><th>{{T "Log backups reach until"}}</th></tr>
-      {{range $d.SQLPoints}}<tr><td>{{if eq .Name "(cluster)"}}{{T "whole cluster"}}{{else}}{{.Name}}{{end}}</td><td>{{ts .Full}}</td><td>{{if .LogUntil.IsZero}}<span class="muted">{{T "no log backups"}}</span>{{else}}{{ts .LogUntil}}{{end}}</td></tr>{{end}}
+      {{range $d.SQLPoints}}<tr><td>{{if eq .Name "(cluster)"}}{{T "whole cluster"}}{{else}}{{.Name}}{{end}}{{with .NoData}}<br><small class="muted">{{T "restored without data:"}} <span class="mono">{{join . ", "}}</span></small>{{end}}</td><td>{{ts .Full}}</td><td>{{if .LogUntil.IsZero}}<span class="muted">{{T "no log backups"}}</span>{{else}}{{ts .LogUntil}}{{end}}</td></tr>{{end}}
     </table></div>
   </fieldset>
   <div><button>{{T "Restore database"}}</button></div>

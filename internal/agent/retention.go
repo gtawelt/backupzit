@@ -79,32 +79,17 @@ func (a *Agent) applyRetention(ctx context.Context, r *repo.Repository, run api.
 			mine = append(mine, sn)
 		}
 	}
-	remove := retentionRemove(mine, *run.Retention)
-	// Never remove a backup a VM currently runs from (instant recovery).
-	keep := map[string]bool{}
-	for _, id := range run.KeepSnapshots {
-		keep[id] = true
-	}
-	// A run never removes its own backups. They are sorted by the host's
-	// clock: one set back would make the backup just made look like the
-	// oldest, and keep-last would remove it.
-	ownRun := fmt.Sprintf("run:%d", run.ID)
-	var filtered []*repo.Snapshot
-	for _, sn := range remove {
-		if keep[sn.ID.String()] || (run.ID != 0 && hasTag(sn, ownRun)) {
-			continue
-		}
-		filtered = append(filtered, sn)
-	}
-	remove = filtered
-	// A VM that failed in the newer runs keeps its newest good restore
-	// point: the snapshots of those runs (kept because the other VMs were
-	// backed up) fill the policy's slots and would push it out while the
-	// VM keeps failing (0.70 review L4).
-	var held []string
-	remove, held = keepLastGoodOfFailing(mine, remove)
+	remove, held, clean := retentionPlan(mine, run)
 	if len(held) > 0 {
 		note = "kept the newest restore point of " + strings.Join(held, ", ") + ": its newer backups failed"
+	}
+	if clean != nil {
+		n := "kept the newest image backup read without errors (" + clean.Time.Local().Format("2006-01-02 15:04") + "): newer ones have places the disk could not read"
+		if note != "" {
+			note += "; " + n
+		} else {
+			note = n
+		}
 	}
 	if len(remove) == 0 {
 		return nil, note, false
@@ -169,6 +154,7 @@ func (a *Agent) withRetention(ctx context.Context, r *repo.Repository, run api.R
 			if reasons := anomaly.DetectWith(run.Kind, cur, run.RecentStats, anomaly.Options{ScopeGrew: grew}); len(reasons) > 0 {
 				a.log.Warn("suspicious backup: retention skipped", "run", run.ID, "why", strings.Join(reasons, "; "))
 				run.Retention = nil
+				run.AutoPrune = false // nothing is deleted after it
 				res.Message = strings.TrimSpace(strings.TrimSuffix(res.Message, ".") + ". Retention skipped: this backup looks suspicious (" + strings.Join(reasons, "; ") + ")")
 			}
 		}
@@ -194,6 +180,16 @@ func (a *Agent) withRetention(ctx context.Context, r *repo.Repository, run api.R
 	res.Forgotten = forgotten
 	if warn && res.Status == api.StatusSuccess {
 		res.Status = api.StatusWarning
+	}
+	// What an earlier failed backup left (0.72, idea from gtawelt #143).
+	if note, failed := a.autoPrune(ctx, r, run, len(forgotten) > 0 && !warn); note != "" {
+		if msg != "" {
+			msg += "; "
+		}
+		msg += note
+		if failed && res.Status == api.StatusSuccess {
+			res.Status = api.StatusWarning
+		}
 	}
 	if msg != "" {
 		if res.Message != "" {
@@ -271,7 +267,11 @@ func (a *Agent) keepImmutable(ctx context.Context, r *repo.Repository, run api.R
 func keepSet(mine []*repo.Snapshot, run api.Run, snapshotID string, load func() (*repo.Snapshot, error)) ([]*repo.Snapshot, error) {
 	drop := map[repo.ID]bool{}
 	if run.Retention != nil && !run.Retention.Empty() {
-		for _, sn := range retentionRemove(mine, *run.Retention) {
+		// The same set applyRetention removes: a restore point it keeps
+		// for a failing VM or as the newest clean image keeps its lock
+		// too (0.72 review R1-6).
+		remove, _, _ := retentionPlan(mine, run)
+		for _, sn := range remove {
 			drop[sn.ID] = true
 		}
 	}
@@ -300,6 +300,33 @@ func keepSet(mine []*repo.Snapshot, run api.Run, snapshotID string, load func() 
 	return out, nil
 }
 
+// retentionPlan returns the snapshots of the job (mine) that retention
+// removes, with the failing VMs whose newest good restore point is held
+// and the newest clean image held (nil when none). run.Retention must be
+// set.
+func retentionPlan(mine []*repo.Snapshot, run api.Run) (remove []*repo.Snapshot, held []string, clean *repo.Snapshot) {
+	all := retentionRemove(mine, *run.Retention)
+	// Never remove a backup a VM currently runs from (instant recovery).
+	keep := map[string]bool{}
+	for _, id := range run.KeepSnapshots {
+		keep[id] = true
+	}
+	for _, sn := range all {
+		if !keep[sn.ID.String()] {
+			remove = append(remove, sn)
+		}
+	}
+	// A VM that failed in the newer runs keeps its newest good restore
+	// point: the snapshots of those runs (kept because the other VMs were
+	// backed up) fill the policy's slots and would push it out while the
+	// VM keeps failing (0.70 review L4).
+	remove, held = keepLastGoodOfFailing(mine, remove)
+	// Image backups of a disk with bad sectors hold zeros where it could
+	// not be read: they must not push the newest complete image out (#141).
+	remove, clean = keepNewestCleanImage(mine, remove)
+	return remove, held, clean
+}
+
 // retentionRemove selects the snapshots a policy removes (see
 // repo.RetentionRemove), for each part of a split VMware backup on its
 // own: the parts back up different VMs, so one part's backups must never
@@ -325,6 +352,38 @@ func retentionRemove(sns []*repo.Snapshot, p repo.RetentionPolicy) []*repo.Snaps
 	return out
 }
 
+// keepNewestCleanImage takes out of remove the newest image backup that
+// was read completely while newer ones hold places the disk could not read
+// (bad sectors, stored as zeros; #141), and returns it (nil when nothing
+// was taken out). Without it, a disk that started failing would let its
+// damaged backups fill the policy's slots and push the last complete one
+// out.
+func keepNewestCleanImage(mine, remove []*repo.Snapshot) ([]*repo.Snapshot, *repo.Snapshot) {
+	var newest *repo.Snapshot // newest image backup read completely
+	damagedNewer := false
+	for _, sn := range mine {
+		if len(sn.Images) == 0 || sn.UnreadableBytes() > 0 {
+			continue
+		}
+		if newest == nil || sn.Time.After(newest.Time) {
+			newest = sn
+		}
+	}
+	if newest == nil {
+		return remove, nil
+	}
+	for _, sn := range mine {
+		if sn.UnreadableBytes() > 0 && sn.Time.After(newest.Time) {
+			damagedNewer = true
+		}
+	}
+	i := slices.Index(remove, newest)
+	if !damagedNewer || i < 0 {
+		return remove, nil
+	}
+	return slices.Delete(slices.Clone(remove), i, i+1), newest
+}
+
 // keepLastGoodOfFailing takes out of remove, for each VM that failed in
 // snapshots newer than its newest good one, that newest good snapshot, and
 // names those VMs. Snapshots record the VMs they hold (Guests) and those
@@ -343,13 +402,14 @@ func keepLastGoodOfFailing(mine, remove []*repo.Snapshot) ([]*repo.Snapshot, []s
 	var held []string
 	for _, sn := range byTime {
 		for _, g := range sn.Guests {
-			if g.Name == "" || seen[g.Name] {
+			k := failKey(g)
+			if k == "" || seen[k] {
 				continue
 			}
-			seen[g.Name] = true // sn is the newest snapshot that holds g
-			if failedNewer[g.Name] && removing[sn.ID] {
+			seen[k] = true // sn is the newest snapshot that holds g
+			if failedNewer[k] && removing[sn.ID] {
 				protect[sn.ID] = true
-				held = append(held, g.Name)
+				held = append(held, k)
 			}
 		}
 		for _, f := range sn.Stats.Failed {
@@ -369,4 +429,22 @@ func keepLastGoodOfFailing(mine, remove []*repo.Snapshot) ([]*repo.Snapshot, []s
 	}
 	sort.Strings(held)
 	return out, slices.Compact(held)
+}
+
+// failKey is how a guest is named in Stats.Failed: Proxmox records
+// "VM 101 (web)" / "CT 105" (pve guestLabel), Hyper-V and VMware the plain
+// VM name (0.72 review R1-1: matching Proxmox guests by name never held
+// anything).
+func failKey(g repo.Guest) string {
+	if g.Platform != "proxmox" {
+		return g.Name
+	}
+	kind := "VM"
+	if g.Type == "lxc" {
+		kind = "CT"
+	}
+	if g.Name != "" {
+		return fmt.Sprintf("%s %d (%s)", kind, g.VMID, g.Name)
+	}
+	return fmt.Sprintf("%s %d", kind, g.VMID)
 }

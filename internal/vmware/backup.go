@@ -20,13 +20,15 @@ import (
 // BackupOptions select the VMs to back up.
 type BackupOptions struct {
 	// VMIDs lists VMs by their BackupZit number (VMIDFor); nil means all.
-	VMIDs    []int
-	Exclude  []int
-	Hostname string // recorded in the snapshot (default: the ESXi host)
-	Version  string
-	Tags     []string
-	Progress func(done, total uint64)
-	Log      func(msg string, args ...any)
+	VMIDs   []int
+	Exclude []int
+	// ExcludeDisks leaves matching VMDK files out of every VM.
+	ExcludeDisks []string
+	Hostname     string // recorded in the snapshot (default: the ESXi host)
+	Version      string
+	Tags         []string
+	Progress     func(done, total uint64)
+	Log          func(msg string, args ...any)
 	// VMStarted and VMFinished (optional) tell which VM the backup works
 	// on and the result of each, for the run's progress (0.57).
 	VMStarted  func(name string, total int)
@@ -161,7 +163,7 @@ func (c *Client) Backup(ctx context.Context, r *repo.Repository, opts BackupOpti
 			// failed): the VM's own calls tell what is wrong.
 			opts.Log("checking the vSphere session failed", "error", err)
 		}
-		g, warns, err := c.backupVM(ctx, r, v, sn, prev, progress, ha, opts.NoQuiesce)
+		g, warns, err := c.backupVM(ctx, r, v, sn, prev, progress, ha, opts.NoQuiesce, opts.ExcludeDisks)
 		if c.Relogins > n {
 			opts.Log("the vSphere session had ended; signed in again", "host", c.conn.Host, "times", c.Relogins-n)
 		}
@@ -215,7 +217,7 @@ func (c *Client) Backup(ctx context.Context, r *repo.Repository, opts BackupOpti
 // through this agent run one at a time.
 func (c *Client) vmLockKey(uuid string) string { return "vmware-" + c.conn.Host + "-" + uuid }
 
-func (c *Client) backupVM(ctx context.Context, r *repo.Repository, v VM, sn *repo.Snapshot, prev map[string]diskimg.Previous, progress func(uint64), ha *hotAdd, noQuiesce bool) (_ *repo.Guest, warns []string, _ error) {
+func (c *Client) backupVM(ctx context.Context, r *repo.Repository, v VM, sn *repo.Snapshot, prev map[string]diskimg.Previous, progress func(uint64), ha *hotAdd, noQuiesce bool, excludeDisks []string) (_ *repo.Guest, warns []string, _ error) {
 	if len(v.Disks) == 0 {
 		return nil, nil, errors.New("the VM has no virtual disks")
 	}
@@ -252,10 +254,27 @@ func (c *Client) backupVM(ctx context.Context, r *repo.Repository, v VM, sn *rep
 		node = v.Host
 	}
 	g := &repo.Guest{Platform: "vmware", Type: "vm", VMID: v.VMID, ID: v.UUID, Name: v.Name, Node: node, Running: v.Power == "poweredOn"}
+	excluded := map[int32]bool{}
+	for _, d := range v.Disks {
+		reason := ""
+		switch {
+		case d.Independent():
+			reason = "independent"
+		case diskExcluded(d, excludeDisks):
+			reason = "job"
+		}
+		if reason != "" {
+			excluded[d.DevKey] = true
+			g.ExcludedDisks = append(g.ExcludedDisks, repo.ExcludedDisk{Key: d.Key, Path: d.File, Reason: reason})
+		}
+	}
 	var plans []diskPlan
 	if v.Template {
 		g.Consistency = "template, disks read directly"
 		for _, d := range v.Disks {
+			if excluded[d.DevKey] {
+				continue
+			}
 			plans = append(plans, diskPlan{disk: d, areas: []diskimg.Area{{Offset: 0, Length: d.Capacity}}, method: "whole disk"})
 		}
 	} else {
@@ -361,6 +380,9 @@ func (c *Client) backupVM(ctx context.Context, r *repo.Repository, v VM, sn *rep
 			return nil, warns, err
 		}
 		for _, d := range disks {
+			if excluded[d.DevKey] {
+				continue
+			}
 			p, err := c.planDisk(ctx, v, s, d, prev)
 			if err != nil {
 				return nil, warns, fmt.Errorf("%s: %w", d.Key, err)
@@ -407,6 +429,9 @@ func (c *Client) backupVM(ctx context.Context, r *repo.Repository, v VM, sn *rep
 		}
 		removeSnap()
 	}
+	if len(plans) == 0 {
+		return nil, warns, errors.New("all disks are independent or excluded; the VM was not backed up")
+	}
 	for _, p := range plans {
 		if p.stored != nil {
 			g.Disks = append(g.Disks, *p.stored)
@@ -439,6 +464,30 @@ type diskPlan struct {
 	// chain: disk is a delta of the backup's own snapshot, read only
 	// through hot-add or a copy on the datastore (never its file directly).
 	chain bool
+}
+
+func diskExcluded(d Disk, patterns []string) bool {
+	file := strings.ToLower(d.File)
+	base := strings.ToLower(path.Base(d.File))
+	relative := file
+	if i := strings.Index(file, "] "); i >= 0 {
+		relative = file[i+2:]
+	}
+	for _, raw := range patterns {
+		p := strings.ToLower(strings.TrimSpace(raw))
+		if p == "" {
+			continue
+		}
+		if p == file || p == relative || p == base {
+			return true
+		}
+		for _, candidate := range []string{file, relative, base} {
+			if ok, _ := path.Match(p, candidate); ok {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // planDisk decides which areas of a disk to read: with changed block

@@ -54,7 +54,14 @@ func Guests(sn *repo.Snapshot) json.RawMessage {
 	for _, g := range sn.Guests {
 		s := GuestSummary{VMID: g.VMID, Type: g.Type, Name: g.Name, Consistency: g.Consistency, Disks: len(g.Disks), Platform: g.Platform}
 		for _, d := range g.ExcludedDisks {
-			s.Excluded = append(s.Excluded, d.Path)
+			label := d.Path
+			if d.Key != "" {
+				label = d.Key + ": " + d.Path
+			}
+			if d.Reason == "independent" {
+				label += " (independent disk)"
+			}
+			s.Excluded = append(s.Excluded, label)
 		}
 		for _, d := range g.Disks {
 			s.Size += d.Size

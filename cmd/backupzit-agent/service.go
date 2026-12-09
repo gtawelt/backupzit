@@ -20,6 +20,7 @@ import (
 	"github.com/max-zit/backupzit/internal/backend"
 	"github.com/max-zit/backupzit/internal/leftover"
 	"github.com/max-zit/backupzit/internal/logfile"
+	"github.com/max-zit/backupzit/internal/trayhide"
 )
 
 const serviceName = "backupzit-agent"
@@ -207,6 +208,9 @@ func (p *program) Start(s service.Service) error {
 					// What backups create on the hypervisor is recorded until its
 					// removal is verified (snapshot clean-up, 0.56).
 					leftover.Open(agent.LeftoverPath())
+					// Repositories a backup left data in, freed after the
+					// next successful backup there (0.72).
+					ag.RepoStatePath = agent.RepoStatePath()
 				}
 				go ag.ServeLocal(ctx)
 				if !service.Interactive() {
@@ -379,6 +383,7 @@ func cmdForget(args []string) error {
 	cfgPath := fs.String("config", agent.DefaultConfigPath(), "agent configuration file")
 	_ = fs.Parse(args)
 	agent.UnmarkEnrolled()
+	trayhide.Clear() // a new installation shows the tray icon unless told otherwise (#146)
 	if _, err := os.Stat(*cfgPath); err != nil {
 		return nil
 	}

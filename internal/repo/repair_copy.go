@@ -48,6 +48,10 @@ func (r *Repository) RepairFromCopy(ctx context.Context, src *Repository, packs 
 	if err := r.Flush(ctx); err != nil {
 		return nil, err
 	}
+	// Keep track of packs this repair writes: an unencrypted copy can
+	// recreate the missing pack byte for byte and heal it in place.
+	r.recordWrites(true)
+	defer r.recordWrites(false)
 	names, err := r.be.List(ctx, "index")
 	if err != nil {
 		return nil, fmt.Errorf("list index: %w", err)
