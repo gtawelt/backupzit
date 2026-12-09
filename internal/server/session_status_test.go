@@ -38,6 +38,24 @@ func TestSessionStatusDoesNotKeepSessionAlive(t *testing.T) {
 	if age := time.Since(last); age < 39*time.Minute {
 		t.Fatalf("status refreshed the idle timer: age %s", age)
 	}
+	req, _ := http.NewRequest("GET", c.url+"/session/status", nil)
+	resp, err := c.c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if got := resp.Header.Get("Cache-Control"); got != "no-store" {
+		t.Fatalf("Cache-Control: %q", got)
+	}
+	if _, err := e.pool.Exec(e.ctx, `UPDATE users SET disabled=true WHERE username='admin'`); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, _ := c.do("GET", "/session/status", nil); code != http.StatusUnauthorized {
+		t.Fatalf("disabled user status: %d", code)
+	}
+	if _, err := e.pool.Exec(e.ctx, `UPDATE users SET disabled=false WHERE username='admin'`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := e.pool.Exec(e.ctx, `UPDATE sessions SET last_seen_at=now()-interval '2 hours'`); err != nil {
 		t.Fatal(err)
 	}
