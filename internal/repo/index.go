@@ -134,14 +134,6 @@ func (x *Index) location(l slot) Location {
 	return Location{Pack: x.packIDs[l.pack], Offset: l.Offset, Length: l.Length, Raw: l.Raw}
 }
 
-// setLocation replaces where a blob lives (tests of damaged index entries).
-func (x *Index) setLocation(h BlobHandle, loc Location) {
-	x.mu.Lock()
-	defer x.mu.Unlock()
-	no := x.numberOf(loc.Pack)
-	x.blobs[h] = slot{pack: no, Offset: loc.Offset, Length: loc.Length, Raw: loc.Raw}
-}
-
 // Lookup returns the location of a blob.
 func (x *Index) Lookup(h BlobHandle) (Location, bool) {
 	x.mu.RLock()
