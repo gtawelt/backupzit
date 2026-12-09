@@ -40,6 +40,7 @@
 <h2>Poslovi bekapa</h2>
 <p>U <a href="/jobs">Poslovi bekapa</a> izaberite ESXi host (naveden pod <i>VMware ESXi hostovi</i> u listi agenata) i <b>Virtuelne mašine</b>. Čuvajte sve virtuelne mašine hosta (virtuelne mašine napravljene kasnije uključuju se automatski) ili označite pojedinačne. Posao radi na proxy agentu hosta. Ako promenite proxy, postojeći poslovi ga prate.</p>
 <p id="vmware-except">Da biste izostavili pojedine VM, npr. VM BackupZit konzole, izaberite <b>Sve VM (i kontejneri) na hostu osim označenih</b> i označite ih.</p>
+<p id="exclude-disks">Diskovi sa podacima koji se bekapuju na drugi način mogu se izostaviti u odeljku <b>Izuzmi diskove</b>: označite prijavljeni VMDK ili unesite obrazac naziva datoteke bez razlikovanja velikih i malih slova, kao što je <code>*-data.vmdk</code>, ili punu putanju u skladištu podataka. Nezavisni diskovi se uvek preskaču jer ih vSphere ne uključuje u snimak. VM vraćena kao nova VM dobija samo bekapovane diskove; vraćanje na isto mesto ostavlja izuzete diskove povezane i nepromenjene. Ako VM ne ostane nijedan disk, pokretanje ne uspeva umesto da se bekapuje prazna VM. Proxy agent mora biti verzije <code>0.72.0-gtawelt.1</code> ili novije.</p>
 
 <h3>Kako se pravi bekap VM-a</h3>
 <ol>

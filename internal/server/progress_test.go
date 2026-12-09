@@ -1,6 +1,7 @@
 package server_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -46,11 +47,57 @@ func TestRunProgress(t *testing.T) {
 
 	// The REST API gives the same progress to the Unirea portal (fork).
 	tok := apiToken(t, x.admin, "viewer")
+	type progress struct {
+		Stage     string `json:"stage"`
+		Unit      string `json:"unit"`
+		Done      uint64 `json:"done"`
+		Total     uint64 `json:"total"`
+		Percent   *int   `json:"percent"`
+		Estimated bool   `json:"estimated"`
+		Count     uint64 `json:"count"`
+		Step      string `json:"step"`
+		StepDone  uint64 `json:"step_done"`
+		StepTotal uint64 `json:"step_total"`
+	}
+	checkProgress := func(t *testing.T, path, body string, p *progress) {
+		t.Helper()
+		if p == nil || p.Stage != "reading" || p.Unit != "bytes" || p.Done != 400<<20 || p.Total != 1000<<20 || p.Percent == nil || *p.Percent != 40 {
+			t.Fatalf("%s: progress: %+v (%s)", path, p, body)
+		}
+	}
 	for _, path := range []string{"/api/v1/runs", fmt.Sprint("/api/v1/runs/", runID)} {
 		code, body := apiCall(t, x.e, tok, "GET", path)
-		if code != 200 || !strings.Contains(body, `"progress":{"done":419430400,"total":1048576000,"percent":40,`) {
+		if code != 200 {
 			t.Fatalf("%s: %d %s", path, code, body)
 		}
+		if path == "/api/v1/runs" {
+			var runs []struct {
+				Progress *progress `json:"progress"`
+			}
+			if err := json.Unmarshal([]byte(body), &runs); err != nil || len(runs) == 0 {
+				t.Fatalf("%s: %v %s", path, err, body)
+			}
+			checkProgress(t, path, body, runs[0].Progress)
+		} else {
+			var run struct {
+				Progress *progress `json:"progress"`
+			}
+			if err := json.Unmarshal([]byte(body), &run); err != nil {
+				t.Fatalf("%s: %v %s", path, err, body)
+			}
+			checkProgress(t, path, body, run.Progress)
+		}
+	}
+	getProgress := func(t *testing.T, path string) *progress {
+		t.Helper()
+		code, body := apiCall(t, x.e, tok, "GET", path)
+		var run struct {
+			Progress *progress `json:"progress"`
+		}
+		if code != 200 || json.Unmarshal([]byte(body), &run) != nil {
+			t.Fatalf("%s: %d %s", path, code, body)
+		}
+		return run.Progress
 	}
 
 	// File backup: estimated from the 10 files of the previous backup.
@@ -58,8 +105,8 @@ func TestRunProgress(t *testing.T) {
 	if b := page("/runs"); !strings.Contains(b, `value="40"`) || !strings.Contains(b, "<b>≈40%</b>") || !strings.Contains(b, "4 files") {
 		t.Fatal("no estimated progress")
 	}
-	if code, body := apiCall(t, x.e, tok, "GET", fmt.Sprint("/api/v1/runs/", runID)); code != 200 || !strings.Contains(body, `"files":4,"percent":40,"estimated":true`) {
-		t.Fatalf("API estimate: %d %s", code, body)
+	if p := getProgress(t, fmt.Sprint("/api/v1/runs/", runID)); p == nil || p.Count != 4 || p.Percent == nil || *p.Percent != 40 || !p.Estimated {
+		t.Fatalf("API estimate: %+v", p)
 	}
 	// More files than last time: no percentage, only the counts.
 	poll(api.RunProgress{Done: 2 << 20, Files: 25})
@@ -86,8 +133,8 @@ func TestRunProgress(t *testing.T) {
 			t.Fatalf("%s: freeing space not shown as its own step", p)
 		}
 	}
-	if code, body := apiCall(t, x.e, tok, "GET", fmt.Sprint("/api/v1/runs/", runID)); code != 200 || !strings.Contains(body, `"percent":19,`) || !strings.Contains(body, `"stage":"prune-repack","stage_done":1996,"stage_total":9985`) {
-		t.Fatalf("API freeing space: %d %s", code, body)
+	if p := getProgress(t, fmt.Sprint("/api/v1/runs/", runID)); p == nil || p.Percent == nil || *p.Percent != 19 || p.Step != "prune-repack" || p.StepDone != 1996 || p.StepTotal != 9985 {
+		t.Fatalf("API freeing space: %+v", p)
 	}
 	poll(api.RunProgress{Done: 1000 << 20, Total: 1000 << 20, Stage: "prune-read"})
 	if b := page(fmt.Sprint("/runs/", runID)); !strings.Contains(b, "Freeing space: reading the backups") || strings.Contains(b, "<progress") {

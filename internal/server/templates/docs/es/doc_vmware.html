@@ -40,6 +40,7 @@
 <h2>Trabajos de copia</h2>
 <p>En <a href="/jobs">Trabajos de copia</a>, elija el host ESXi (aparece en <i>Hosts VMware ESXi</i> en la lista de agentes) y <b>Máquinas virtuales</b>. Copie todas las VM del host (las VM creadas más tarde se incluyen automáticamente) o marque algunas. El trabajo se ejecuta en el agente proxy del host. Si cambia el proxy, los trabajos existentes lo siguen.</p>
 <p id="vmware-except">Para dejar fuera VM concretas, p. ej., la VM de la consola de BackupZit, elija <b>Todas las VM (y contenedores) del host excepto las marcadas</b> y márquelas.</p>
+<p id="exclude-disks">Los discos de datos que se copian de otra forma pueden excluirse en <b>Excluir discos</b>: marque un VMDK detectado o introduzca un patrón de nombre de archivo sin distinguir mayúsculas y minúsculas, como <code>*-data.vmdk</code>, o la ruta completa del almacén de datos. Los discos independientes siempre se omiten porque vSphere no los incluye en una instantánea. Una VM restaurada como VM nueva recibe solo los discos copiados; una restauración en el mismo sitio deja los discos excluidos conectados y sin cambios. Si una VM se queda sin ningún disco, el trabajo falla en lugar de copiar una VM vacía. El agente proxy debe ser <code>0.72.0-gtawelt.1</code> o posterior.</p>
 
 <h3>Cómo se copia una VM</h3>
 <ol>

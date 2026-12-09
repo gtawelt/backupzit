@@ -40,6 +40,7 @@
 <h2>Úlohy zálohování</h2>
 <p>V <a href="/jobs">Úlohy zálohování</a> zvolte hostitele ESXi (uvedeného v části <i>Hostitelé VMware ESXi</i> v seznamu agentů) a <b>Virtuální počítače</b>. Zálohujte všechny VM hostitele (VM vytvořené později se zahrnou automaticky) nebo zaškrtněte jednotlivé. Úloha běží na proxy agentovi hostitele. Pokud proxy změníte, existující úlohy ho následují.</p>
 <p id="vmware-except">Chcete-li vynechat jednotlivé VM, např. VM konzole BackupZit, zvolte <b>Všechny VM (a kontejnery) na hostiteli kromě zaškrtnutých</b> a zaškrtněte je.</p>
+<p id="exclude-disks">Datové disky zálohované jiným způsobem lze vynechat v části <b>Vyloučit disky</b>: zaškrtněte nahlášený VMDK nebo zadejte vzor názvu souboru bez rozlišení velikosti písmen, například <code>*-data.vmdk</code>, či úplnou cestu k úložišti. Nezávislé disky se vždy přeskakují, protože je vSphere nezahrnuje do snímku. VM obnovená jako nová VM získá pouze zálohované disky; obnovení na místě ponechá vyloučené disky připojené a beze změny. Pokud VM nezůstane žádný disk, běh skončí chybou místo vytvoření prázdné VM. Proxy agent musí být verze <code>0.72.0-gtawelt.1</code> nebo novější.</p>
 
 <h3>Jak se VM zálohuje</h3>
 <ol>

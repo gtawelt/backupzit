@@ -40,6 +40,7 @@
 <h2>Sicherungsaufträge</h2>
 <p>Wählen Sie unter <a href="/jobs">Sicherungsaufträge</a> den ESXi-Host (in der Agentenliste unter <i>VMware-ESXi-Hosts</i> aufgeführt) und <b>Virtuelle Maschinen</b>. Sichern Sie alle VMs des Hosts (später erstellte VMs werden automatisch einbezogen) oder markieren Sie einzelne. Der Auftrag läuft auf dem Proxy-Agenten des Hosts. Wenn Sie den Proxy ändern, folgen die vorhandenen Aufträge.</p>
 <p id="vmware-except">Um einzelne VMs auszulassen, z. B. die VM der BackupZit-Konsole, wählen Sie <b>Alle VMs (und Container) auf dem Host außer den angehakten</b> und haken Sie sie an.</p>
+<p id="exclude-disks">Datenfestplatten, die auf andere Weise gesichert werden, lassen sich unter <b>Datenträger ausschließen</b> auslassen: Haken Sie einen gemeldeten VMDK an oder geben Sie ein Muster für den Dateinamen ohne Beachtung der Groß-/Kleinschreibung wie <code>*-data.vmdk</code> oder den vollständigen Datastore-Pfad ein. Unabhängige Datenträger werden immer übersprungen, weil vSphere sie nicht in einen Snapshot aufnimmt. Eine als neue VM wiederhergestellte VM erhält nur die gesicherten Datenträger; bei einer Wiederherstellung an Ort und Stelle bleiben ausgeschlossene Datenträger angeschlossen und unverändert. Bleibt für eine VM kein Datenträger übrig, schlägt der Lauf fehl, statt eine leere VM zu sichern. Der Proxy-Agent muss <code>0.72.0-gtawelt.1</code> oder neuer sein.</p>
 
 <h3>Wie eine VM gesichert wird</h3>
 <ol>

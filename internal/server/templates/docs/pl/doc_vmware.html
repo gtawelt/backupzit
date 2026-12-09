@@ -40,6 +40,7 @@
 <h2>Zadania kopii</h2>
 <p>W <a href="/jobs">Zadania kopii</a> wybierz host ESXi (wymieniony w <i>Hosty VMware ESXi</i> na liście agentów) i <b>Maszyny wirtualne</b>. Kopiuj wszystkie maszyny hosta (maszyny utworzone później są dołączane automatycznie) albo zaznacz wybrane. Zadanie działa na agencie proxy hosta. Jeśli zmienisz proxy, istniejące zadania podążą za nim.</p>
 <p id="vmware-except">Aby pominąć pojedyncze maszyny, np. maszynę konsoli BackupZit, wybierz <b>Wszystkie maszyny wirtualne (i kontenery) na hoście oprócz zaznaczonych</b> i zaznacz je.</p>
+<p id="exclude-disks">Dyski danych kopiowane w inny sposób można pominąć w sekcji <b>Wyklucz dyski</b>: zaznacz wykryty VMDK albo podaj wzorzec nazwy pliku bez rozróżniania wielkości liter, np. <code>*-data.vmdk</code>, lub pełną ścieżkę magazynu danych. Dyski niezależne są zawsze pomijane, ponieważ vSphere nie dołącza ich do migawki. Maszyna przywrócona jako nowa otrzymuje tylko skopiowane dyski; przywracanie w miejscu pozostawia wykluczone dyski podłączone i niezmienione. Jeśli żaden dysk maszyny nie pozostanie, uruchomienie zakończy się błędem zamiast skopiować pustą maszynę. Agent proxy musi mieć wersję <code>0.72.0-gtawelt.1</code> lub nowszą.</p>
 
 <h3>Jak kopiowana jest maszyna</h3>
 <ol>

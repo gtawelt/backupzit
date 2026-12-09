@@ -40,6 +40,7 @@
 <h2>Yedekleme işleri</h2>
 <p><a href="/jobs">Yedekleme işleri</a> içinde ESXi ana bilgisayarını (aracı listesinde <i>VMware ESXi ana bilgisayarları</i> altında listelenir) ve <b>Sanal makineler</b>'i seçin. Ana bilgisayarın tüm VM'lerini yedekleyin (sonradan oluşturulan VM'ler otomatik dahil edilir) veya tek tek işaretleyin. İş, ana bilgisayarın vekil aracısında çalışır. Vekili değiştirirseniz mevcut işler de onu izler.</p>
 <p id="vmware-except">Tek tek VM'leri, ör. BackupZit konsolunun VM'ini dışarıda bırakmak için <b>İşaretlenenler dışında konaktaki tüm VM'ler (ve kapsayıcılar)</b> seçeneğini seçin ve onları işaretleyin.</p>
+<p id="exclude-disks">Başka bir yolla yedeklenen veri diskleri <b>Diskleri hariç tut</b> altında dışarıda bırakılabilir: bildirilen bir VMDK'yi işaretleyin veya <code>*-data.vmdk</code> gibi büyük/küçük harfe duyarsız bir dosya adı deseni ya da veri deposunun tam yolunu girin. Bağımsız diskler vSphere bunları anlık görüntüye dahil etmediği için her zaman atlanır. Yeni VM olarak geri yüklenen VM yalnızca yedeklenen diskleri alır; yerinde geri yükleme, hariç tutulan diskleri bağlı ve değişmeden bırakır. Bir VM'de yedeklenebilir disk kalmazsa boş bir VM yedeklemek yerine çalışma başarısız olur. Proxy aracısı <code>0.72.0-gtawelt.1</code> veya daha yeni olmalıdır.</p>
 
 <h3>Bir VM nasıl yedeklenir</h3>
 <ol>
