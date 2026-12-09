@@ -9,6 +9,7 @@ import (
 
 	"github.com/max-zit/backupzit/internal/archiver"
 	"github.com/max-zit/backupzit/internal/backend"
+	"github.com/max-zit/backupzit/internal/fsutil"
 	"github.com/max-zit/backupzit/internal/repo"
 )
 
@@ -37,7 +38,7 @@ func TestBackupLeavesOwnConfigOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := &Agent{ConfigPath: filepath.Join(cfgDir, "agent.json")}
-	sn, err := archiver.Run(ctx, r, archiver.Options{Paths: []string{filepath.Dir(cfgDir)}, NoParent: true,
+	sn, err := archiver.Run(ctx, r, archiver.Options{Paths: []string{fsutil.LongPath(filepath.Dir(cfgDir))}, NoParent: true,
 		Excludes: append([]string{"*.tmp"}, a.ownConfigExcludes()...)})
 	if err != nil {
 		t.Fatal(err)
