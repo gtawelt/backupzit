@@ -15,6 +15,34 @@ import (
 //go:embed migrations/*.sql
 var migrationFS embed.FS
 
+// renamedMigrations maps migration names that older fork releases recorded to
+// the file that now contains the same step. Keep the entries when a migration
+// has to be renamed: refusing the old name prevents upgrades from releases
+// that already applied it.
+var renamedMigrations = map[string]string{
+	"058_run_indexes.sql": "063_run_indexes.sql",
+}
+
+func canonicalMigrationName(name string) string {
+	if renamed, ok := renamedMigrations[name]; ok {
+		return renamed
+	}
+	return name
+}
+
+func canonicalMigrationNames(names []string) []string {
+	seen := make(map[string]bool, len(names))
+	canonical := make([]string, 0, len(names))
+	for _, name := range names {
+		name = canonicalMigrationName(name)
+		if !seen[name] {
+			seen[name] = true
+			canonical = append(canonical, name)
+		}
+	}
+	return canonical
+}
+
 // OpenDB connects to PostgreSQL and applies pending migrations.
 func OpenDB(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	pool, err := pgxpool.New(ctx, url)
@@ -71,7 +99,7 @@ func refuseNewerSchema(ctx context.Context, pool *pgxpool.Pool, names []string) 
 		return err
 	}
 	for _, n := range applied {
-		if !known[n] {
+		if !known[canonicalMigrationName(n)] {
 			return fmt.Errorf("the database was changed by a newer BackupZit (database step %s is unknown to this version): "+
 				"start the newer version again, or restore the copy made before the update instead of running an older version on it", n)
 		}
@@ -87,6 +115,7 @@ func migrateNames(ctx context.Context, pool *pgxpool.Pool, names []string) error
 		return fmt.Errorf("migrations table: %w", err)
 	}
 	names = append([]string(nil), names...)
+	names = canonicalMigrationNames(names)
 	sort.Strings(names)
 	for _, name := range names {
 		var exists bool

@@ -522,7 +522,7 @@ func importConsoleDB(ctx context.Context, dbURL, root string, meta consoleMeta, 
 		known[e.Name()] = true
 	}
 	for _, m := range meta.Migrations {
-		if !known[m] {
+		if !known[canonicalMigrationName(m)] {
 			return fmt.Errorf("the backup was made by a newer BackupZit (%s, database step %s); install that version or newer first", meta.Version, m)
 		}
 	}
