@@ -134,6 +134,35 @@ func TestOIDCGroupsFromUserInfo(t *testing.T) {
 	}
 }
 
+func TestOIDCLoginReturnsToSafeConsolePath(t *testing.T) {
+	e := setup(t)
+	idp := newFakeOIDC(t, "staff")
+	admin := newClient(t, e)
+	admin.login("admin", "admin-pass-123")
+	admin.do("POST", "/settings/sso", url.Values{
+		"reauth_password": {"admin-pass-123"}, "protocol": {"oidc"}, "issuer": {idp.ts.URL},
+		"client_id": {"console"}, "client_secret": {"s3cret"}, "ca_cert": {idp.caPEM()}, "viewer_group": {"staff"},
+	})
+
+	user := newClient(t, e)
+	user.do("GET", "/login?next=%2Fjobs%3Ftab%3Drecent", nil)
+	status, auth, _ := user.do("GET", "/login/sso", nil)
+	if status != http.StatusSeeOther {
+		t.Fatalf("start: %d", status)
+	}
+	au, err := url.Parse(auth)
+	if err != nil {
+		t.Fatal(err)
+	}
+	idp.mu.Lock()
+	idp.nonce = au.Query().Get("nonce")
+	idp.mu.Unlock()
+	_, loc, body := user.do("GET", "/login/sso/callback?code=c1&state="+url.QueryEscape(au.Query().Get("state")), nil)
+	if loc != "/jobs?tab=recent" {
+		t.Fatalf("single sign-on return: %q %.300s", loc, body)
+	}
+}
+
 // Without a matching group and without a default role, sign-in is refused.
 func TestOIDCNoGroupRefused(t *testing.T) {
 	e := setup(t)
