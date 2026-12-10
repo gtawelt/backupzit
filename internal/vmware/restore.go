@@ -40,6 +40,9 @@ type RestoreResult struct {
 	VMX   string
 	Disks []string
 	Notes []string
+	// Started: the VM was asked to start and did (a failed power-on is
+	// in Notes).
+	Started bool `json:",omitempty"`
 }
 
 var badNameChars = regexp.MustCompile(`[/\\:*?"<>|%\x00-\x1f]`)
@@ -196,21 +199,7 @@ func (c *Client) restoreNew(ctx context.Context, r *repo.Repository, sn *repo.Sn
 		v.Set(d.Key+".fileName", file)
 		res.Disks = append(res.Disks, p.String())
 	}
-	restored := map[string]bool{}
-	for _, d := range g.Disks {
-		restored[strings.ToLower(d.Key)] = true
-	}
-	for _, k := range v.Keys() {
-		lk := strings.ToLower(k)
-		if !strings.HasSuffix(lk, ".filename") || !strings.HasSuffix(strings.ToLower(v.Get(k)), ".vmdk") {
-			continue
-		}
-		dev := k[:len(k)-len(".fileName")]
-		if !restored[strings.ToLower(dev)] {
-			v.Set(dev+".present", "FALSE")
-			res.Notes = append(res.Notes, fmt.Sprintf("disk %s (%s) was not in the backup and was removed", dev, v.Get(k)))
-		}
-	}
+	res.Notes = append(res.Notes, dropMissingDisks(v, g)...)
 	res.Notes = append(res.Notes, adaptVMX(v, name, dir, opts.AsNew)...)
 	if len(cfg.NVRAM) > 0 {
 		if err := c.put(ctx, vmxPath.join(dir+".nvram"), cfg.NVRAM); err != nil {
@@ -239,9 +228,43 @@ func (c *Client) restoreNew(ctx context.Context, r *repo.Repository, sn *repo.Sn
 	if opts.Start {
 		if err := c.powerOn(ctx, res.MoID); err != nil {
 			res.Notes = append(res.Notes, "the VM could not be started: "+err.Error())
+		} else {
+			res.Started = true
 		}
 	}
 	return res, nil
+}
+
+// dropMissingDisks leaves the disks that are not in the backup out of a
+// new VM's configuration: disks the job excluded, independent disks (#152)
+// and those of older backups that could not be read.
+func dropMissingDisks(v *vmx, g *repo.Guest) []string {
+	restored := map[string]bool{}
+	for _, d := range g.Disks {
+		restored[strings.ToLower(d.Key)] = true
+	}
+	why := map[string]repo.ExcludedDisk{}
+	for _, x := range g.ExcludedDisks {
+		why[strings.ToLower(x.Key)] = x
+	}
+	var notes []string
+	for _, k := range v.Keys() {
+		lk := strings.ToLower(k)
+		if !strings.HasSuffix(lk, ".filename") || !strings.HasSuffix(strings.ToLower(v.Get(k)), ".vmdk") {
+			continue
+		}
+		dev := k[:len(k)-len(".fileName")]
+		if restored[strings.ToLower(dev)] {
+			continue
+		}
+		v.Set(dev+".present", "FALSE")
+		if x, ok := why[strings.ToLower(dev)]; ok {
+			notes = append(notes, fmt.Sprintf("disk %s (%s) was not in the backup (%s) and is left out of the restored VM", dev, v.Get(k), leftOutNote(x)))
+		} else {
+			notes = append(notes, fmt.Sprintf("disk %s (%s) was not in the backup and was removed", dev, v.Get(k)))
+		}
+	}
+	return notes
 }
 
 var nicKeyRe = regexp.MustCompile(`^(ethernet\d+)\.present$`)
@@ -374,6 +397,12 @@ func (c *Client) restoreInPlace(ctx context.Context, r *repo.Repository, sn *rep
 		res.Disks = append(res.Disks, p.String())
 		res.Notes = append(res.Notes, fmt.Sprintf("old disk kept as %s; delete it once the VM works", old))
 	}
+	// Disks that are not in the backup stay attached as they are (#152).
+	for _, x := range g.ExcludedDisks {
+		if _, ok := cur[x.Key]; ok {
+			res.Notes = append(res.Notes, fmt.Sprintf("disk %s (%s) was not in the backup (%s) and stays attached unchanged", x.Key, cur[x.Key].File, leftOutNote(x)))
+		}
+	}
 	// CPU and memory as in the backup.
 	if vp, err := parseDSPath(vm.VMX); err == nil {
 		if data, err := c.get(ctx, vp); err == nil {
@@ -395,6 +424,8 @@ func (c *Client) restoreInPlace(ctx context.Context, r *repo.Repository, sn *rep
 	if opts.Start {
 		if err := c.powerOn(ctx, vm.MoID); err != nil {
 			res.Notes = append(res.Notes, "the VM could not be started: "+err.Error())
+		} else {
+			res.Started = true
 		}
 	}
 	return res, nil

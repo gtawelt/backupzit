@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -133,6 +134,54 @@ func TestAutoPruneAfterFailedBackup(t *testing.T) {
 	b.marks = repoMarks{}
 	if note, _ := b.autoPrune(ctx, l.open(t), l.run, false); strings.Contains(note, "freed") {
 		t.Errorf("pruned again: %q", note)
+	}
+}
+
+// keepsVersions stands for an S3 bucket with Object Lock that keeps the
+// versions of what is removed: each remove only hides the object.
+type keepsVersions struct {
+	backend.Backend
+	hidden int
+}
+
+func (k *keepsVersions) Remove(ctx context.Context, name string) error {
+	if err := k.Backend.Remove(ctx, name); err != nil {
+		return err
+	}
+	if strings.HasPrefix(name, "data/") { // packs only, as S3.HiddenKept
+		k.hidden++
+	}
+	return nil
+}
+
+func (k *keepsVersions) HiddenKept() int { return k.hidden }
+
+// When the storage keeps the versions of the removed packs, the run
+// message says the data was marked for deletion and the space stays in use
+// until the storage lets the versions go, never "freed" (X2, 0.72).
+func TestAutoPruneKeptVersions(t *testing.T) {
+	ctx := context.Background()
+	l := newAutoPruneLab(t)
+	kv := &keepsVersions{Backend: l.be}
+	r, err := repo.Open(ctx, kv, repo.Password("auto-prune"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	note, failed := l.a.autoPrune(ctx, r, l.run, false)
+	if failed || kv.hidden == 0 || strings.Contains(note, "freed") ||
+		!strings.Contains(note, "removed the data no backup uses after an earlier failed backup") ||
+		!strings.Contains(note, fmt.Sprintf("; %d of them only hidden behind a delete marker", kv.hidden)) ||
+		!strings.Contains(note, "space stays in use") || !strings.Contains(note, "Free hidden versions") {
+		t.Fatalf("note %q, failed %v, hidden %d", note, failed, kv.hidden)
+	}
+	// The count is of packs: as many as the prune deleted here, never the
+	// index files or notes it hid too (0.73 review L4).
+	if !strings.Contains(note, fmt.Sprintf("%s, ", count(kv.hidden, "unused pack", "unused packs"))) {
+		t.Errorf("hidden packs %d do not match the packs removed: %q", kv.hidden, note)
+	}
+	if backend.HiddenKept(kv) != kv.hidden || backend.HiddenKept(l.be) != 0 {
+		t.Error("HiddenKept: wrong count")
 	}
 }
 

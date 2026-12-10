@@ -294,7 +294,7 @@ func (s *SFTP) rewriteInPlace(p string, data []byte) error {
 // contentAddressed tells whether a repository file is named by the hash of
 // its content (it never changes once written).
 func contentAddressed(name string) bool {
-	for _, d := range []string{"data/", "index/", "snapshots/", "keys/"} {
+	for _, d := range []string{"data/", "index/", "snapshots/", "keys/", "recover/"} {
 		if strings.HasPrefix(name, d) {
 			return true
 		}

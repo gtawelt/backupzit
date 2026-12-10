@@ -105,8 +105,8 @@ func (a *Agent) vmBackup(ctx context.Context, run api.Run) api.RunResult {
 			return failed(cerr)
 		}
 		defer c.Logout()
-		sn, err = c.Backup(ctx, r, vmware.BackupOptions{VMIDs: sel, Exclude: excl, ExcludeDisks: run.VMExcludeDisks, Hostname: run.VMware.Name, Version: a.version, Tags: tags, Progress: prog, Log: logf,
-			VMStarted: vmStarted, VMFinished: vmFinished, NoQuiesce: run.VMwareNoQuiesce})
+		sn, err = c.Backup(ctx, r, vmware.BackupOptions{VMIDs: sel, Exclude: excl, Hostname: run.VMware.Name, Version: a.version, Tags: tags, Progress: prog, Log: logf,
+			VMStarted: vmStarted, VMFinished: vmFinished, NoQuiesce: run.VMwareNoQuiesce, ExcludeDisks: run.VMExcludeDisks})
 	} else if isPVE {
 		sn, err = pve.Backup(ctx, r, pve.BackupOptions{VMIDs: sel, Exclude: excl, Version: a.version, Tags: tags, Progress: prog, Log: logf,
 			VMStarted: vmStarted, VMFinished: vmFinished})
@@ -152,6 +152,9 @@ func (a *Agent) vmRestore(ctx context.Context, run api.Run) api.RunResult {
 	sn, err := r.LoadSnapshot(ctx, run.SnapshotID)
 	if err != nil {
 		return failed(err)
+	}
+	if o.Target != "" {
+		return a.crossRestore(ctx, run, r, sn)
 	}
 	if run.VMware != nil {
 		return a.vmwareRestore(ctx, run, r, sn)
@@ -240,7 +243,7 @@ func (a *Agent) vmwareRestore(ctx context.Context, run api.Run, r *repo.Reposito
 		return failed(err)
 	}
 	msg := fmt.Sprintf("VM %q restored on %s", res.Name, run.VMware.Name)
-	if o.Start {
+	if res.Started {
 		msg += " and started"
 	}
 	if len(res.Notes) > 0 {

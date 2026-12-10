@@ -15,31 +15,6 @@
   });
 })();
 
-// A console session that ends while a page is open goes straight to sign-in;
-// the status check is read-only, so polling does not extend the idle timer.
-(function () {
-  var status = document.body && document.body.getAttribute("data-session-status");
-  if (!status) return;
-  var pending = false;
-  function expired() {
-    document.documentElement.style.visibility = "hidden";
-    var next = location.pathname + location.search;
-    location.replace("/login?next=" + encodeURIComponent(next));
-  }
-  function check() {
-    if (pending) return;
-    pending = true;
-    fetch(status, { credentials: "same-origin", cache: "no-store", headers: { "Accept": "application/json" } })
-      .then(function (r) { if (r.status === 401) expired(); })
-      .catch(function () { /* a temporary network error does not sign out */ })
-      .finally(function () { pending = false; });
-  }
-  check();
-  setInterval(check, 15000);
-  document.addEventListener("visibilitychange", function () { if (!document.hidden) check(); });
-  window.addEventListener("pageshow", check);
-})();
-
 // Confirmation for destructive actions: <form data-confirm="Really?">
 document.addEventListener("submit", function (e) {
   var msg = e.target.getAttribute("data-confirm");
@@ -787,6 +762,84 @@ document.addEventListener("DOMContentLoaded", function () {
   document.querySelectorAll("form[data-pve-restore]").forEach(syncPVERestore);
 });
 
+// ---- Restore to another hypervisor (0.74): the storages, ESXi hosts,
+// controllers and adapter models of the chosen target only.
+
+function syncCrossRestore(form) {
+  var sel = form.querySelector("select[name=cross_target]");
+  var opt = sel && sel.options[sel.selectedIndex];
+  if (!opt) return;
+  var platform = opt.getAttribute("data-platform"), target = opt.value;
+  var show = function (el, ok) {
+    el.hidden = !ok;
+    if (el.tagName === "OPTION" || el.tagName === "OPTGROUP") el.disabled = !ok;
+    el.querySelectorAll("select").forEach(function (s) { s.disabled = !ok; });
+  };
+  form.querySelectorAll("[data-cross-only]").forEach(function (el) {
+    show(el, el.getAttribute("data-cross-only").split(" ").indexOf(platform) >= 0);
+  });
+  form.querySelectorAll("[data-cross-for]").forEach(function (el) {
+    show(el, el.getAttribute("data-cross-for") === target);
+  });
+  form.querySelectorAll("select").forEach(function (s) {
+    var o = s.options[s.selectedIndex];
+    if (s !== sel && o && (o.disabled || (o.parentNode && o.parentNode.disabled))) s.value = "";
+  });
+}
+document.addEventListener("change", function (e) {
+  var form = e.target.closest && e.target.closest("form[data-cross-restore]");
+  if (form && e.target.name === "cross_target") syncCrossRestore(form);
+});
+document.addEventListener("DOMContentLoaded", function () {
+  document.querySelectorAll("form[data-cross-restore]").forEach(syncCrossRestore);
+});
+
+// ---- SQL restore (#145): the new database's name follows the chosen
+// database ("<database>_restored") until the user types another one, and
+// the button repeats what is restored where.
+
+function syncSQLRestore(form, typing) {
+  var db = form.querySelector("select[name=database]");
+  var name = form.querySelector("input[name=target]");
+  var btn = form.querySelector("button[data-sql-restore]");
+  if (!db || !name || !btn) return;
+  var cluster = db.value === "(cluster)";
+  var auto = cluster ? "" : db.value + "_restored";
+  // Still the name the page or this script put in (or empty): follow the
+  // database. A name typed (or filled in by the browser) stays, and the
+  // button shows it.
+  var prev = name.getAttribute("data-auto");
+  if (prev === null) prev = name.defaultValue;
+  if (name.value === prev || (name.value === "" && !typing)) name.value = auto;
+  name.setAttribute("data-auto", auto);
+  var mode = form.querySelector("input[name=target_mode]:checked");
+  var isNew = !mode || mode.value === "new";
+  name.disabled = cluster || !isNew;
+  if (!btn.hasAttribute("data-label")) btn.setAttribute("data-label", btn.textContent);
+  var fill = function (s, target) { return s.split("{db}").join(db.value).split("{name}").join(target); };
+  var target = isNew ? name.value.trim() : db.value;
+  if (cluster || (isNew && target === "")) btn.textContent = btn.getAttribute("data-label");
+  else btn.textContent = fill(btn.getAttribute(isNew ? "data-new" : "data-original"), target);
+  var replace = form.querySelector("input[name=replace]");
+  if (replace && replace.checked && !cluster && target !== "") form.setAttribute("data-confirm", fill(btn.getAttribute("data-replace"), target));
+  else form.removeAttribute("data-confirm");
+}
+function sqlRestoreForm(el) {
+  var form = el.closest && el.closest("form");
+  return form && form.querySelector("button[data-sql-restore]") ? form : null;
+}
+document.addEventListener("change", function (e) {
+  var form = sqlRestoreForm(e.target);
+  if (form) syncSQLRestore(form, e.target.name === "target");
+});
+document.addEventListener("input", function (e) {
+  var form = sqlRestoreForm(e.target);
+  if (form && e.target.name === "target") syncSQLRestore(form, true);
+});
+document.addEventListener("DOMContentLoaded", function () {
+  document.querySelectorAll("button[data-sql-restore]").forEach(function (b) { syncSQLRestore(b.form, false); });
+});
+
 // Row menus (⋯): the open menu is placed with position: fixed next to its
 // button, so a table's scroll container cannot cut it off, and it opens
 // upwards when there is no room below. One menu at a time; a click
@@ -844,4 +897,99 @@ document.addEventListener("DOMContentLoaded", function () {
   });
   window.addEventListener("hashchange", openHash);
   openHash();
+})();
+// Session end (#153): a signed-in page knows how long its session lasts
+// without activity (data-session-left, milliseconds) and shows the sign-in
+// page as soon as it is over, so nothing stays on the screen; after the
+// sign-in the console comes back to this page (data-session-next).
+// Before leaving, the page asks /session/left: another tab may have kept
+// the session alive. That question never counts as a failed sign-in and
+// does not extend the session. Tabs share a newer end (and a sign-out)
+// through localStorage, so they seldom need to ask.
+(function () {
+  var KEY = "bz-session-end";
+  var MAX = 6 * 3600 * 1000; // look at the clock again at least this often
+  // Only a path on this console (the console checks it as well).
+  function local(p) { return /^\/(?![\/\\])/.test(p || "") && !/[\\\u0000-\u001f\u007f]/.test(p); }
+  function shared() {
+    try { return Number(localStorage.getItem(KEY)) || 0; } catch (e) { return 0; }
+  }
+  function share(v) {
+    try { localStorage.setItem(KEY, String(v)); } catch (e) { /* private mode */ }
+  }
+  function signedIn(b) {
+    var end = Date.now() + Number(b.getAttribute("data-session-left"));
+    var next = b.getAttribute("data-session-next") || "";
+    var timer = null, asking = false, gone = false;
+    share(end);
+    function arm() {
+      clearTimeout(timer);
+      // One second after the end, so the console sees it ended too.
+      var d = end - Date.now() + 1000;
+      timer = setTimeout(due, Math.max(0, Math.min(d, MAX)));
+    }
+    function due() {
+      if (gone) return;
+      if (Date.now() < end) { arm(); return; }
+      ask();
+    }
+    function ended() {
+      gone = true;
+      clearTimeout(timer);
+      // Take the data off the screen at once, then sign in again.
+      document.querySelectorAll("body > *").forEach(function (el) { el.remove(); });
+      location.replace("/login" + (local(next) ? "?next=" + encodeURIComponent(next) : ""));
+    }
+    function ask() {
+      if (asking || gone) return;
+      asking = true;
+      fetch("/session/left", { credentials: "same-origin", cache: "no-store" })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (j) {
+          asking = false;
+          if (j && typeof j.left === "number") {
+            if (j.left <= 0) { ended(); return; }
+            end = Date.now() + j.left;
+            share(end);
+          } else {
+            end = Date.now() + 60000; // the console did not answer: again in a minute
+          }
+          arm();
+        })
+        .catch(function () { asking = false; end = Date.now() + 60000; arm(); });
+    }
+    window.addEventListener("storage", function (e) {
+      if (e.key !== KEY || gone) return;
+      var v = Number(e.newValue) || 0;
+      if (v > Date.now()) { end = v; arm(); } else { ask(); } // signed out in another tab
+    });
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState !== "visible") return;
+      var v = shared();
+      if (v > end) end = v;
+      due();
+    });
+    // A page shown again from the back/forward cache may belong to a
+    // session that has ended since.
+    window.addEventListener("pageshow", function (e) { if (e.persisted) ask(); });
+    arm();
+  }
+  // The sign-in page: it tells the other tabs that the session may have
+  // ended (after a sign-out they ask and leave at once; a session still
+  // valid answers with its end). When another tab signs in, it goes on to
+  // the page this one was showing.
+  function signIn(form) {
+    share(0);
+    window.addEventListener("storage", function (e) {
+      if (e.key !== KEY || (Number(e.newValue) || 0) <= Date.now()) return;
+      var n = form.querySelector("input[name=next]");
+      location.replace(n && local(n.value) ? n.value : "/");
+    });
+  }
+  document.addEventListener("DOMContentLoaded", function () {
+    var b = document.body;
+    if (b && Number(b.getAttribute("data-session-left")) > 0) { signedIn(b); return; }
+    var f = document.querySelector("form[data-login]");
+    if (f) signIn(f);
+  });
 })();

@@ -66,9 +66,6 @@ type Repository struct {
 	snapMu    sync.Mutex
 	snapCache map[string]cachedSnapshotFile
 	snapBytes int
-	treeMu    sync.Mutex
-	treeCache map[ID][]byte
-	treeBytes int
 	be        backend.Backend
 	cfg       Config
 	pol       chunker.Pol
@@ -146,6 +143,9 @@ type Repository struct {
 	upStop     context.Context
 	upCancel   context.CancelFunc
 	busySince  time.Time // when uploading last went from 0 to 1
+
+	// trees caches folder lists read along with others (treecache.go).
+	trees treeCache
 }
 
 // uploadedPack is a pack whose upload ended, waiting to be indexed.
@@ -768,28 +768,43 @@ func (r *Repository) Flush(ctx context.Context) error {
 
 // LoadBlob reads, decompresses and verifies a blob.
 func (r *Repository) LoadBlob(ctx context.Context, t BlobType, id ID) ([]byte, error) {
-	loc, ok := r.idx.Lookup(BlobHandle{Type: t, ID: id})
+	h := BlobHandle{Type: t, ID: id}
+	loc, err := r.locate(h)
+	if err != nil {
+		return nil, err
+	}
+	return r.readBlobAt(ctx, h, loc)
+}
+
+// locate returns where a blob is stored.
+func (r *Repository) locate(h BlobHandle) (Location, error) {
+	loc, ok := r.idx.Lookup(h)
 	if !ok {
 		// The blob may be in a pack that is still uploading.
 		r.mu.Lock()
 		_ = r.waitUploadsLocked()
 		r.mu.Unlock()
-		loc, ok = r.idx.Lookup(BlobHandle{Type: t, ID: id})
+		loc, ok = r.idx.Lookup(h)
 	}
 	if !ok {
-		return nil, fmt.Errorf("%s blob %s not found in index", t, id.Short())
+		return Location{}, fmt.Errorf("%s blob %s not found in index", h.Type, h.ID.Short())
 	}
+	return loc, nil
+}
+
+// readBlobAt reads, decompresses and verifies the blob at loc.
+func (r *Repository) readBlobAt(ctx context.Context, h BlobHandle, loc Location) ([]byte, error) {
 	// The length comes from the index, which in an unencrypted repository
 	// anyone with write access can change: the backends allocate it in one
 	// piece (0.71 S9).
 	if loc.Length > maxStoredBlob {
-		return nil, fmt.Errorf("%s blob %s: invalid stored size %d: the index gives it more than any blob this program writes", t, id.Short(), loc.Length)
+		return nil, fmt.Errorf("%s blob %s: invalid stored size %d: the index gives it more than any blob this program writes", h.Type, h.ID.Short(), loc.Length)
 	}
 	stored, err := r.be.LoadRange(ctx, packName(loc.Pack), int64(loc.Offset), int(loc.Length))
 	if err != nil {
 		return nil, err
 	}
-	return r.decodeBlob(id, t, stored, loc.Raw)
+	return r.decodeBlob(h.ID, h.Type, stored, loc.Raw)
 }
 
 func (r *Repository) decodeBlob(id ID, t BlobType, stored []byte, raw uint32) ([]byte, error) {
@@ -1256,52 +1271,15 @@ func (r *Repository) SaveTree(ctx context.Context, t *Tree) (ID, error) {
 
 // LoadTree loads a directory tree blob.
 func (r *Repository) LoadTree(ctx context.Context, id ID) (*Tree, error) {
-	b, ok := r.cachedTree(id)
-	if !ok {
-		var err error
-		if b, err = r.LoadBlob(ctx, TreeBlob, id); err != nil {
-			return nil, err
-		}
-		r.cacheTree(id, b)
+	b, err := r.loadTreeBlob(ctx, id)
+	if err != nil {
+		return nil, err
 	}
 	var t Tree
 	if err := json.Unmarshal(b, &t); err != nil {
 		return nil, fmt.Errorf("tree %s: %w", id.Short(), err)
 	}
 	return &t, nil
-}
-
-// treeCacheLimit bounds the folder listings (tree blobs) kept per repository.
-const treeCacheLimit = 32 << 20
-
-// A tree blob is named by the hash of its content and checked against it
-// when it is read, so what is kept for an ID can never go stale. Browsing a
-// backup (the console's file explorer) reads the same few trees again and
-// again, and each read is a request to the storage; the kept plain text is
-// parsed anew for every caller, so nobody shares or changes another's Tree.
-func (r *Repository) cachedTree(id ID) ([]byte, bool) {
-	r.treeMu.Lock()
-	defer r.treeMu.Unlock()
-	b, ok := r.treeCache[id]
-	return b, ok
-}
-
-func (r *Repository) cacheTree(id ID, data []byte) {
-	if len(data) > treeCacheLimit/4 {
-		return
-	}
-	r.treeMu.Lock()
-	defer r.treeMu.Unlock()
-	if _, ok := r.treeCache[id]; ok {
-		return
-	}
-	if r.treeCache == nil || r.treeBytes+len(data) > treeCacheLimit {
-		// Full: start over with what is read now, the folders the user
-		// is looking at.
-		r.treeCache, r.treeBytes = map[ID][]byte{}, 0
-	}
-	r.treeCache[id] = data
-	r.treeBytes += len(data)
 }
 
 // Close releases resources. It does not flush.

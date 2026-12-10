@@ -237,7 +237,37 @@ const (
 	// for a disk of the agent's computer, storage reachable by agents only
 	// and SFTP with key sign-in.
 	KindSnapshotDelete = "snapshot-delete"
+	// KindRecover adds what an interrupted files backup (Run.RecoverRun)
+	// finished as one restore point (SnapshotID, Details: RecoverDetails),
+	// or removes its recover notes (Run.RecoverDismiss); agents 0.73+, #151.
+	KindRecover = "recover"
 )
+
+// RecoverableDetails are the Details of a files backup that ended without
+// a snapshot (agents 0.73+): how many finished folders its recover note on
+// the storage names (0: nothing to recover by name).
+type RecoverableDetails struct {
+	NotedFolders int `json:"noted_folders"`
+}
+
+// RecoverDetails are the Details of a recover run.
+type RecoverDetails struct {
+	Folders []RecoveredFolder `json:"folders,omitempty"`
+	// Dismissed: the notes were removed (NotesRemoved of them).
+	Dismissed    bool `json:"dismissed,omitempty"`
+	NotesRemoved int  `json:"notes_removed,omitempty"`
+}
+
+// RecoveredFolder is one folder a recover run saved.
+type RecoveredFolder struct {
+	// Path is the folder's source path; Name its recovered-<id> name, used
+	// in the restore point when the path is not known.
+	Path       string `json:"path,omitempty"`
+	Name       string `json:"name"`
+	Files      uint64 `json:"files"`
+	Bytes      uint64 `json:"bytes"`
+	Incomplete uint64 `json:"incomplete,omitempty"`
+}
 
 // TargetTest is the result of a target-test run that passed; a failed one
 // reports the failed step in RunResult.Message.
@@ -350,6 +380,12 @@ type Run struct {
 	// those).
 	RepairFromCopy bool `json:"repair_from_copy,omitempty"`
 
+	// Recover (KindRecover): the interrupted files backup whose data is
+	// recovered, or whose offer is dismissed (RecoverDismiss: its recover
+	// notes are removed, so that prune no longer keeps its data).
+	RecoverRun     int64 `json:"recover_run,omitempty"`
+	RecoverDismiss bool  `json:"recover_dismiss,omitempty"`
+
 	// Image backup: disk number and partitions (empty = whole disk).
 	ImageDisk       int   `json:"image_disk,omitempty"`
 	ImagePartitions []int `json:"image_partitions,omitempty"`
@@ -417,8 +453,10 @@ type Run struct {
 	// AppConsistent: Hyper-V only takes application-consistent checkpoints
 	// of running VMs; a VM without one is skipped and the run fails.
 	AppConsistent bool `json:"app_consistent,omitempty"`
-	// VMExcludeDisks are Hyper-V disk files left out of a VM backup: name
-	// patterns (*-data.vhdx) or full paths, case-insensitive.
+	// VMExcludeDisks are Hyper-V or VMware (agents 0.73 and newer, #152)
+	// disk files left out of a VM backup: name patterns (*-data.vhdx,
+	// *_1.vmdk) or full paths ("[datastore1] sql/sql_1.vmdk"),
+	// case-insensitive.
 	VMExcludeDisks []string `json:"vm_exclude_disks,omitempty"`
 	// VMCrashConsistentOK lists Hyper-V VMs (names or patterns) whose
 	// crash-consistent checkpoint is expected: no warning for them (0.53.0).
@@ -611,6 +649,27 @@ type VMRestore struct {
 	KeepHostKeys bool  `json:"keep_host_keys,omitempty"`
 	InstantVMID  int   `json:"instant_vmid,omitempty"`
 	InstantRun   int64 `json:"instant_run,omitempty"`
+	// Target (0.74): restore to another hypervisor than the backup was
+	// made on: "proxmox", "hyperv" or "vmware" ("" = the backup's own).
+	// Storage is then the target's storage (Proxmox storage ID, Hyper-V
+	// folder, VMware datastore), NewVMID the Proxmox VM ID (-1 = next free).
+	Target string `json:"target,omitempty"`
+	// Network is the bridge (Proxmox), virtual switch (Hyper-V) or port
+	// group (VMware) for every network adapter ("" = the target's first).
+	Network string `json:"network,omitempty"`
+	// Controller is the disk bus: Proxmox "sata" (default) or "scsi"
+	// (VirtIO SCSI), VMware "lsisas" (default) or "pvscsi"; Hyper-V picks
+	// IDE or SCSI from the firmware.
+	Controller string `json:"controller,omitempty"`
+	// NICModel: Proxmox "e1000e" (default) or "virtio", VMware "e1000e"
+	// (default) or "vmxnet3"; Hyper-V has one model.
+	NICModel string `json:"nic_model,omitempty"`
+	// KeepMACs keeps the source's MAC addresses (default: new ones).
+	KeepMACs bool `json:"keep_macs,omitempty"`
+	// OS (cross restore, 0.74) overrides the OS family read from the stored
+	// configuration: vmspec.OSWindows, OSLinux or OSOther; empty = as read
+	// (Hyper-V records none, so its VMs without Secure Boot are "other").
+	OS string `json:"os,omitempty"`
 }
 
 // PathJobRunPrefix lets an agent start one of its own jobs ("Back up now"

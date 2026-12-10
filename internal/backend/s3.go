@@ -44,6 +44,9 @@ type S3 struct {
 	loc      string
 	lockDays int
 	uploads  int
+	// reads bounds the reads at once, lowered while the storage refuses
+	// requests (s3readlimit.go); nil: no bound.
+	reads *readLimit
 
 	asOf     time.Time
 	versions map[string]s3Version // key -> version current at asOf
@@ -62,6 +65,37 @@ type S3 struct {
 	// hidden behind a delete marker instead. keptWarned: that was logged.
 	lockOn     bool
 	keptWarned bool
+	// hidden counts the packs (data/) removed that way, whose versions
+	// keep their space (see HiddenKept).
+	hidden int
+}
+
+// HiddenKept is how many packs (objects below data/) this backend removed
+// so far only by hiding them behind a delete marker because the storage
+// kept their versions: their space stays in use until the storage lets
+// the versions go. Index files and recover notes hidden the same way are
+// not counted: the run messages compare it with the packs a prune deleted
+// (0.73 review L4).
+func (s *S3) HiddenKept() int {
+	s.versioningMu.Lock()
+	defer s.versioningMu.Unlock()
+	return s.hidden
+}
+
+// HiddenKept is S3.HiddenKept of the storage behind be (through wrappers
+// such as the speed limit); 0 for storage that frees deleted objects.
+func HiddenKept(be Backend) int {
+	for b := be; b != nil; {
+		if s, is := b.(interface{ HiddenKept() int }); is {
+			return s.HiddenKept()
+		}
+		w, is := b.(interface{ Unwrap() Backend })
+		if !is {
+			break
+		}
+		b = w.Unwrap()
+	}
+	return 0
 }
 
 type s3Version struct {
@@ -111,6 +145,7 @@ func OpenS3(ctx context.Context, u *url.URL, opts Options) (*S3, error) {
 	}
 	s := &S3{client: client, bucket: bucket, prefix: prefix, lockDays: opts.S3LockDays, uploads: opts.Uploads,
 		loc: fmt.Sprintf("s3://%s/%s/%s", u.Host, bucket, prefix)}
+	s.reads = newReadLimit(s.loc)
 	if s.lockDays > 0 {
 		enabled, _, _, _, err := client.GetObjectLockConfig(ctx, bucket)
 		if err != nil || enabled != "Enabled" {
@@ -243,9 +278,11 @@ func (s *S3) Save(ctx context.Context, name string, data []byte) error {
 
 func (s *S3) Load(ctx context.Context, name string) ([]byte, error) {
 	var b []byte
-	err := retryS3(ctx, "load "+name, func() (err error) {
-		b, err = s.loadOnce(ctx, name)
-		return err
+	err := retryS3(ctx, "load "+name, func() error {
+		return s.reads.limited(ctx, func() (err error) {
+			b, err = s.loadOnce(ctx, name)
+			return err
+		})
 	})
 	return b, err
 }
@@ -272,9 +309,11 @@ func (s *S3) loadOnce(ctx context.Context, name string) ([]byte, error) {
 // shorter on the storage (damaged), and the message says so.
 func (s *S3) LoadRange(ctx context.Context, name string, offset int64, length int) ([]byte, error) {
 	var b []byte
-	err := retryS3(ctx, "load part of "+name, func() (err error) {
-		b, err = s.loadRangeOnce(ctx, name, offset, length)
-		return err
+	err := retryS3(ctx, "load part of "+name, func() error {
+		return s.reads.limited(ctx, func() (err error) {
+			b, err = s.loadRangeOnce(ctx, name, offset, length)
+			return err
+		})
 	})
 	if errors.Is(err, errShortRead) {
 		return nil, fmt.Errorf("%w; it was read again several times: the file may be shorter on the storage, or downloads to this machine are cut short on the way (proxy, firewall, IPS, NAT); a data check tells them apart (Check data on the job page)", err)
@@ -343,12 +382,14 @@ func (s *S3) Size(ctx context.Context, name string) (int64, error) {
 	}
 	var size int64
 	err := retryS3(ctx, "size of "+name, func() error {
-		st, err := s.client.StatObject(ctx, s.bucket, s.key(name), minio.StatObjectOptions{})
-		if err != nil {
-			return s3NotFound(name, err)
-		}
-		size = st.Size
-		return nil
+		return s.reads.limited(ctx, func() error {
+			st, err := s.client.StatObject(ctx, s.bucket, s.key(name), minio.StatObjectOptions{})
+			if err != nil {
+				return s3NotFound(name, err)
+			}
+			size = st.Size
+			return nil
+		})
 	})
 	return size, err
 }
@@ -634,6 +675,9 @@ func (s *S3) hideKept(ctx context.Context, name, key string, kept int, first err
 	s.versioningMu.Lock()
 	warn := !s.keptWarned
 	s.keptWarned = true
+	if strings.HasPrefix(name, "data/") {
+		s.hidden++
+	}
 	s.versioningMu.Unlock()
 	if warn {
 		slog.Warn("the storage refused to delete old versions (an Object Lock retention or legal hold, or a key without the right to delete versions); they are hidden behind a delete marker and keep their space until the storage lets them go, then Free hidden versions on the storage page deletes them; further ones are not logged",

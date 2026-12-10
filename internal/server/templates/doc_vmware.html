@@ -42,6 +42,20 @@
 <p id="vmware-except">To leave out single VMs, e.g. the VM of the BackupZit console, choose <b>All VMs (and containers) on the host except the ticked ones</b> and tick them.</p>
 <p id="exclude-disks">Data disks that are backed up another way can be left out under <b>Exclude disks</b>: tick a reported VMDK or enter a case-insensitive file name pattern such as <code>*-data.vmdk</code> or the full datastore path. Independent disks are always skipped because vSphere does not include them in a snapshot. A VM restored as a new VM gets only the backed-up disks; an in-place restore leaves excluded disks attached and unchanged. A VM with no disk left produces a failed run instead of an empty VM. The proxy agent must be <code>0.72.0-gtawelt.1</code> or newer.</p>
 
+<h3 id="exclude-disks">Leaving out disks</h3>
+<p>Data disks that are backed up another way (a database dump, a file server's own backup) can be left out of a VM job. On the job's edit page, <b>Disks to leave out</b> lists the disks of the job's VMs with their controller location, name, size and file; tick the ones to leave out. Or enter them under <b>Exclude disks</b>, one per line: a datastore path (<code>[datastore1] SQL01/SQL01_1.vmdk</code>), a path in any datastore (<code>SQL01/SQL01_1.vmdk</code>) or a file name pattern (<code>*_1.vmdk</code>).</p>
+<ul>
+  <li>The change applies from the next run; existing backups stay as they are. The run page lists the disks each VM left out.</li>
+  <li>A VM restored as a new VM does not get the disks; a restore in place leaves them attached unchanged.</li>
+  <li>A disk is recognized by its file. When it moves to another datastore (Storage vMotion), it is backed up again until you tick it again.</li>
+  <li>A VM all of whose disks are left out is not backed up, and the run fails for it.</li>
+  <li>With <a href="/docs/users">four-eyes approval</a>, a disk newly left out waits for a second user, like a VM taken out of the job.</li>
+  <li>The proxy agent must be 0.73 or newer; an older one is refused instead of backing up every disk.</li>
+</ul>
+
+<h3 id="independent">Independent disks</h3>
+<p>vSphere does not include disks in <b>independent</b> mode (persistent or nonpersistent) in snapshots, so a backup could only read the live disk while the VM writes to it. They are therefore never backed up (agent 0.73; older agents read them anyway). The run log notes each one, the run page shows it as <i>not backed up (independent)</i>, and the job page lists those of its newest backup. The first run that leaves a disk out this way gets one warning for it (when the previous restore point of the VM did not record it as independent yet, for example the first backup with agent 0.73 or a disk switched to independent mode); later runs only note it. A disk named in the job's <i>Exclude disks</i> gets no warning. The restore points of the VM stay valid; as with excluded disks, a VM restored as a new VM does not get them, and a restore in place leaves them attached unchanged. To back such a disk up, change it to dependent mode in the VM's settings (the VM must be off). A VM whose disks are all independent is not backed up.</p>
+
 <h3>How a VM is backed up</h3>
 <ol>
   <li><b>Changed block tracking (CBT)</b> is switched on for the VM if it is off.
@@ -103,7 +117,9 @@
   <li><b>ESXi host and datastore:</b> another host, or another datastore of the same host.</li>
   <li><b>Start the VM after the restore.</b></li>
 </ul>
-<p>Disks are restored thin, and only blocks with data are written. ISO images that were connected to CD/DVD drives are not part of the backup, so those drives are left empty.</p>
+<p>Disks are restored thin, and only blocks with data are written. ISO images that were connected to CD/DVD drives are not part of the backup, so those drives are left empty. Disks that are not in the backup (<a href="#exclude-disks">left out by the job</a> or <a href="#independent">independent</a>) are not part of a VM restored as a new VM; a restore in place leaves them attached unchanged, and the run's message names them.</p>
+
+<p id="cross-hypervisor"><b>From or to another hypervisor:</b> VMs backed up on Proxmox VE or Hyper-V can be restored on an ESXi host or vCenter as new VMs (LSI Logic SAS and E1000E by default, PVSCSI and VMXNET3 to choose), and VMware VMs on Proxmox VE or Hyper-V (<b>Restore to another hypervisor</b> below the restore form; the proxy agent needs 0.74 or newer). See <a href="/docs/restore#cross-hypervisor">Restore a VM to another hypervisor</a>.</p>
 
 <h3>Instant recovery</h3>
 <p>Choose <b>Instantly, running from the backup</b> to start a VM within seconds, without copying its disks first. The host's proxy agent — it must be a <b>Linux</b> agent — serves the VM's disks straight from the backup over NFS; the host mounts that as the datastore <code>backupzit-&lt;agent&gt;</code> and runs the VM from it. Changes the VM makes are kept on the agent (<code>/var/lib/backupzit-agent/instant-esxi</code>, so it needs free space for them); the backup itself is never changed, and retention keeps it while the VM runs from it. If the original VM still exists, the instant VM gets a new UUID and new MAC addresses.</p>
@@ -128,7 +144,7 @@ backupzit-agent vmware restore --host … --repo … --vmid N [--new] [--name NA
 <ul>
   <li><b>vCenter with several datacenters.</b> Only a vCenter with one datacenter can be added; add the hosts of the others directly.</li>
   <li><b>VMs with snapshots of their own.</b> Their disks are deltas; delete or consolidate the snapshots first. (The small delta a quiesced snapshot writes is the backup's own and is read with it.)</li>
-  <li><b>Some disk types.</b> Raw device mappings (RDM) and independent disks.</li>
+  <li><b>Some disk types.</b> Raw device mappings (RDM). Independent disks are left out automatically (see <a href="#independent">Independent disks</a>).</li>
   <li><b>Instant recovery through a Windows proxy agent.</b> Instant recovery needs a Linux proxy agent.</li>
 </ul>
 {{template "docpager" .}}

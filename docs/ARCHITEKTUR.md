@@ -22,7 +22,7 @@ Ein Paket darf nur Pakete der eigenen oder einer tieferen Schicht importieren.
 |---|---|---|
 | 0 | Grundlagen (kennen keine Backups) | `units`, `schedule`, `cloudflare`, `syslogsend`, `totp`, `samlcheck`, `markdown`, `fsutil`, `tlsutil`, `logfile`, `leftover`, `localipc`, `netcfg`, `agentcap`, `hypinv`, `nbd`, `vmlock`, `vss`, `winenc`, `macperm`, `launchd`, `hardened`, `trayhide`, `uilang`, `uicheck`, `imaging/ntfsresize` |
 | 1 | Speicher | `backend` (Objektspeicher), `repo` (Repository-Format) |
-| 2 | Engine | `archiver`, `restorer`, `imaging`, `diskimg`, `checker`, `runinfo`, `apfssnap`, `instantnfs` |
+| 2 | Engine | `archiver`, `restorer`, `imaging`, `diskimg`, `checker`, `runinfo`, `apfssnap`, `instantnfs`, `vmspec` (neutrale VM-Beschreibung, nutzt `repo`) |
 | 3 | Workloads | `hyperv`, `vmware`, `vmfs`, `pve`, `m365`, `mssql`, `mysqldb`, `pgsql`, `sysbackup`, `recovery`, `update` |
 | 4 | Protokoll | `api` (Drahtformat Agent ↔ Server), `anomaly` |
 | 5 | Dienste | `agent`, `server` |

@@ -94,7 +94,7 @@ func (s *Store) scopeGrewFor(ctx context.Context, r *Run) (bool, error) {
 func (s *Store) scopeGrewSinceEdit(ctx context.Context, jobID, run int64, kind, part string) (bool, error) {
 	var grew bool
 	err := s.db.QueryRow(ctx, `SELECT j.scope_grew_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.job_id=j.id AND r.id<>$2
-		AND r.kind=$3 AND r.part=$4 AND r.status IN ('success','warning') AND r.finished_at > j.scope_grew_at)
+		AND r.kind=$3 AND r.part=$4 AND r.status IN ('success','warning') AND r.trigger<>'recovered' AND r.finished_at > j.scope_grew_at)
 		FROM jobs j WHERE j.id=$1`, jobID, run, kind, part).Scan(&grew)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
@@ -167,7 +167,7 @@ func (s *Server) handleJobReleaseHold(w http.ResponseWriter, r *http.Request, _ 
 // different VMs).
 func (s *Store) recentStats(ctx context.Context, jobID, except int64, kind, part string) ([]repo.SnapshotStats, error) {
 	rows, err := s.db.Query(ctx, `SELECT stats FROM runs WHERE job_id=$1 AND id<>$2 AND kind=$3 AND part=$4
-		AND status IN ('success','warning') AND stats IS NOT NULL AND anomaly='' ORDER BY finished_at DESC LIMIT 10`, jobID, except, kind, part)
+		AND status IN ('success','warning') AND trigger<>'recovered' AND stats IS NOT NULL AND anomaly='' ORDER BY finished_at DESC LIMIT 10`, jobID, except, kind, part)
 	if err != nil {
 		return nil, err
 	}

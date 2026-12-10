@@ -105,9 +105,9 @@ func TestTreeCacheDoesNotShareTrees(t *testing.T) {
 	if t2.Nodes[0].Name != "a" || t2.Nodes[0].Size != 1 || t2.Nodes[0].Content[0] != Hash([]byte("c")) {
 		t.Fatalf("second LoadTree saw the first caller's changes: %+v", t2.Nodes[0])
 	}
-	// The cached bytes still hash to the tree's ID.
-	b, ok := r.cachedTree(id)
-	if !ok || Hash(b) != id {
+	// Whatever the cache keeps for the tree still hashes to its ID (the
+	// cache is verified on every use; see treecache_test.go).
+	if b, ok := r.cachedTree(id); ok && Hash(b) != id {
 		t.Fatal("cached tree bytes do not match their ID")
 	}
 }

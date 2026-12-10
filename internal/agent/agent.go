@@ -581,6 +581,8 @@ func (a *Agent) execute(ctx context.Context, run api.Run) {
 		res = a.repoRepair(ctx, run)
 	case api.KindRepoScan:
 		res = a.repoScan(ctx, run)
+	case api.KindRecover:
+		res = a.recoverRun(ctx, run)
 	case api.KindTargetTest:
 		res = a.targetTest(ctx, run)
 	case api.KindSnapshotDelete:
@@ -942,7 +944,9 @@ func (a *Agent) backupPaths(ctx context.Context, run api.Run, paths []string, us
 	}
 	defer lock.Unlock()
 	var warns []string
+	notes := a.startRecoverNotes(r, run, paths)
 	sn, err := archiver.Run(ctx, r, archiver.Options{
+		FolderDone:  notes.folderDone,
 		Paths:       paths,
 		Excludes:    append(slices.Clip(run.Excludes), a.ownConfigExcludes()...),
 		Version:     a.version,
@@ -957,8 +961,11 @@ func (a *Agent) backupPaths(ctx context.Context, run api.Run, paths []string, us
 		},
 	})
 	if err != nil {
-		return failed(err)
+		res := failed(err)
+		notes.finish(ctx, &res, false)
+		return res
 	}
+	notes.finish(ctx, &api.RunResult{}, true)
 	stats, _ := json.Marshal(sn.Stats)
 	res := api.RunResult{Status: api.StatusSuccess, SnapshotID: sn.ID.String(), Stats: stats, Errors: sn.Stats.Errors}
 	if len(sn.VSSVolumes) > 0 {

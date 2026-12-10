@@ -290,6 +290,15 @@ func (s *Server) toAPIRun(ctx context.Context, run *Run) (*api.Run, error) {
 		if err := s.addSnapshotDelete(ctx, run, ar); err != nil {
 			return nil, err
 		}
+	case api.KindRecover:
+		ar.RecoverRun = s.store.recoverOf(ctx, run.ID)
+		if ar.RecoverRun == 0 {
+			return nil, errors.New("the interrupted backup to recover is gone")
+		}
+		ar.RecoverDismiss = slices.Contains(run.Paths, recoverDismissFlag)
+		if run.JobID != nil {
+			ar.JobID = *run.JobID
+		}
 	case api.KindRepoRepair:
 		// Removing the affected backups keeps the ones VMs run from (instant
 		// recovery) and stops while retention is paused after a suspicious
@@ -420,6 +429,13 @@ func (s *Server) toAPIRun(ctx context.Context, run *Run) (*api.Run, error) {
 	case api.KindVMRestore:
 		ar.SnapshotID = run.SnapshotID
 		ar.VMRestore = vmRestoreOptions(*run)
+		// An older agent would ignore the target and restore onto the
+		// backup's own platform (0.74).
+		if ar.VMRestore != nil && ar.VMRestore.Target != "" {
+			if a, err := s.store.GetAgent(ctx, run.AgentID); err == nil && agentOlder(a, minCrossRestoreVersion) {
+				return nil, fmt.Errorf("the agent on %s (%s) cannot restore VMs from another hypervisor yet; update it to %s or newer (Agents page)", a.Hostname, a.Version, minCrossRestoreVersion)
+			}
+		}
 		if err := s.addVMware(ctx, run, ar); err != nil {
 			return nil, err
 		}
@@ -509,6 +525,13 @@ func (s *Server) handleRunFinish(w http.ResponseWriter, r *http.Request) {
 		// What the proxy saw of its VMware host (#51): no chains, no alerts.
 		if err := s.store.applyVMwareProbe(ctx, run, res); err != nil {
 			s.log.Error("store the VMware host check", "run", id, "err", err)
+		}
+		writeJSON(w, http.StatusOK, struct{}{})
+		return
+	} else if err == nil && run.Kind == api.KindRecover {
+		// The restore point it added (#151): no chains, no alerts.
+		if err := s.store.finishRecover(ctx, run, res); err != nil {
+			s.log.Error("record the recovered backup", "run", id, "err", err)
 		}
 		writeJSON(w, http.StatusOK, struct{}{})
 		return

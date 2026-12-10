@@ -28,6 +28,7 @@
 {{if .Data.Entries}}
 <div class="panel">
   <h2>{{T "Ticked files and folders"}}</h2>
+  {{template "reauth_download" $}}
   <p><button class="secondary" formaction="/runs/{{.Data.Run.ID}}/image-download">{{T "Download"}}</button> <span class="muted small">{{T "one file as is, several files or folders as a ZIP archive"}}</span></p>
   <h3 class="mt">{{T "Or restore them on an agent"}}</h3>
   <div class="stack">
@@ -35,7 +36,7 @@
       <select name="agent_id">{{range .Data.Agents}}<option value="{{.ID}}" {{if eq .ID $.Data.Run.AgentID}}selected{{end}}>{{.Label}}</option>{{end}}</select>
     </label>
     <label class="check"><input type="radio" name="mode" value="folder" checked> {{T "Restore into a folder"}}</label>
-    <label>{{T "Folder"}} <small>{{T "the original path structure is recreated below it, e.g. D:\\Restore\\C\\Users\\..."}}</small><input name="target" placeholder="{{T "C:\\Restore"}}"></label>
+    <label>{{T "Folder"}} <small>{{T "the original path structure is recreated below it, e.g. D:\\Restore\\C\\Users\\..."}}</small><input name="target" autocomplete="off" placeholder="{{T "C:\\Restore"}}"></label>
     <label class="check"><input type="radio" name="mode" value="original"> {{T "Restore to the original location (overwrites existing files)"}}</label>
     <div><button>{{T "Restore"}}</button></div>
   </div>

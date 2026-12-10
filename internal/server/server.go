@@ -25,7 +25,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-	"unicode"
 
 	"github.com/max-zit/backupzit/internal/agentcap"
 	"github.com/max-zit/backupzit/internal/api"
@@ -45,7 +44,6 @@ var templateFS embed.FS
 var staticFS embed.FS
 
 const sessionCookie = "bz_session"
-const returnCookie = "bz_return"
 
 // Server is the management console.
 type Server struct {
@@ -294,10 +292,11 @@ var funcs = template.FuncMap{
 	"partkind": func(gpt string, mbr uint8) string {
 		return imaging.Partition{GPTType: gpt, MBRType: mbr}.Kind()
 	},
-	"kindtitle":    kindTitleEN,
-	"skew":         func(d time.Duration) string { return skewShort(languageByCode("en"), d) },
-	"groupscope":   groupScopeTitle,
-	"everyChoices": everyChoices, "minutesText": minutesText, "jobkind": jobKindTitle,
+	"kindtitle":     kindTitleEN,
+	"crossplatform": crossPlatformLabel,
+	"skew":          func(d time.Duration) string { return skewShort(languageByCode("en"), d) },
+	"groupscope":    groupScopeTitle,
+	"everyChoices":  everyChoices, "minutesText": minutesText, "jobkind": jobKindTitle,
 	"has": func(list []string, v string) bool { return slices.Contains(list, v) },
 	// list makes a slice of its arguments, e.g. for option lists.
 	"list":  func(v ...int) []int { return v },
@@ -477,7 +476,6 @@ func (s *Server) handler(main bool) http.Handler {
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.FS(static))))
 	mux.HandleFunc("GET /login", s.handleLoginPage)
 	mux.HandleFunc("POST /login", s.handleLogin)
-	mux.HandleFunc("GET /session/status", s.handleSessionStatus)
 	mux.HandleFunc("POST /lang", s.handleLanguage)
 	mux.HandleFunc("GET /login/2fa", s.handleLogin2FA)
 	mux.HandleFunc("POST /login/2fa", s.handleLogin2FA)
@@ -486,6 +484,7 @@ func (s *Server) handler(main bool) http.Handler {
 	mux.HandleFunc("POST /login/sso/acs", s.handleSAMLACS)
 	mux.HandleFunc("GET /login/sso/metadata", s.handleSAMLMetadata)
 	mux.HandleFunc("POST /logout", s.ui("", s.handleLogout))
+	mux.HandleFunc("GET /session/left", s.handleSessionLeft)
 	mux.HandleFunc("GET /{$}", s.ui(PermView, s.handleDashboard))
 	mux.HandleFunc("GET /agents", s.ui(PermView, s.handleAgents))
 	mux.HandleFunc("POST /agents/token", s.ui(PermStorage, s.handleAgentToken))
@@ -556,6 +555,8 @@ func (s *Server) handler(main bool) http.Handler {
 	mux.HandleFunc("POST /jobs/{id}/test", s.ui(PermRun, s.handleJobTest))
 	mux.HandleFunc("POST /jobs/{id}/check", s.ui(PermRun, s.handleJobCheck))
 	mux.HandleFunc("POST /runs/{id}/repair", s.ui(PermJobs, s.handleRepoRepair))
+	mux.HandleFunc("POST /runs/{id}/recover", s.ui(PermRun, s.handleRecover(false)))
+	mux.HandleFunc("POST /runs/{id}/recover-dismiss", s.ui(PermJobs, s.handleRecover(true)))
 	mux.HandleFunc("POST /runs/{id}/forget-missing", s.ui(PermJobs, s.handleForgetMissing))
 	mux.HandleFunc("POST /runs/{id}/delete-point", s.ui(PermStorage, s.handleRunDeletePoint))
 	mux.HandleFunc("POST /runs/{id}/missing-ack", s.ui(PermJobs, s.handleMissingAck))
@@ -735,6 +736,17 @@ type pageData struct {
 	SSO string
 	// Update is the "new version available" banner (set by render).
 	Update *updateBanner
+	// SessionLeft is how many milliseconds the session lasts without
+	// further activity, SessionNext the page to come back to after signing
+	// in again (set by render for signed-in pages, #153).
+	SessionLeft int64
+	SessionNext string
+	// Next is the page to go to after signing in (login pages).
+	Next string
+	// DownloadOK: the session confirmed a download less than
+	// downloadGrace ago, so the download pages leave the confirmation
+	// field out (set by render for those pages).
+	DownloadOK bool
 }
 
 // ui requires a signed-in user whose role has perm, and rejects
@@ -743,12 +755,12 @@ func (s *Server) ui(perm Perm, h func(w http.ResponseWriter, r *http.Request, us
 	return func(w http.ResponseWriter, r *http.Request) {
 		c, err := r.Cookie(sessionCookie)
 		if err != nil {
-			http.Redirect(w, r, "/login", http.StatusSeeOther)
+			http.Redirect(w, r, loginURL(r), http.StatusSeeOther)
 			return
 		}
-		u, err := s.store.SessionUser(r.Context(), c.Value, s.sessionSettings(r.Context()).Idle())
+		u, left, err := s.store.sessionUserLeft(r.Context(), c.Value, s.sessionSettings(r.Context()).Idle())
 		if err != nil {
-			http.Redirect(w, r, "/login", http.StatusSeeOther)
+			http.Redirect(w, r, loginURL(r), http.StatusSeeOther)
 			return
 		}
 		if r.Method == http.MethodPost && !sameOrigin(r) {
@@ -757,7 +769,8 @@ func (s *Server) ui(perm Perm, h func(w http.ResponseWriter, r *http.Request, us
 		}
 		// Pages of a signed-in user stay out of browser and proxy caches.
 		w.Header().Set("Cache-Control", "no-store")
-		r = r.WithContext(context.WithValue(r.Context(), userCtxKey, &u))
+		ctx := context.WithValue(r.Context(), userCtxKey, &u)
+		r = r.WithContext(context.WithValue(ctx, sessionLeftKey, left))
 		if !u.TwoFactor && s.sessionSettings(r.Context()).mustUse2FA(&u) && !twoFactorExempt(r.URL.Path) && r.URL.Path != "/logout" && !strings.HasPrefix(r.URL.Path, "/docs") {
 			redirectErr(w, r, "/account/2fa", errors.New("set up two-factor authentication to continue — it is required for your account"))
 			return
@@ -798,6 +811,13 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, page string, d p
 			d.SSO = c.label()
 		}
 	}
+	if page == "login" || page == "login2fa" {
+		d.Next = safeNext(r.FormValue("next"))
+	}
+	if left, ok := r.Context().Value(sessionLeftKey).(time.Duration); ok && d.User != "" && left > 0 {
+		d.SessionLeft = left.Milliseconds()
+		d.SessionNext = returnPath(r)
+	}
 	if !ok {
 		http.Error(w, "unknown page", http.StatusInternalServerError)
 		return
@@ -815,6 +835,9 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, page string, d p
 	d.Flash, d.Error = lang.T(d.Flash), lang.T(d.Error)
 	if d.Me == nil {
 		d.Me = currentUser(r)
+	}
+	if d.Me != nil && (page == "browse" || page == "vmbrowse" || page == "filebrowse") {
+		d.DownloadOK = s.downloadConfirmed(r)
 	}
 	if d.Me != nil {
 		d.FourEyes = s.store.fourEyes(r.Context())
@@ -872,55 +895,6 @@ func validFlash(text, sig string) bool {
 	return text != "" && hmac.Equal([]byte(sig), []byte(flashSig(text)))
 }
 
-func safeReturnPath(p string) string {
-	if p == "" || len(p) > 2048 || !strings.HasPrefix(p, "/") || strings.HasPrefix(p, "//") || strings.ContainsRune(p, '\\') || strings.ContainsFunc(p, unicode.IsControl) {
-		return ""
-	}
-	u, err := url.Parse(p)
-	if err != nil || u.IsAbs() || u.Host != "" || strings.ContainsRune(u.Path, '\\') || strings.HasPrefix(u.Path, "/login") {
-		return ""
-	}
-	return u.RequestURI()
-}
-
-func returnSignature(p string) string {
-	m := hmac.New(sha256.New, flashKey)
-	m.Write([]byte("return:" + p))
-	return base64.RawURLEncoding.EncodeToString(m.Sum(nil)[:16])
-}
-
-// rememberReturnPath keeps a safe in-console target across password, 2FA
-// and SSO sign-in.
-func (s *Server) rememberReturnPath(w http.ResponseWriter, r *http.Request) {
-	p := safeReturnPath(r.URL.Query().Get("next"))
-	if p == "" {
-		return
-	}
-	v := base64.RawURLEncoding.EncodeToString([]byte(p)) + "." + returnSignature(p)
-	http.SetCookie(w, &http.Cookie{Name: returnCookie, Value: v, Path: "/", MaxAge: 600, HttpOnly: true, Secure: s.guard.Secure(r), SameSite: http.SameSiteLaxMode}) // #nosec G124 -- Secure is set when the console is reached over HTTPS; HttpOnly and SameSite are set
-}
-
-func (s *Server) takeReturnPath(w http.ResponseWriter, r *http.Request) string {
-	http.SetCookie(w, &http.Cookie{Name: returnCookie, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: s.guard.Secure(r), SameSite: http.SameSiteLaxMode}) // #nosec G124 -- Secure is set when the console is reached over HTTPS; HttpOnly and SameSite are set
-	c, err := r.Cookie(returnCookie)
-	if err != nil {
-		return "/"
-	}
-	raw, sig, ok := strings.Cut(c.Value, ".")
-	if !ok {
-		return "/"
-	}
-	b, err := base64.RawURLEncoding.DecodeString(raw)
-	if err != nil {
-		return "/"
-	}
-	p := safeReturnPath(string(b))
-	if p == "" || !hmac.Equal([]byte(sig), []byte(returnSignature(p))) {
-		return "/"
-	}
-	return p
-}
-
 func (s *Server) serverError(w http.ResponseWriter, err error) {
 	s.log.Error("request failed", "err", err)
 	http.Error(w, "internal error", http.StatusInternalServerError)
@@ -949,27 +923,7 @@ func lines(s string) []string {
 // ---- auth pages
 
 func (s *Server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
-	s.rememberReturnPath(w, r)
 	s.render(w, r, "login", pageData{Title: "Sign in"})
-}
-
-func (s *Server) handleSessionStatus(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
-	c, err := r.Cookie(sessionCookie)
-	if err != nil {
-		writeJSON(w, http.StatusUnauthorized, map[string]bool{"active": false})
-		return
-	}
-	active, err := s.store.SessionActive(r.Context(), c.Value, s.sessionSettings(r.Context()).Idle())
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]bool{"active": false})
-		return
-	}
-	if !active {
-		writeJSON(w, http.StatusUnauthorized, map[string]bool{"active": false})
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]bool{"active": true})
 }
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
@@ -1004,10 +958,14 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		// Failure counters are reset only after the second factor.
 		http.SetCookie(w, &http.Cookie{Name: mfaCookie, Value: mfaToken(u.ID, s.clock().Add(5*time.Minute)), Path: "/login", // #nosec G124 -- Secure is set when the console is reached over HTTPS (guard.Secure); HttpOnly and SameSite are set
 			HttpOnly: true, Secure: s.guard.Secure(r), SameSite: http.SameSiteStrictMode, MaxAge: 300})
-		http.Redirect(w, r, "/login/2fa", http.StatusSeeOther)
+		to := "/login/2fa"
+		if next := safeNext(r.FormValue("next")); next != "" {
+			to += "?" + url.Values{"next": {next}}.Encode()
+		}
+		http.Redirect(w, r, to, http.StatusSeeOther)
 		return
 	}
-	s.startSession(w, r, u, "password")
+	s.startSession(w, r, u, "password", r.FormValue("next"))
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request, _ string) {
@@ -1737,9 +1695,9 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request, user string) 
 	}
 	for k, v := range map[string]any{"BackupStats": backupStats, "RestoreStats": restoreStats, "CopyStats": copyStats, "TestStats": testStats,
 		"CopyOfFiles": s.store.copyOfFiles(r.Context(), run), "Image": imageDetails(run),
-		"VMRestore": vmRestoreOptions(run), "SystemRestore": systemRestoreOptions(run),
+		"VMRestore": vmRestoreOptions(run), "CrossSource": s.store.crossSource(r.Context(), run), "SystemRestore": systemRestoreOptions(run),
 		"Instant": runInstant(run), "InstantStorage": s.instantStorage(r.Context(), run), "BootTests": bootTests(run),
-		"DeletePoint": deletablePoint(run)} {
+		"DeletePoint": deletablePoint(run), "Recover": s.recoverOffer(r.Context(), run), "RecoverRun": s.recoverRunData(r.Context(), run)} {
 		data[k] = v
 	}
 	// A VM backup that a boot test showed booting (0.61): marked "verified".
@@ -1786,6 +1744,7 @@ func (s *Server) restoreFormData(ctx context.Context, run Run) (map[string]any, 
 		"SQL": sqlDetails(run), "SQLPoints": s.store.sqlRestorePoints(ctx, run), "WindowsAgents": sqlRestoreAgents(agents, sqlDetails(run)),
 		"SQLInstance": s.store.jobSQLInstance(ctx, run), "SelectedDB": "", "SQLRestore": sqlRestoreOptions(run),
 		"M365": s.store.isM365Run(ctx, run), "Containers": containerFiles(run), "RestoreAgent": s.store.restoreAgent(ctx, run),
+		"Cross": s.crossRestoreFormData(ctx, vm, agents),
 	}, nil
 }
 
@@ -1806,6 +1765,10 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request, _ string)
 	}
 	if r.FormValue("kind") == "vm" {
 		s.handleVMRestore(w, r, id, back)
+		return
+	}
+	if r.FormValue("kind") == "vm-cross" {
+		s.handleVMCrossRestore(w, r, id, back)
 		return
 	}
 	if r.FormValue("kind") == "system" {
@@ -1848,7 +1811,7 @@ func Shutdown(srv *http.Server) {
 
 // kindTitleEN names a run kind for people (English).
 func kindTitleEN(k string) string {
-	return map[string]string{"backup": "Backup", "restore": "Restore", "image-backup": "Image backup", "image-restore": "Image restore", "image-file-restore": "File restore from image", "copy": "Backup copy", "verify": "Restore test", "vm-backup": "VM backup", "vm-restore": "VM restore", "agent-update": "Agent update", "agent-log": "Agent log", "agent-uninstall": "Agent uninstall", "repo-check": "Data check", "repo-repair": "Data repair", "repo-scan": "Find backups", "target-test": "Connection test", "system-backup": "System backup", "system-restore": "System restore", "vm-file-restore": "File restore from VM", "vm-instant": "Instant VM recovery", "vm-instant-finish": "Instant recovery finish", "vm-instant-discard": "Instant recovery discard", "vm-replica": "Replication", "vm-replica-start": "Replica start", "sql-backup": "Database backup", "sql-log": "Database log backup", "sql-restore": "Database restore", "leftover-cleanup": "Leftover clean-up", "snapshot-delete": "Delete restore points"}[k]
+	return map[string]string{"backup": "Backup", "restore": "Restore", "image-backup": "Image backup", "image-restore": "Image restore", "image-file-restore": "File restore from image", "copy": "Backup copy", "verify": "Restore test", "vm-backup": "VM backup", "vm-restore": "VM restore", "agent-update": "Agent update", "agent-log": "Agent log", "agent-uninstall": "Agent uninstall", "repo-check": "Data check", "repo-repair": "Data repair", "repo-scan": "Find backups", "target-test": "Connection test", "system-backup": "System backup", "system-restore": "System restore", "vm-file-restore": "File restore from VM", "vm-instant": "Instant VM recovery", "vm-instant-finish": "Instant recovery finish", "vm-instant-discard": "Instant recovery discard", "vm-replica": "Replication", "vm-replica-start": "Replica start", "sql-backup": "Database backup", "sql-log": "Database log backup", "sql-restore": "Database restore", "leftover-cleanup": "Leftover clean-up", "snapshot-delete": "Delete restore points", "recover": "Recovery of an interrupted backup"}[k]
 }
 
 // twoFactorExempt: the pages a user without two-factor authentication may

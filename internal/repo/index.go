@@ -2,6 +2,7 @@ package repo
 
 import (
 	"encoding/json"
+	"sort"
 	"sync"
 )
 
@@ -48,10 +49,21 @@ type Index struct {
 	// one stores it again (it is not reusable), and the pack that then
 	// receives it replaces the indexed location (repair from a copy).
 	reissue map[BlobHandle]struct{}
+	// trees are the folder lists (tree blobs) of each pack in pack order:
+	// LoadTree reads neighbouring ones together (#155).
+	trees map[ID][]PackedBlob
 }
 
 func newIndex() *Index {
-	return &Index{blobs: map[BlobHandle]slot{}, packNo: map[ID]uint32{}, recovered: map[ID]struct{}{}}
+	return &Index{blobs: map[BlobHandle]slot{}, packNo: map[ID]uint32{}, recovered: map[ID]struct{}{}, reissue: map[BlobHandle]struct{}{}, trees: map[ID][]PackedBlob{}}
+}
+
+// packTrees returns the tree blobs stored in pack, in pack order. The
+// slice is shared: callers must not change it.
+func (x *Index) packTrees(pack ID) []PackedBlob {
+	x.mu.RLock()
+	defer x.mu.RUnlock()
+	return x.trees[pack]
 }
 
 // addRecoveredPack is addPack for a pack read from its header.
@@ -95,6 +107,19 @@ func (x *Index) Reusable(h BlobHandle) bool {
 func (x *Index) addPack(pack ID, blobs []PackedBlob) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
+	_, known := x.packNo[pack]
+	if !known {
+		var trees []PackedBlob
+		for _, b := range blobs {
+			if b.Type == TreeBlob {
+				trees = append(trees, b)
+			}
+		}
+		if len(trees) > 0 {
+			sort.Slice(trees, func(i, j int) bool { return trees[i].Offset < trees[j].Offset })
+			x.trees[pack] = trees
+		}
+	}
 	no := x.numberOf(pack)
 	_, newRec := x.recovered[pack]
 	for _, b := range blobs {

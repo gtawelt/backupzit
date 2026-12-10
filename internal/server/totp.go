@@ -46,7 +46,10 @@ func (s *Store) getTwoFactor(ctx context.Context, userID int64) (TwoFactor, erro
 func (s *Store) setPendingSecret(ctx context.Context, userID int64, secret string) error {
 	_, err := s.db.Exec(ctx, `UPDATE users SET totp_secret=$2, totp_enabled=false, totp_last_step=0 WHERE id=$1`,
 		userID, s.box.seal("users.totp_secret", secret))
-	return err
+	if err != nil {
+		return err
+	}
+	return s.forgetDownloadConfirmations(ctx, userID)
 }
 
 func hashCode(c string) string {
@@ -75,11 +78,26 @@ func newRecoveryCodes() (plain, hashed []string) {
 
 func (s *Store) enableTwoFactor(ctx context.Context, userID, step int64, codes []string) error {
 	_, err := s.db.Exec(ctx, `UPDATE users SET totp_enabled=true, totp_last_step=$2, totp_recovery=$3 WHERE id=$1`, userID, step, codes)
-	return err
+	if err != nil {
+		return err
+	}
+	return s.forgetDownloadConfirmations(ctx, userID)
 }
 
 func (s *Store) DisableTwoFactor(ctx context.Context, userID int64) error {
 	_, err := s.db.Exec(ctx, `UPDATE users SET totp_enabled=false, totp_secret='', totp_last_step=0, totp_recovery='{}' WHERE id=$1`, userID)
+	if err != nil {
+		return err
+	}
+	return s.forgetDownloadConfirmations(ctx, userID)
+}
+
+// forgetDownloadConfirmations ends the download confirmations the user's
+// sessions hold (confirmDownload): after the two-factor sign-in changed, a
+// download asks again (0.73 second review R73-6). A password change ends
+// all the user's sessions anyway.
+func (s *Store) forgetDownloadConfirmations(ctx context.Context, userID int64) error {
+	_, err := s.db.Exec(ctx, `UPDATE sessions SET download_ok_until=NULL WHERE user_id=$1 AND download_ok_until IS NOT NULL`, userID)
 	return err
 }
 
@@ -176,7 +194,7 @@ func (s *Server) handleLogin2FA(w http.ResponseWriter, r *http.Request) {
 		uid, ok = parseMFAToken(c.Value, s.clock())
 	}
 	if !ok {
-		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		http.Redirect(w, r, loginNext(r.FormValue("next")), http.StatusSeeOther)
 		return
 	}
 	if r.Method == http.MethodGet {
@@ -213,11 +231,12 @@ func (s *Server) handleLogin2FA(w http.ResponseWriter, r *http.Request) {
 	if usedRecovery {
 		detail = "two-factor with a recovery code"
 	}
-	s.startSession(w, r, u, detail)
+	s.startSession(w, r, u, detail, r.FormValue("next"))
 }
 
-// startSession signs the user in and redirects to the dashboard.
-func (s *Server) startSession(w http.ResponseWriter, r *http.Request, u User, how string) {
+// startSession signs the user in and redirects to next, the console page
+// the user came from (checked by safeNext), or to the dashboard.
+func (s *Server) startSession(w http.ResponseWriter, r *http.Request, u User, how, next string) {
 	s.guard.Success(r, u.Username)
 	sess := s.sessionSettings(r.Context())
 	tok, err := s.store.newSession(r.Context(), u.ID, sess.Lifetime())
@@ -230,7 +249,11 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request, u User, ho
 		Name: sessionCookie, Value: tok, Path: "/", HttpOnly: true, Secure: s.guard.Secure(r),
 		SameSite: http.SameSiteStrictMode, MaxAge: int(sess.Lifetime().Seconds()),
 	})
-	http.Redirect(w, r, s.takeReturnPath(w, r), http.StatusSeeOther)
+	to := "/"
+	if n := safeNext(next); n != "" {
+		to = n
+	}
+	http.Redirect(w, r, to, http.StatusSeeOther) // #nosec G710 -- safeNext allows only paths on this console
 }
 
 func (s *Server) handleAccount2FA(w http.ResponseWriter, r *http.Request, user string) {

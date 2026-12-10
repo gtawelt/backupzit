@@ -40,6 +40,7 @@ var layerOf = map[string]int{
 	"imaging/ntfsresize": lFoundation, "schedule": lFoundation, "cloudflare": lFoundation, "syslogsend": lFoundation, "totp": lFoundation, "samlcheck": lFoundation, "markdown": lFoundation, "uilang/uilangtest": lFoundation,
 
 	"backend": lStorage, "repo": lStorage,
+	"vmspec": lEngine,
 
 	"apfssnap": lEngine, "archiver": lEngine, "checker": lEngine,
 	"diskimg": lEngine, "imaging": lEngine, "instantnfs": lEngine,

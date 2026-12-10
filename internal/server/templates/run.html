@@ -1,6 +1,6 @@
 {{define "content"}}
 {{with .Data.Run}}
-<h1>{{kindtitle .Kind}} #{{.ID}} {{template "status" .Status}}</h1>
+<h1>{{kindtitle .Kind}} #{{.ID}} {{template "status" .Status}}{{if eq .Trigger "recovered"}} <span class="badge warning" title="{{T "Recovered from an interrupted backup: only the folders it had finished."}}"><i></i>{{T "recovered"}}</span>{{end}}</h1>
 {{if and (or (eq .Status "queued") (eq .Status "running")) (ne .Kind "agent-update")}}{{if .CancelReason}}<div class="callout warn"><p><b>{{T "Stopping:"}}</b> {{deref .CancelReason}}. {{T "The agent stops the run within a few seconds."}}</p></div>{{else if $.Me.Can "run"}}<div class="actions"><form method="post" action="/runs/{{.ID}}/cancel" class="inline" data-confirm="{{T "Stop this run? A backup stopped halfway is not used for restores."}}"><button class="danger">{{template "icon" "stop"}}{{if eq .Status "queued"}}{{T "Cancel"}}{{else}}{{T "Stop run"}}{{end}}</button></form></div>{{end}}{{end}}
 {{if .Anomaly}}<div class="callout warn"><p><b>{{T "Suspicious backup — possible ransomware or mass deletion:"}}</b> {{.Anomaly}}.</p><p>{{T "Check the machine. Retention of the job is paused so older backups are kept; resume it on the"}} <a href="/jobs/{{.JobID}}">{{T "job page"}}</a> {{T "after review."}}</p></div>{{end}}
 <div class="panel" {{if or (eq .Status "queued") (eq .Status "running")}}data-autorefresh{{end}}>
@@ -36,6 +36,10 @@
       {{with $.Data.SystemRestore}}<dt>{{T "Restore to"}}</dt><dd>{{if eq .Mode "pve-vm"}}{{T "new Proxmox VM"}}{{if gt .VMID 0}} {{.VMID}}{{end}} {{T "on storage"}} {{.Storage}}{{if .Start}}{{T ", started afterwards"}}{{end}}{{else}}{{T "disk"}} <span class="mono">{{.Device}}</span>{{if .NewHardware}}{{T ", adapted to new hardware"}}{{end}}{{end}}</dd>{{end}}
     {{else if eq .Kind "vm-backup"}}
       <dt>{{T "Backs up"}}</dt><dd>{{vmsel .Paths .Excludes}}</dd>
+    {{else if and (eq .Kind "vm-restore") $.Data.VMRestore $.Data.VMRestore.Target}}
+      {{with $.Data.VMRestore}}<dt>{{T "Restore to another hypervisor"}}</dt><dd>{{with $.Data.CrossSource}}{{.}}{{else}}{{T "the backup's hypervisor"}}{{end}} → <b>{{crossplatform .Target}}</b>{{T ", always as a new VM"}}</dd>
+      <dt>{{T "Guest"}}</dt><dd>{{if ge .VMID 1000000000}}{{T "VM"}}{{else}}{{.VMID}}{{end}} {{T "from backup"}} {{short $.Data.Run.SnapshotID}} <span class="muted small">{{T "(name in the message below)"}}</span></dd>
+      <dt>{{T "Options"}}</dt><dd>{{if .Name}}{{T "name"}} {{.Name}}; {{end}}{{if .Storage}}{{T "storage"}} {{.Storage}}; {{end}}{{if .Node}}{{T "ESXi host"}} {{.Node}}; {{end}}{{T "network"}} {{if .Network}}{{.Network}}{{else}}{{T "default"}}{{end}}{{with .Controller}}; {{T "controller"}} {{.}}{{end}}{{with .NICModel}}; {{T "adapter"}} {{.}}{{end}}{{if .KeepMACs}}; {{T "MAC addresses kept"}}{{end}}{{if .Start}}; {{T "started afterwards"}}{{end}}</dd>{{end}}
     {{else if eq .Kind "vm-restore"}}
       {{with $.Data.VMRestore}}<dt>{{T "Guest"}}</dt><dd>{{if ge .VMID 1000000000}}{{T "VM"}}{{else}}{{.VMID}}{{end}} {{T "from backup"}} {{short $.Data.Run.SnapshotID}} <span class="muted small">{{T "(name in the message below)"}}</span></dd>
       <dt>{{T "Restored as"}}</dt><dd>{{if eq .NewVMID 0}}{{T "original ID"}}{{if .Overwrite}}{{T ", replacing the existing guest"}}{{end}}{{else if lt .NewVMID 0}}{{T "next free ID"}}{{else}}{{T "ID"}} {{.NewVMID}}{{end}}{{if .Name}}{{T ", name"}} {{.Name}}{{end}}</dd>
@@ -50,7 +54,7 @@
       <dt>{{T "From"}}</dt><dd>{{T "partition"}} {{index .ImagePartitions 0}} {{T "of image"}} {{short .SnapshotID}}</dd>
       <dt>{{T "Paths"}}</dt><dd class="mono">{{join .Paths "\n"}}</dd>
       <dt>{{T "Restore to"}}</dt><dd class="mono">{{if .RestoreTarget}}{{.RestoreTarget}}{{else}}{{T "original location"}}{{end}}</dd>
-    {{else if or (eq .Kind "agent-log") (eq .Kind "agent-update") (eq .Kind "repo-check") (eq .Kind "repo-repair")}}
+    {{else if or (eq .Kind "agent-log") (eq .Kind "agent-update") (eq .Kind "repo-check") (eq .Kind "repo-repair") (eq .Kind "recover")}}
     {{else if eq .Kind "image-restore"}}
       <dt>{{T "Target disk"}}</dt><dd>{{if .TargetDisk}}{{T "Disk"}} {{deref2 .TargetDisk}}{{end}}{{if .KeepOffline}} {{T "(left offline)"}}{{end}}</dd>
       {{if .NewHardware}}<dt>{{T "New hardware"}}</dt><dd>{{T "prepared for different hardware"}}{{if .DriverPath}}{{T ", drivers from"}} <span class="mono">{{.DriverPath}}</span>{{end}}</dd>{{end}}
@@ -134,7 +138,7 @@
     <div class="table-wrap"><table>
       <tr><th>{{T "Name"}}</th><th>{{T "Disks"}}</th><th>{{T "With data"}}</th><th>{{T "Captured"}}</th><th></th></tr>
       {{range .Data.VM.Guests}}
-      <tr><td>{{.Name}}</td><td>{{.Disks}} · {{bytes .Size}}</td><td>{{bytes .Stored}}</td><td class="small">{{.Consistency}}{{if .Changed}}<br><span class="muted">{{T "changed blocks only: %d of %d disks" .Changed .Disks}}</span>{{end}}{{if .HotAdd}}<br><span class="muted">{{T "read through hot-add: %d of %d disks" .HotAdd .Disks}}</span>{{end}}{{if .Excluded}}<br><span class="muted">{{T "excluded by the job:"}} <span class="mono">{{join .Excluded ", "}}</span></span>{{end}}</td><td>{{if and $.Data.Run.SnapshotID (not $.Data.Run.Expired) ($.Me.Can "restore")}}<a href="/runs/{{$.Data.Run.ID}}/vmbrowse?vmid={{.VMID}}">{{T "Browse files"}}</a>{{end}}</td></tr>
+      <tr><td>{{.Name}}</td><td>{{.Disks}} · {{bytes .Size}}</td><td>{{bytes .Stored}}</td><td class="small">{{.Consistency}}{{if .Changed}}<br><span class="muted">{{T "changed blocks only: %d of %d disks" .Changed .Disks}}</span>{{end}}{{if .HotAdd}}<br><span class="muted">{{T "read through hot-add: %d of %d disks" .HotAdd .Disks}}</span>{{end}}{{if .Excluded}}<br><span class="muted">{{T "excluded by the job:"}} <span class="mono">{{join .Excluded ", "}}</span></span>{{end}}{{if .Independent}}<br><span>{{T "not backed up (independent):"}} <span class="mono">{{join .Independent ", "}}</span></span> <a class="small" href="/docs/vmware#independent">{{T "help"}}</a>{{end}}</td><td>{{if and $.Data.Run.SnapshotID (not $.Data.Run.Expired) ($.Me.Can "restore")}}<a href="/runs/{{$.Data.Run.ID}}/vmbrowse?vmid={{.VMID}}">{{T "Browse files"}}</a>{{end}}</td></tr>
       {{end}}
     </table></div>
   </div>
@@ -256,6 +260,34 @@
   {{if $.Data.Damaged}}<p>{{T "The check found %d damaged data packs. As long as they are in the index, new backups keep reusing their lost data. Repair takes them out of the index, so that the next backups store that data again, and lists the backups that need the lost data (they stay and restore what is left)." $.Data.Damaged}} <a href="/docs/troubleshooting#repair">{{T "More"}}</a></p>{{end}}
   <form method="post" action="/runs/{{$.Data.Run.ID}}/repair" data-confirm="{{if $.Data.DamagedIndex}}{{T "Write a new index for this repository? The storage is read again first."}}{{else}}{{T "Take the damaged data packs out of the index? The storage is checked again first."}}{{end}}">{{if $.Data.RepairCopy}}<label class="check"><input type="checkbox" name="from_copy" checked> {{T "Restore the lost data from the copy first"}} <small>{{T "The copy job %s holds copies of these backups. Repair reads what the damaged packs lost from there; only what the copy lacks stays lost." $.Data.RepairCopy.Job.Name}}</small></label>{{else if $.Data.Damaged}}<p class="muted small">{{T "To restore lost data from a backup copy, repair needs a copy job with this job as its source, run by an agent that is up to date. Without one, repair can only take the damaged data out of the index."}}</p>{{end}}
   <label class="check"><input type="checkbox" name="forget"> {{T "Also remove the backups that need the lost data"}} <small>{{T "They cannot be restored completely. As long as they exist, every data check reports the missing data again."}}</small></label> {{template "reauth" $.Me}} <button>{{if $.Data.DamagedIndex}}{{T "Repair: write a new index"}}{{else}}{{T "Repair: take the damaged data out of the index"}}{{end}}</button></form>
+</div>
+{{end}}
+{{with $.Data.Recover}}
+<div class="panel" id="recover">
+  <h2>{{T "Recover what was uploaded"}}</h2>
+  {{if eq .State "recovered"}}<p>{{T "The folders this backup had finished were recovered as a restore point:"}} <a href="/runs/{{.Point}}">{{T "run #"}}{{.Point}}</a></p>
+  {{else if eq .State "dismissed"}}<p class="muted">{{T "The recovery was dismissed: the next prune frees what this backup uploaded."}}</p>
+  {{else if .Pending}}<p>{{T "A recovery is queued:"}} <a href="/runs/{{.Pending}}">{{T "run #"}}{{.Pending}}</a></p>
+  {{else if .Expired}}<p class="muted">{{T "This backup ended more than 7 days ago: a prune may have removed what it uploaded."}} <a href="/docs/jobs#interrupted">{{T "More"}}</a></p>
+  {{else}}
+  {{if ge .Noted 1}}<p>{{T "This backup stopped before it saved its restore point, but the folders it had finished are on the storage. Recovering adds them as a new restore point marked recovered: only complete files, under their real paths where the backup noted them. Prune keeps them until"}} {{ts .Until}}. {{T "Folders noted by the backup: %d." .Noted}} <a href="/docs/jobs#interrupted">{{T "More"}}</a></p>
+  {{else}}<p>{{T "This backup stopped before it saved its restore point. The agent did not report whether it noted the folders it had finished: only folders named in a recover note of this backup can be recovered, and prune keeps those until"}} {{ts .Until}}. {{T "If the backup wrote no note, a prune may already have freed its data, and the recovery finds nothing."}} <a href="/docs/jobs#interrupted">{{T "More"}}</a></p>{{end}}
+  {{if .AgentOld}}<p class="muted">{{T "The agent (%s) cannot recover backups from the console yet; update it to 0.73.0 or newer." .AgentOld}}</p>{{end}}
+  {{if .CanStart}}<div class="actions">
+    {{if $.Me.Can "run"}}<form method="post" action="/runs/{{$.Data.Run.ID}}/recover" class="inline"><button>{{template "icon" "folder"}}{{T "Recover what was uploaded"}}</button></form>{{end}}
+    {{if $.Me.Can "jobs"}}<form method="post" action="/runs/{{$.Data.Run.ID}}/recover-dismiss" class="inline" data-confirm="{{T "Dismiss the recovery? The next prune frees what this backup uploaded; it can no longer be recovered then."}}"><button class="secondary">{{T "Dismiss"}}</button></form>{{end}}
+  </div>{{end}}
+  {{end}}
+</div>
+{{end}}
+{{with $.Data.RecoverRun}}
+<div class="panel">
+  <h2>{{if .Dismiss}}{{T "Recovery dismissed"}}{{else}}{{T "Recovered folders"}}{{end}}</h2>
+  {{if .Of}}<p>{{T "Interrupted backup:"}} <a href="/runs/{{.Of}}">{{T "run #"}}{{.Of}}</a>{{if .Point}} · {{T "Restore point:"}} <a href="/runs/{{.Point}}">{{T "run #"}}{{.Point}}</a>{{end}}</p>{{end}}
+  {{with .Details.Folders}}<div class="table-wrap"><table>
+    <tr><th>{{T "Folder"}}</th><th>{{T "Files"}}</th><th>{{T "Size"}}</th><th>{{T "Incomplete files left out"}}</th></tr>
+    {{range .}}<tr><td class="mono">{{if .Path}}{{.Path}}{{else}}{{.Name}} <span class="muted small">{{T "(path not known)"}}</span>{{end}}</td><td>{{.Files}}</td><td>{{bytes .Bytes}}</td><td>{{.Incomplete}}</td></tr>{{end}}
+  </table></div>{{end}}
 </div>
 {{end}}
 {{with $.Data.Missing}}

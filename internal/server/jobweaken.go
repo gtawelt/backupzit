@@ -24,7 +24,9 @@ import (
 // Since 0.72 (review R2-1, R2-2) also: a schedule with fewer runs, a start
 // window added or narrowed, a chain moved behind a job that does not start
 // by itself, Microsoft 365 data kinds, sites or accounts left out, another
-// NAS share, and SQL Server system databases left out. Only the weakened
+// NAS share, and SQL Server system databases left out. Since 0.73 also a
+// Proxmox replica switched off, since 0.74 also moved to another node or
+// storage. Only the weakened
 // settings wait; the rest of the edit is saved at once. The request names
 // what changes, holds no secrets (of the job options only the disks left
 // out), and is refused when the job was changed again meanwhile, so an
@@ -38,7 +40,8 @@ type protectSet struct {
 	Retention repo.RetentionPolicy `json:"retention"`
 	// ImageExclude: the disks an All disks job leaves out (#83).
 	ImageExclude []imaging.DiskKey `json:"image_exclude,omitempty"`
-	// ExcludeDisks: the disk files a Hyper-V VM job leaves out (F6, 0.65).
+	// ExcludeDisks: the disk files a Hyper-V (F6, 0.65) or VMware (#152,
+	// 0.73) VM job leaves out.
 	ExcludeDisks []string `json:"exclude_disks,omitempty"`
 	// ImageDisk: the disk of an image job for one disk (#113).
 	ImageDisk *jobDiskChoice `json:"image_disk,omitempty"`
@@ -55,6 +58,29 @@ type protectSet struct {
 	M365      *m365Scope `json:"m365,omitempty"`
 	NASURL    string     `json:"nas_url,omitempty"`
 	SQLSystem bool       `json:"sql_system,omitempty"`
+	// Replica: the node and storage a Proxmox VM job keeps replicas on (nil:
+	// none). Switched off, no replica is kept any more (0.73).
+	Replica *replicaTarget `json:"replica,omitempty"`
+}
+
+// replicaTarget is where a Proxmox VM job keeps its replicas.
+type replicaTarget struct {
+	Agent   int64  `json:"agent"`
+	Storage string `json:"storage,omitempty"`
+}
+
+func replicaOf(o JobOptions) *replicaTarget {
+	if o.ReplicaAgentID == 0 {
+		return nil
+	}
+	return &replicaTarget{Agent: o.ReplicaAgentID, Storage: o.ReplicaStorage}
+}
+
+func sameReplica(a, b *replicaTarget) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
 }
 
 // startWindow is the start window of a job, whole hours From to To.
@@ -233,7 +259,7 @@ func sameDiskChoice(a, b *jobDiskChoice) bool {
 func protectOf(j Job) protectSet {
 	p := protectSet{Schedule: j.Schedule, Paths: nonNilStrings(j.Paths), Excludes: nonNilStrings(j.Excludes), Retention: j.Retention,
 		ImageExclude: j.Options.ImageExclude, ExcludeDisks: j.Options.ExcludeDisks, ImageDisk: diskChoiceOf(j),
-		MaxHours: j.Options.MaxHours, Limit: speedLimitOf(j.Options), Window: windowOf(j.Options)}
+		MaxHours: j.Options.MaxHours, Limit: speedLimitOf(j.Options), Window: windowOf(j.Options), Replica: replicaOf(j.Options)}
 	switch j.Kind {
 	case JobM365:
 		p.M365 = m365ScopeOf(j.Options)
@@ -261,7 +287,8 @@ type weakenReason struct {
 
 // jobChange is the payload of a job.update request. Held names the
 // settings that wait ("schedule", "paths", "excludes", "retention",
-// "image_exclude", "exclude_disks", "image_disk");
+// "image_exclude", "exclude_disks", "image_disk", "max_hours", "limit",
+// "window", "m365", "nas_url", "sql_system", "replica");
 // Before has their values when it was requested, After the requested ones.
 type jobChange struct {
 	Held    []string       `json:"held"`
@@ -359,6 +386,16 @@ func weakens(kind string, old, cur protectSet) (held []string, reasons []weakenR
 	if old.SQLSystem && !cur.SQLSystem {
 		held = append(held, "sql_system")
 		reasons = append(reasons, weakenReason{Format: "System databases are no longer backed up"})
+	}
+	switch {
+	case old.Replica != nil && cur.Replica == nil:
+		held = append(held, "replica")
+		reasons = append(reasons, weakenReason{Format: "No replicas are kept from now on"})
+	case old.Replica != nil && !sameReplica(old.Replica, cur.Replica):
+		// Another node or storage: the replica that was kept is no longer
+		// updated (0.73 second review R73-5).
+		held = append(held, "replica")
+		reasons = append(reasons, weakenReason{Format: "Replicas are kept on another node or storage from now on"})
 	}
 	switch {
 	case allSources(kind, cur.Paths):
@@ -469,6 +506,8 @@ func holdWeakenedIdle(old Job, cur *Job, idle func(jobID int64) bool) (jobChange
 			cur.Options.NASURL, cur.Options.NASUser, cur.Options.NASDomain, cur.Options.NASPassword = old.Options.NASURL, old.Options.NASUser, old.Options.NASDomain, old.Options.NASPassword
 		case "sql_system":
 			cur.Options.SQLSystem = old.Options.SQLSystem
+		case "replica":
+			cur.Options.ReplicaAgentID, cur.Options.ReplicaStorage = old.Options.ReplicaAgentID, old.Options.ReplicaStorage
 		}
 	}
 	return jobChange{Held: held, Before: before, After: after, Reasons: reasons}, true
@@ -483,7 +522,16 @@ func (s *Store) applyJobChange(ctx context.Context, id int64, c jobChange) error
 	if err != nil {
 		return err
 	}
-	cur := protectOf(j)
+	if err := applyHeld(&j, c); err != nil {
+		return err
+	}
+	return s.UpdateJob(ctx, j)
+}
+
+// applyHeld sets the held settings of c on j, unless j was changed
+// meanwhile (errJobChangedMeanwhile).
+func applyHeld(j *Job, c jobChange) error {
+	cur := protectOf(*j)
 	for _, f := range c.Held {
 		var same bool
 		switch f {
@@ -537,6 +585,12 @@ func (s *Store) applyJobChange(ctx context.Context, id int64, c jobChange) error
 		case "sql_system":
 			same = cur.SQLSystem == c.Before.SQLSystem
 			j.Options.SQLSystem = c.After.SQLSystem
+		case "replica":
+			same = sameReplica(cur.Replica, c.Before.Replica)
+			j.Options.ReplicaAgentID, j.Options.ReplicaStorage = 0, ""
+			if a := c.After.Replica; a != nil {
+				j.Options.ReplicaAgentID, j.Options.ReplicaStorage = a.Agent, a.Storage
+			}
 		default:
 			return errors.New("unknown setting " + f)
 		}
@@ -544,7 +598,7 @@ func (s *Store) applyJobChange(ctx context.Context, id int64, c jobChange) error
 			return errJobChangedMeanwhile
 		}
 	}
-	return s.UpdateJob(ctx, j)
+	return nil
 }
 
 func setM365Scope(o *JobOptions, m *m365Scope) {

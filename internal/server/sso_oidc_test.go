@@ -145,8 +145,8 @@ func TestOIDCLoginReturnsToSafeConsolePath(t *testing.T) {
 	})
 
 	user := newClient(t, e)
-	user.do("GET", "/login?next=%2Fjobs%3Ftab%3Drecent", nil)
-	status, auth, _ := user.do("GET", "/login/sso", nil)
+	// The sign-in page's SSO button carries the page to return to.
+	status, auth, _ := user.do("GET", "/login/sso?next=%2Fjobs%3Ftab%3Drecent", nil)
 	if status != http.StatusSeeOther {
 		t.Fatalf("start: %d", status)
 	}

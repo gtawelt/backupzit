@@ -85,6 +85,8 @@ type (
 	StorageInfo = hypinv.StorageInfo
 	Check       = hypinv.Check
 	CheckResult = hypinv.CheckResult
+	// InvDisk is a virtual disk of a guest in the inventory (VMware).
+	InvDisk = hypinv.GuestDisk
 )
 
 // LocalNode returns the Proxmox node name of this machine.

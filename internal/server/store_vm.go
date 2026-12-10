@@ -135,6 +135,8 @@ type vmGuestSummary struct {
 	Changed     int      `json:"changed"`
 	HotAdd      int      `json:"hot_add"`
 	Excluded    []string `json:"excluded"`
+	// Independent: VMware disks in independent mode, not backed up.
+	Independent []string `json:"independent"`
 	// Files volumes are stored as files below Path in the snapshot's tree
 	// (LXC containers on ZFS); they are browsed like a file backup.
 	Files int    `json:"files"`
@@ -177,6 +179,18 @@ func (d *vmBackupDetails) HasFiles() bool {
 		}
 	}
 	return false
+}
+
+// IndependentDisks lists the VMware disks in independent mode the backup
+// left out, as "VM: [datastore] file", for the job page (0.73 review M3).
+func (d *vmBackupDetails) IndependentDisks() []string {
+	var out []string
+	for _, g := range d.Guests {
+		for _, f := range g.Independent {
+			out = append(out, g.Name+": "+f)
+		}
+	}
+	return out
 }
 
 func vmDetails(run Run) *vmBackupDetails {
