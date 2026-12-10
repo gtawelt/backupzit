@@ -147,7 +147,7 @@ func TestVMwareExcludeDisks(t *testing.T) {
 		t.Error("job page does not list the left-out disk")
 	}
 
-	// A proxy older than 0.73 would back up every disk: refused.
+	// A proxy older than the fork release with VMware disk exclusion would back up every disk: refused.
 	runID, err := e.store.QueueBackup(ctx, jobID, "manual")
 	if err != nil {
 		t.Fatal(err)
@@ -160,7 +160,7 @@ func TestVMwareExcludeDisks(t *testing.T) {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
-	if r, _ := e.store.GetRun(ctx, runID); r.Status != api.StatusFailed || !strings.Contains(r.Message, "cannot exclude disks yet") || !strings.Contains(r.Message, "0.73.0") {
+	if r, _ := e.store.GetRun(ctx, runID); r.Status != api.StatusFailed || !strings.Contains(r.Message, "cannot exclude disks yet") || !strings.Contains(r.Message, "0.72.0-gtawelt.1") {
 		t.Errorf("old proxy: %s %q", r.Status, r.Message)
 	}
 
