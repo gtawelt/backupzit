@@ -3,7 +3,7 @@
 <p class="muted"><a href="/jobs/{{.ID}}">← {{.Name}}</a></p>
 <h1>{{T "Edit job"}}</h1>
 <div class="panel">
-  <form method="post" action="/jobs/{{.ID}}/edit" class="stack">
+  <form method="post" action="/jobs/{{.ID}}/edit" class="stack" data-keep-form="job-edit">
     <label>{{T "Name"}} <input name="name" required value="{{.Name}}"></label>
     {{if eq .Kind "files"}}
     <label>{{T "Folders and files to back up"}} <small>{{T "one path per line"}}</small><textarea name="paths" required>{{join .Paths "\n"}}</textarea></label>
@@ -21,6 +21,7 @@
     <div class="disks vmlist">{{$vms := guestsof "vm" $.Data.Guests}}{{$cts := guestsof "lxc" $.Data.Guests}}
     {{with $vms}}{{if $cts}}<p class="small muted">{{T "Virtual machines (QEMU)"}} · {{len $vms}}</p>{{end}}{{range .}}<label class="check"><input type="checkbox" name="vms" value="{{.VMID}}" {{if has $sel (print .VMID)}}checked{{end}}> {{.Name}}{{if lt .VMID 1000000000}} ({{.VMID}}){{end}}</label>{{end}}{{end}}
     {{with $cts}}<p class="small muted">{{T "Containers (LXC)"}} · {{len $cts}}</p>{{range .}}<label class="check"><input type="checkbox" name="vms" value="{{.VMID}}" {{if has $sel (print .VMID)}}checked{{end}}> {{.Name}} ({{.VMID}})</label>{{end}}{{end}}
+    {{range missingsel $sel $.Data.Guests}}<label class="check"><input type="checkbox" name="vms" value="{{.}}" checked> {{.}} <small class="muted">{{T "not on the host now"}}</small></label>{{end}}
     {{if not $.Data.Guests}}<p class="muted">{{T "The host has not reported its VMs yet."}}</p>{{end}}</div>
     {{else if eq .Kind "image"}}
     {{with $.Data.ExcludeChoices}}{{template "job_image_exclude" .}}{{end}}
