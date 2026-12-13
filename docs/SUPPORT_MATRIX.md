@@ -25,6 +25,7 @@ macOS is **beta**: it is tested only in part (see below), and what *Tested* mean
 | Windows 7 SP1, Server 2008 R2 SP1, 2012 R2 (legacy MSI) | Untested |
 | Debian, Ubuntu, Proxmox VE 7/8/9 (64-bit) | Tested (lab) |
 | AlmaLinux, Rocky Linux (64-bit) | Untested |
+| Linux agent without root (user mode, 0.76): files, Microsoft 365 and copy jobs only | Untested (CI) |
 | macOS 13+, Apple silicon and Intel: files and folders | **Beta** (CI on macOS, contributor Macs) |
 | macOS: PostgreSQL and MySQL jobs | Untested |
 | macOS: Apple Developer ID signed packages | Untested (unsigned builds lose Full Disk Access on each update) |
