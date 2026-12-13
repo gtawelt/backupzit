@@ -84,6 +84,10 @@ func (n *RecoverNote) expired(now time.Time) bool {
 	return n.Written.IsZero() || now.Sub(n.Written) > RecoverGrace || n.Written.Sub(now) > recoverClockSlack
 }
 
+// Expired tells whether prune no longer keeps what the note names (the
+// console deletes a repository without restore points only then).
+func (n *RecoverNote) Expired(now time.Time) bool { return n.expired(now) }
+
 // saveRecoverNote stores a note (its Written time is set now unless set).
 func (r *Repository) saveRecoverNote(ctx context.Context, n *RecoverNote) (string, error) {
 	if n.Written.IsZero() {
@@ -122,6 +126,18 @@ func (r *Repository) RecoverNotes(ctx context.Context) (notes []*RecoverNote, ba
 			if errors.Is(err, backend.ErrNotFound) {
 				continue // removed since the listing
 			}
+			// A note the storage could not hand over (not one that is
+			// damaged or too large): what it names is not known, so
+			// nothing that relies on the notes may go on (0.75 review S4).
+			// Whether such an error is for good (one object the storage
+			// will never serve) or passing cannot be told across the
+			// storage types (a permission error may be the whole bucket or
+			// share; folders and non-files are never listed): fail closed,
+			// naming the file so that the administrator can remove it.
+			var se noteStorageError
+			if errors.As(err, &se) && !errors.Is(err, backend.ErrTooLarge) {
+				return nil, nil, fmt.Errorf("the recover note %s cannot be read (if this keeps failing, remove that file from the storage: it only keeps an interrupted backup's data for a recovery): %w", name, se.err)
+			}
 			bad = append(bad, fmt.Sprintf("%s: %v", name, err))
 			continue
 		}
@@ -131,10 +147,16 @@ func (r *Repository) RecoverNotes(ctx context.Context) (notes []*RecoverNote, ba
 	return notes, bad, nil
 }
 
+// noteStorageError is an error of the storage while reading a note.
+type noteStorageError struct{ err error }
+
+func (e noteStorageError) Error() string { return e.err.Error() }
+func (e noteStorageError) Unwrap() error { return e.err }
+
 func (r *Repository) loadRecoverNote(ctx context.Context, name string) (*RecoverNote, error) {
 	sealed, err := backend.LoadMax(ctx, r.be, name, maxRecoverNoteSize)
 	if err != nil {
-		return nil, err
+		return nil, noteStorageError{err}
 	}
 	if base := name[strings.LastIndex(name, "/")+1:]; base != Hash(sealed).String() {
 		return nil, errors.New("content hash mismatch")
@@ -322,10 +344,10 @@ func (n *RecoverNoter) Finish(ctx context.Context, saved bool) int {
 // recoverHold is what prune keeps for the notes of interrupted backups:
 // the folders they name and everything below them that is stored (also in
 // packs no index names yet: prune verifies and indexes those it keeps).
-// used are the blobs the snapshots use (not walked again). It returns the
-// held blobs, the expired notes (to remove), how many notes are live and
-// when the first of them expires.
-func (r *Repository) recoverHold(ctx context.Context, used map[BlobHandle]bool, now time.Time) (held map[BlobHandle]bool, expired []string, live int, until time.Time, err error) {
+// used are the blobs the snapshots use (not walked again); say logs the
+// packs it skips. It returns the held blobs, the expired notes (to
+// remove), how many notes are live and when the first of them expires.
+func (r *Repository) recoverHold(ctx context.Context, used map[BlobHandle]bool, now time.Time, say func(string, ...any)) (held map[BlobHandle]bool, expired []string, live int, until time.Time, err error) {
 	notes, _, err := r.RecoverNotes(ctx)
 	if err != nil {
 		return nil, nil, 0, time.Time{}, fmt.Errorf("read the recover notes: %w", err)
@@ -354,49 +376,96 @@ func (r *Repository) recoverHold(ctx context.Context, used map[BlobHandle]bool, 
 		pack ID
 		blob PackedBlob
 	}
+	// Only what is missing or damaged is skipped: any other error of the
+	// storage fails prune (and the retention that runs it), so that data a
+	// note still needs is never freed because it could not be read just
+	// then (fail closed, 0.75 review S4).
+	fail := func(err error) (map[BlobHandle]bool, []string, int, time.Time, error) {
+		if ctx.Err() != nil {
+			err = ctx.Err()
+		}
+		return nil, nil, 0, time.Time{}, fmt.Errorf("read what the recover notes name: %w", err)
+	}
 	side := map[ID]at{}
-	if packs, err := r.ListPacks(ctx); err == nil {
-		indexed := r.idx.Packs()
-		for _, p := range packs {
-			if _, ok := indexed[p]; ok {
-				continue
+	packs, err := r.ListPacks(ctx)
+	if err != nil && !errors.Is(err, backend.ErrNotFound) {
+		return fail(err)
+	}
+	indexed := r.idx.Packs()
+	for _, p := range packs {
+		if _, ok := indexed[p]; ok {
+			continue
+		}
+		hdr, err := r.ReadPackHeader(ctx, p)
+		if err != nil {
+			if errors.Is(err, errPackHeader) || errors.Is(err, backend.ErrNotFound) {
+				continue // damaged, or removed since the listing
 			}
-			hdr, err := r.ReadPackHeader(ctx, p)
-			if err != nil {
-				if ctx.Err() != nil {
-					return nil, nil, 0, time.Time{}, ctx.Err()
+			if ctx.Err() == nil {
+				// A pack too short to hold a header is damaged, not a
+				// storage problem: reading it again does not help, and
+				// stopping prune for it would stop it for good (as the
+				// index rebuild treats it).
+				size, serr := r.be.Size(ctx, packName(p))
+				switch {
+				case errors.Is(serr, backend.ErrNotFound):
+					continue
+				case serr == nil && size < packTrailerLen:
+					say("pack %s: only %d bytes, too short to hold a header: skipped", p.Short(), size)
+					continue
 				}
-				continue
 			}
-			for _, b := range hdr {
-				if b.Type == TreeBlob {
-					side[b.ID] = at{p, b}
-				}
+			return fail(err)
+		}
+		for _, b := range hdr {
+			if b.Type == TreeBlob {
+				side[b.ID] = at{p, b}
 			}
 		}
 	}
+	// load reads a folder listing; nil without an error: not stored, gone
+	// or damaged (nothing to keep of it).
 	load := func(id ID) (*Tree, error) {
-		if r.idx.Has(BlobHandle{Type: TreeBlob, ID: id}) {
-			return r.LoadTree(ctx, id)
+		var pack ID
+		var blob PackedBlob
+		loc, indexed := r.idx.Lookup(BlobHandle{Type: TreeBlob, ID: id})
+		if indexed {
+			pack, blob = loc.Pack, PackedBlob{Offset: loc.Offset, Length: loc.Length, Raw: loc.Raw}
+		} else if s, ok := side[id]; ok {
+			pack, blob = s.pack, s.blob
+		} else {
+			return nil, nil // never stored
 		}
-		s, ok := side[id]
-		if !ok {
-			return nil, errors.New("not stored")
+		if blob.Length > maxStoredBlob {
+			return nil, nil // invalid stored size: damaged
 		}
-		if s.blob.Length > maxStoredBlob {
-			return nil, errors.New("invalid stored size")
+		stored, err := r.be.LoadRange(ctx, packName(pack), int64(blob.Offset), int(blob.Length))
+		if errors.Is(err, backend.ErrNotFound) {
+			return nil, nil
 		}
-		stored, err := r.be.LoadRange(ctx, packName(s.pack), int64(s.blob.Offset), int(s.blob.Length))
 		if err != nil {
 			return nil, err
 		}
-		b, err := r.decodeBlob(id, TreeBlob, stored, s.blob.Raw)
+		b, err := r.decodeBlob(id, TreeBlob, stored, blob.Raw)
+		if err != nil && indexed {
+			// The index says the listing is stored there and the storage
+			// handed the bytes over, but they do not decode: corruption,
+			// not a run cut short. What it lists cannot be told, so prune
+			// stops rather than free it (a data check finds the pack, and
+			// Repair takes it out of the index; dismissing the recovery
+			// removes the note).
+			return nil, fmt.Errorf("the folder listing %s in pack %s that a recover note names is damaged (%v): run a data check and repair the repository, or dismiss the recovery of the interrupted backup", id.Short(), pack.Short(), err)
+		}
 		if err != nil {
-			return nil, err
+			// A listing only the header of an unindexed pack names: the
+			// last uploads of the interrupted run, which may be cut or
+			// damaged like the packs prune itself sets aside (nothing to
+			// keep of it).
+			return nil, nil
 		}
 		var t Tree
 		if err := json.Unmarshal(b, &t); err != nil {
-			return nil, err
+			return nil, nil // damaged
 		}
 		return &t, nil
 	}
@@ -413,7 +482,10 @@ func (r *Repository) recoverHold(ctx context.Context, used map[BlobHandle]bool, 
 		}
 		t, err := load(id)
 		if err != nil {
-			continue // never stored or unreadable: nothing to keep of it
+			return fail(err)
+		}
+		if t == nil {
+			continue // never stored or damaged: nothing to keep of it
 		}
 		held[h] = true
 		for _, n := range t.Nodes {

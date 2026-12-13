@@ -367,11 +367,10 @@ func (s *Store) clearAgentRemoval(ctx context.Context, agentID int64) {
 }
 
 func (s *Store) queueAgentUninstall(ctx context.Context, agentID int64) (int64, error) {
-	var id int64
-	err := s.db.QueryRow(ctx, `INSERT INTO runs(agent_id, kind, trigger, repo_url, notified)
+	id, err := s.insertRunOnce(ctx, fmt.Sprintf("agent-uninstall:%d", agentID), `INSERT INTO runs(agent_id, kind, trigger, repo_url, notified)
 		SELECT $1,'agent-uninstall','manual','',true
 		WHERE NOT EXISTS (SELECT 1 FROM runs WHERE agent_id=$1 AND kind='agent-uninstall' AND status IN ('queued','running'))
-		RETURNING id`, agentID).Scan(&id)
+		RETURNING id`, agentID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, errors.New("the agent is already uninstalling")
 	}
@@ -381,7 +380,8 @@ func (s *Store) queueAgentUninstall(ctx context.Context, agentID int64) (int64, 
 // canUninstall reports whether the agent can remove itself: online, not a
 // recovery system, and a version that knows the command.
 func canUninstall(a Agent) bool {
-	return a.RemovedAt == nil && a.Online() && !a.Recovery && agentcap.Has(a.Version, agentcap.Uninstall)
+	// An agent without root (user mode, #161) cannot remove its package.
+	return a.RemovedAt == nil && a.Online() && !a.Recovery && !a.UserMode && agentcap.Has(a.Version, agentcap.Uninstall)
 }
 
 // handleAgentAdopt serves POST /agents/{id}/adopt: the agent of a
@@ -881,7 +881,12 @@ func keepNewestBackups(ctx context.Context, r *repo.Repository, location string,
 	var removed int
 	var ids []string
 	for _, g := range groups {
-		for _, sn := range repo.RetentionRemove(g, repo.RetentionPolicy{KeepLast: 1}) {
+		// The rules of the agent's retention (0.75 review S1): a restore
+		// point recovered from an interrupted backup never counts as the
+		// newest one, the newest complete image of a disk with bad sectors
+		// and the newest good point of a VM that kept failing stay too.
+		remove, _, _ := repo.RetentionPlan(g, repo.RetentionPolicy{KeepLast: 1}, nil)
+		for _, sn := range remove {
 			if err := r.RemoveSnapshot(ctx, sn.ID); err != nil {
 				return fmt.Sprintf("stopped after %d backups: %v", removed, err), ids
 			}

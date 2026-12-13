@@ -40,11 +40,15 @@ type fileEntry struct {
 	ModTime time.Time
 }
 
-func browsableFileRun(run Run) bool {
+func (s *Server) browsableFileRun(ctx context.Context, run Run) bool {
 	if run.SnapshotID == "" || run.Expired {
 		return false
 	}
 	if run.Kind == api.KindBackup || run.Kind == api.KindSystemBackup {
+		return true
+	}
+	// Copies of file and Linux system backups hold the same files (#167).
+	if run.Kind == api.KindCopy && (s.store.copyOfFiles(ctx, run) || s.store.copyOfSystem(ctx, run)) {
 		return true
 	}
 	// LXC containers on ZFS are stored as files in a VM backup.
@@ -53,7 +57,7 @@ func browsableFileRun(run Run) bool {
 
 // fileSnapshot opens the snapshot of a file backup run.
 func (s *Server) fileSnapshot(ctx context.Context, run Run) (*repo.Repository, *repo.Snapshot, error) {
-	if !browsableFileRun(run) {
+	if !s.browsableFileRun(ctx, run) {
 		return nil, nil, errors.New("run has no file backup to browse")
 	}
 	if run.TargetID == nil {
@@ -155,8 +159,10 @@ func agentSyntaxPath(comps []string, windows bool) string {
 	return `\` + strings.Join(comps, `\`)
 }
 
+// runIsWindows reports whether the data of run comes from a Windows
+// computer (for a copy: that of its source job).
 func (s *Server) runIsWindows(ctx context.Context, run Run) bool {
-	a, err := s.store.GetAgent(ctx, run.AgentID)
+	a, err := s.store.GetAgent(ctx, s.store.dataAgent(ctx, run))
 	return err == nil && windowsOS(a.OS)
 }
 
@@ -190,7 +196,7 @@ func (s *Server) handleFileBrowse(w http.ResponseWriter, r *http.Request, user s
 	}
 	dir := strings.Join(snapshotComps(r.URL.Query().Get("path")), "/")
 	win := s.runIsWindows(r.Context(), run)
-	data := map[string]any{"Run": run, "Path": dir, "Crumbs": fileCrumbs(snapshotComps(dir), win), "Windows": win, "M365": s.store.isM365Run(r.Context(), run), "Containers": containerFiles(run), "StepUp": fileDownloadStepUp(run)}
+	data := map[string]any{"Run": run, "Path": dir, "Crumbs": fileCrumbs(snapshotComps(dir), win), "Windows": win, "M365": s.store.isM365Run(r.Context(), run), "Containers": containerFiles(run), "StepUp": s.fileDownloadStepUp(r.Context(), run)}
 	// The folder above, for the ".." row (#76).
 	if comps := snapshotComps(dir); len(comps) > 0 {
 		data["Up"], data["Parent"] = true, strings.Join(comps[:len(comps)-1], "/")
@@ -236,7 +242,7 @@ func (s *Server) handleFileDownload(w http.ResponseWriter, r *http.Request, user
 		redirectErr(w, r, fileBack(run, dir), errors.New("tick the files and folders to download"))
 		return
 	}
-	if fileDownloadStepUp(run) {
+	if s.fileDownloadStepUp(r.Context(), run) {
 		if err := s.confirmDownload(r); err != nil {
 			redirectErr(w, r, fileBack(run, dir), err)
 			return
@@ -248,7 +254,15 @@ func (s *Server) handleFileDownload(w http.ResponseWriter, r *http.Request, user
 		return
 	}
 	ctx := context.WithoutCancel(r.Context())
-	consoleConfigOK := mayGetConsoleConfig(r)
+	consoleConfigOK, mounts := mayGetConsoleConfig(r), snapshotMounts(sn)
+	// The system PostgreSQL only in a backup of the console's host (F1, M2).
+	set := consoleOnlySecrets
+	if !consoleConfigOK {
+		set = consoleSecrets(s.runOnConsoleHost(ctx, run) || consoleConfigInSnapshot(ctx, repoR, sn.Tree, mounts, consoleOnlySecrets))
+	}
+	// secret tells whether a path is one of the console's secrets the user
+	// may not get, also inside a container volume by its mount point.
+	secret := func(c []string) bool { return !consoleConfigOK && mounts.isSecret(set, c) }
 	s.audit(r, "restore.download", "%d paths from backup #%d: %s", len(sel), run.ID, auditPaths(sel))
 	writeFile := func(dst io.Writer, n *repo.Node) error {
 		for _, id := range n.Content {
@@ -269,7 +283,7 @@ func (s *Server) handleFileDownload(w http.ResponseWriter, r *http.Request, user
 			redirectErr(w, r, fileBack(run, dir), errAgentConfig)
 			return
 		}
-		if !consoleConfigOK && isConsoleConfigPath(snapshotComps(sp)) {
+		if secret(snapshotComps(sp)) {
 			redirectErr(w, r, fileBack(run, dir), errConsoleConfig)
 			return
 		}
@@ -281,7 +295,7 @@ func (s *Server) handleFileDownload(w http.ResponseWriter, r *http.Request, user
 	if len(sel) == 1 {
 		if _, n, err := lookupNode(ctx, repoR, sn.Tree, snapshotComps(sel[0])); err == nil && n != nil && n.Type == repo.NodeSymlink {
 			name := n.Name
-			if n, err = followLink(ctx, repoR, sn.Tree, snapshotComps(sel[0]), n, containerFiles(run), consoleConfigOK); err != nil {
+			if n, err = followLink(ctx, repoR, sn.Tree, snapshotComps(sel[0]), n, containerFiles(run), secret); err != nil {
 				redirectErr(w, r, fileBack(run, dir), err)
 				return
 			}
@@ -332,7 +346,7 @@ func (s *Server) handleFileDownload(w http.ResponseWriter, r *http.Request, user
 			if fsutil.IsAgentConfigPath(comps) {
 				return nil // left out of a folder (X2)
 			}
-			if !consoleConfigOK && isConsoleConfigPath(comps) {
+			if secret(comps) {
 				return nil // administrators only
 			}
 			zf, err := zw.CreateHeader(&zip.FileHeader{Name: zipEntryName(rel), Method: zip.Deflate, Modified: n.ModTime})
@@ -343,7 +357,7 @@ func (s *Server) handleFileDownload(w http.ResponseWriter, r *http.Request, user
 		case repo.NodeSymlink:
 			// A link to a file is stored as that file; links to folders are
 			// left out (they could loop).
-			if t, err := followLink(ctx, repoR, sn.Tree, comps, n, containerFiles(run), consoleConfigOK); err == nil && t.Type == repo.NodeFile {
+			if t, err := followLink(ctx, repoR, sn.Tree, comps, n, containerFiles(run), secret); err == nil && t.Type == repo.NodeFile {
 				zf, err := zw.CreateHeader(&zip.FileHeader{Name: zipEntryName(rel), Method: zip.Deflate, Modified: t.ModTime})
 				if err != nil {
 					return err
@@ -416,7 +430,7 @@ func (s *Server) handleFilePickRestore(w http.ResponseWriter, r *http.Request, _
 // backup of containers (lxc/<ID>/<volume>/...) a link stays in its volume:
 // an absolute target is inside the volume, and none leads to another
 // container or volume.
-func followLink(ctx context.Context, r *repo.Repository, root repo.ID, comps []string, n *repo.Node, containers, consoleConfigOK bool) (*repo.Node, error) {
+func followLink(ctx context.Context, r *repo.Repository, root repo.ID, comps []string, n *repo.Node, containers bool, secret func([]string) bool) (*repo.Node, error) {
 	var volume []string
 	if containers {
 		if len(comps) < 4 {
@@ -445,7 +459,7 @@ func followLink(ctx context.Context, r *repo.Repository, root repo.ID, comps []s
 		if fsutil.IsAgentConfigPath(target) {
 			return nil, errAgentConfig
 		}
-		if !consoleConfigOK && isConsoleConfigPath(target) {
+		if secret != nil && secret(target) {
 			return nil, errConsoleConfig
 		}
 		if volume != nil && (len(target) < len(volume) || !slices.Equal(target[:len(volume)], volume)) {

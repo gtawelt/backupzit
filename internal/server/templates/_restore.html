@@ -6,12 +6,12 @@ page data; .Data holds the keys built by restoreFormData. */}}
 <form method="post" action="/runs/{{.Data.Run.ID}}/restore" class="stack">
   {{template "restore_back" .}}
   <label>{{T "Restore on agent"}}
-    <select name="agent_id">{{range .Data.Agents}}<option value="{{.ID}}" {{if eq .ID $.Data.RestoreAgent}}selected{{end}}>{{.Label}}</option>{{end}}</select>
+    <select name="agent_id">{{range .Data.Agents}}<option value="{{.ID}}" {{if eq .ID $.Data.RestoreAgent}}selected{{end}}>{{.Label}}{{with .FreeSpace}} — {{T "free: %s" .}}{{end}}</option>{{end}}</select>
   </label>
   <label class="check"><input type="radio" name="mode" value="folder" checked> {{T "Restore into a folder"}}</label>
   <label>{{T "Folder"}} <small>{{T "the original path structure is recreated below it, e.g. D:\\Restore\\C\\Users\\..."}}</small><input name="target" autocomplete="off" placeholder="{{T "C:\\Restore"}}"></label>
   {{if not (or .Data.M365 .Data.Containers)}}<label class="check"><input type="radio" name="mode" value="original"> {{T "Restore to original location (overwrites existing files)"}}</label>{{end}}
-  <label>{{T "Only these paths"}} <small>{{T "optional, one per line, e.g. C:\\Users\\ana\\Documents"}}{{if or (eq .Data.Run.Kind "backup") (eq .Data.Run.Kind "system-backup")}} — <a href="/runs/{{.Data.Run.ID}}/files">{{T "or browse and tick them"}}</a>{{end}}</small><textarea name="includes"></textarea></label>
+  <label>{{T "Only these paths"}} <small>{{T "optional, one per line, e.g. C:\\Users\\ana\\Documents"}}{{if .Data.Browsable}} — <a href="/runs/{{.Data.Run.ID}}/files">{{T "or browse and tick them"}}</a>{{end}}</small><textarea name="includes"></textarea></label>
   <label class="check"><input type="checkbox" name="verify" checked> {{T "Verify restored files"}}</label>
   <div><button>{{T "Start restore"}}</button></div>
 </form>
@@ -39,7 +39,7 @@ page data; .Data holds the keys built by restoreFormData. */}}
     <label>{{T "CPU cores"}}<input name="cores" type="number" min="1" value="2" autocomplete="off"></label>
     <label>{{T "Bridge"}}<input name="bridge" value="vmbr0" autocomplete="off"></label>
   </div>
-  <p class="muted small">{{T "The VM gets"}} {{if .Data.System.UEFI}}{{T "UEFI (OVMF)"}}{{else}}{{T "BIOS"}}{{end}} {{T "firmware like the original, a VirtIO SCSI disk and network card; network settings bound to the old MAC addresses are adapted."}}</p>
+  <p class="muted small">{{T "The VM gets"}} {{if and .Data.System .Data.System.UEFI}}{{T "UEFI (OVMF)"}}{{else}}{{T "BIOS"}}{{end}} {{T "firmware like the original, a VirtIO SCSI disk and network card; network settings bound to the old MAC addresses are adapted."}}</p>
   <label class="check"><input type="checkbox" name="start"> {{T "Start the VM after the restore"}}</label>
   <div><button>{{T "Restore as VM"}}</button></div>
 </form>
@@ -276,7 +276,7 @@ page data; .Data holds the keys built by restoreFormData. */}}
     <legend>{{T "State to restore"}}</legend>
     <label class="check"><input type="radio" name="point" value="full" checked> {{T "As of the full backup"}}</label>
     <label class="check"><input type="radio" name="point" value="latest"> {{T "Latest: the full backup and every log backup after it"}}</label>
-    <label class="check"><input type="radio" name="point" value="time"> {{T "At a point in time"}} <input type="datetime-local" name="stop_at" step="1"> <small class="muted">{{zone}}</small></label>
+    <label class="check"><input type="radio" name="point" value="time"> {{T "At a point in time"}} <input type="datetime-local" name="stop_at" step="1"> <small class="muted inline">{{zone}}</small></label>
     <div class="table-wrap"><table>
       <tr><th>{{T "Database"}}</th><th>{{T "Full backup"}}</th><th>{{T "Log backups reach until"}}</th></tr>
       {{range $d.SQLPoints}}<tr><td>{{if eq .Name "(cluster)"}}{{T "whole cluster"}}{{else}}{{.Name}}{{end}}{{with .NoData}}<br><small class="muted">{{T "restored without data:"}} <span class="mono">{{join . ", "}}</span></small>{{end}}</td><td>{{ts .Full}}</td><td>{{if .LogUntil.IsZero}}<span class="muted">{{T "no log backups"}}</span>{{else}}{{ts .LogUntil}}{{end}}</td></tr>{{end}}

@@ -97,6 +97,71 @@ func (s *Store) queueChain(ctx context.Context, jobID int64, want func(Schedule)
 	return queued, errors.Join(errs...)
 }
 
+// noChainKey marks a context whose queued backup does not start the jobs
+// chained after its job (#165).
+type noChainKey struct{}
+
+// withoutChain is ctx for queueing a backup that runs its job only: the
+// jobs chained after it are not started when it finishes ("Run this job
+// only"; copies after each backup and replicas still follow).
+func withoutChain(ctx context.Context) context.Context {
+	return context.WithValue(ctx, noChainKey{}, true)
+}
+
+// QueueBackupOnly queues a backup of a job whose chained jobs do not
+// follow it (#165).
+func (s *Store) QueueBackupOnly(ctx context.Context, jobID int64, trigger string) (int64, error) {
+	return s.QueueBackup(withoutChain(ctx), jobID, trigger)
+}
+
+// markNoChain records on the first run of a start queued withoutChain that
+// it does not start the chained jobs, in the transaction that queues it.
+func markNoChain(ctx context.Context, tx pgx.Tx, runID int64) error {
+	if v, _ := ctx.Value(noChainKey{}).(bool); !v {
+		return nil
+	}
+	_, err := tx.Exec(ctx, `UPDATE runs SET no_chain=true WHERE id=$1`, runID)
+	return err
+}
+
+// runNoChain reports a run started with "Run this job only" (for a split
+// start: its first run, the batch). An error means it could not be told:
+// the chained jobs are not started then (F7).
+func (s *Store) runNoChain(ctx context.Context, runID int64) (bool, error) {
+	var v bool
+	if err := s.db.QueryRow(ctx, `SELECT no_chain FROM runs WHERE id=$1`, runID).Scan(&v); err != nil {
+		return false, fmt.Errorf("read whether run %d was started with \"Run this job only\": %w", runID, err)
+	}
+	return v, nil
+}
+
+// chainUndecidedNote is added to a run whose chained jobs were not started
+// because runNoChain failed.
+const chainUndecidedNote = `The jobs chained after this job were not started: whether this backup was started with "Run this job only" could not be read`
+
+// noteChainUndecided adds chainUndecidedNote to the run's message (best
+// effort: the database just failed) and returns err for the log.
+func (s *Store) noteChainUndecided(ctx context.Context, runID int64, err error) error {
+	_, _ = s.db.Exec(ctx, `UPDATE runs SET message=CASE WHEN message='' THEN $2 ELSE message || ' — ' || $2 END WHERE id=$1`, runID, chainUndecidedNote)
+	return err
+}
+
+// chainedAfterEnabled counts the enabled jobs chained after jobID: the ones
+// a backup of it starts.
+func (s *Store) chainedAfterEnabled(ctx context.Context, jobID int64) int {
+	jobs, err := s.ListJobs(ctx)
+	if err != nil {
+		return 0
+	}
+	n := 0
+	for _, j := range jobs {
+		if sc, err := ParseSchedule(j.Schedule); err == nil && j.Enabled && sc.Kind == SchedChain && sc.AfterJob == jobID {
+			n++
+		}
+	}
+	return n
+}
+
 // chainAfterRun starts the jobs chained after a finished run's job.
 func (s *Server) chainAfterRun(ctx context.Context, runID int64) {
 	ids, err := s.store.chainAfterRun(ctx, runID)
@@ -150,10 +215,30 @@ func (s *Store) chainAfterRun(ctx context.Context, runID int64) ([]int64, error)
 		// backup to copy (also when the console ended the last part). A copy
 		// that cannot be queued does not stop the chain (decided now, once).
 		if anyOK && isBackupKind(run.Kind) {
-			_, cerr := s.QueueCopiesAfter(ctx, *run.JobID)
+			noChain, err := s.runNoChain(ctx, *run.Batch)
+			if err != nil {
+				return nil, s.noteChainUndecided(ctx, *run.Batch, err)
+			}
+			cctx := ctx
+			if noChain {
+				cctx = withoutChain(ctx) // the copies do not start their chains either
+			}
+			_, cerr := s.QueueCopiesAfter(cctx, *run.JobID)
+			if noChain {
+				return nil, cerr
+			}
 			queued, err := s.QueueChainAfter(ctx, *run.JobID, ok)
 			return queued, errors.Join(cerr, err)
 		}
+		if noChain, err := s.runNoChain(ctx, *run.Batch); err != nil {
+			return nil, s.noteChainUndecided(ctx, *run.Batch, err)
+		} else if noChain {
+			return nil, nil
+		}
+	} else if noChain, err := s.runNoChain(ctx, run.ID); err != nil {
+		return nil, s.noteChainUndecided(ctx, run.ID, err)
+	} else if noChain {
+		return nil, nil // "Run this job only" (#165)
 	}
 	return s.QueueChainAfter(ctx, *run.JobID, ok)
 }
@@ -168,6 +253,11 @@ func (s *Store) chainAfterLateSuccess(ctx context.Context, runID int64) ([]int64
 	run, err := s.GetRun(ctx, runID)
 	if err != nil || run.JobID == nil || !chainKinds[run.Kind] || run.Batch != nil ||
 		(run.Status != api.StatusSuccess && run.Status != api.StatusWarning) {
+		return nil, nil
+	}
+	if noChain, err := s.runNoChain(ctx, run.ID); err != nil {
+		return nil, s.noteChainUndecided(ctx, run.ID, err)
+	} else if noChain {
 		return nil, nil
 	}
 	return s.queueChain(ctx, *run.JobID, func(sc Schedule) bool { return !sc.AfterAny })

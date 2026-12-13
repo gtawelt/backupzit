@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"testing"
 
 	"github.com/max-zit/backupzit/internal/api"
@@ -50,13 +51,14 @@ func TestSearchCandidates(t *testing.T) {
 		}
 		return
 	}
-	if got := ids(searchCandidates(runs, false, 0)); len(got) != 2 || got[0] != 4 || got[1] != 3 {
+	s := &Server{}
+	if got := ids(s.searchCandidates(context.Background(), runs, false, 0)); len(got) != 2 || got[0] != 4 || got[1] != 3 {
 		t.Errorf("latest: %v", got)
 	}
-	if got := ids(searchCandidates(runs, true, 0)); len(got) != 3 || got[2] != 2 {
+	if got := ids(s.searchCandidates(context.Background(), runs, true, 0)); len(got) != 3 || got[2] != 2 {
 		t.Errorf("all: %v", got)
 	}
-	if got := ids(searchCandidates(runs, true, 2)); len(got) != 1 || got[0] != 3 {
+	if got := ids(s.searchCandidates(context.Background(), runs, true, 2)); len(got) != 1 || got[0] != 3 {
 		t.Errorf("one agent: %v", got)
 	}
 }

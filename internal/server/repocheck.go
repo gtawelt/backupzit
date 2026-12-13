@@ -53,11 +53,10 @@ func (s *Store) queueRepoCheckOf(ctx context.Context, jobID, agentID, targetID i
 	if a, err := s.GetAgent(ctx, agentID); err == nil && agentOlder(a, agentcap.RepoCheck) {
 		return 0, fmt.Errorf("the agent on %s (%s) cannot check the stored data yet; update it to %s or newer", a.Hostname, a.Version, agentcap.RepoCheck)
 	}
-	var id int64
-	err := s.db.QueryRow(ctx, `INSERT INTO runs(agent_id, job_id, kind, trigger, repo_url, target_id, notified)
+	id, err := s.insertRunOnce(ctx, repoRunKey(targetID, repoURL), `INSERT INTO runs(agent_id, job_id, kind, trigger, repo_url, target_id, notified)
 		SELECT $1,$2,'repo-check',$3,$4,$5,false
 		WHERE NOT EXISTS (SELECT 1 FROM runs WHERE kind='repo-check' AND target_id=$5 AND repo_url=$4 AND status IN ('queued','running'))
-		RETURNING id`, agentID, jobID, trigger, repoURL, targetID).Scan(&id)
+		RETURNING id`, agentID, jobID, trigger, repoURL, targetID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, errors.New("a check of this storage is already queued")
 	}
@@ -286,12 +285,16 @@ func (s *Store) queueRepoRepair(ctx context.Context, check Run, forget bool, cp 
 		paths = append(paths, repairFromCopyFlag)
 		agentID, srcTarget, srcURL = cp.Job.AgentID, &cp.Target.ID, cp.URL
 	}
-	var rid int64
-	err := s.db.QueryRow(ctx, `INSERT INTO runs(agent_id, job_id, kind, trigger, repo_url, target_id, paths, notified, source_target_id, source_repo_url)
+	return s.insertRunOnce(ctx, repoRunKey(*check.TargetID, check.RepoURL), `INSERT INTO runs(agent_id, job_id, kind, trigger, repo_url, target_id, paths, notified, source_target_id, source_repo_url)
 		SELECT $1,$2,'repo-repair','manual',$3,$4,$5,false,$6,$7
 		WHERE NOT EXISTS (SELECT 1 FROM runs WHERE kind IN ('repo-check','repo-repair') AND target_id=$4 AND repo_url=$3 AND status IN ('queued','running'))
-		RETURNING id`, agentID, *check.JobID, check.RepoURL, *check.TargetID, paths, srcTarget, srcURL).Scan(&rid)
-	return rid, err
+		RETURNING id`, agentID, *check.JobID, check.RepoURL, *check.TargetID, paths, srcTarget, srcURL)
+}
+
+// repoRunKey is the insertRunOnce key of the checks and repairs of one
+// repository.
+func repoRunKey(targetID int64, repoURL string) string {
+	return fmt.Sprintf("repo:%d:%s", targetID, repoURL)
 }
 
 // repoRetentionHold tells whether retention of a job whose backups are in the

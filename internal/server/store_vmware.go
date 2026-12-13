@@ -429,6 +429,18 @@ func (s *Store) QueueVMwareRestore(ctx context.Context, backupRunID, hostID int6
 	if h.ProxyAgentID == nil {
 		return 0, fmt.Errorf("choose a proxy agent for %s first", h.Name)
 	}
+	// The proxy agent runs the restore: a removed one never would.
+	proxy, err := s.GetAgent(ctx, *h.ProxyAgentID)
+	if err != nil {
+		return 0, errors.New("unknown agent")
+	}
+	if err := vmRestoreAgentOK(proxy); err != nil {
+		return 0, err
+	}
+	// Not on an agent without root (user mode, #161).
+	if err := userModeRunErr(proxy, api.KindVMRestore); err != nil {
+		return 0, err
+	}
 	if o.NewVMID != 0 && o.NewVMID != -1 {
 		return 0, errors.New("VMware VMs are restored as a new VM or in place of the original")
 	}

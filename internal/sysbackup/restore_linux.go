@@ -748,7 +748,7 @@ func (j *restoreJob) mount() error {
 // so their files do not fill the file system above them.
 func (j *restoreJob) files() error {
 	inc, exc := j.fileSelection()
-	st, err := restorer.Run(j.ctx, j.r, j.sn, restorer.Options{Target: j.mnt, IncludeComps: inc, ExcludeBelow: exc, Progress: j.opts.Progress})
+	st, err := restorer.Run(j.ctx, j.r, j.sn, restorer.Options{Target: j.mnt, IncludeComps: inc, ExcludeBelow: exc, Progress: j.opts.Progress, CheckSpace: true})
 	if st != nil {
 		j.res.Files, j.res.Bytes = st.Files, st.Bytes
 		if len(st.Errors) > 20 {

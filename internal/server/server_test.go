@@ -1924,6 +1924,23 @@ func TestProxmoxJobs(t *testing.T) {
 	if _, err := e.store.QueueVMRestore(ctx, runID, a.ID, api.VMRestore{VMID: 100, Storage: "nfs-elsewhere"}); err == nil {
 		t.Error("restore to unknown storage accepted")
 	}
+	// 0.75 review S7: an agent running a recovery system is refused on
+	// the POST too, like in the form; a removed one is not found.
+	if _, err := e.pool.Exec(ctx, `UPDATE agents SET recovery=true WHERE id=$1`, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.store.QueueVMRestore(ctx, runID, a.ID, api.VMRestore{VMID: 100, NewVMID: -1, Name: "web-copy"}); err == nil || !strings.Contains(err.Error(), "recovery system") {
+		t.Errorf("VM restore on a recovery agent: %v", err)
+	}
+	if _, err := e.pool.Exec(ctx, `UPDATE agents SET recovery=false, removed_at=now() WHERE id=$1`, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.store.QueueVMRestore(ctx, runID, a.ID, api.VMRestore{VMID: 100, NewVMID: -1, Name: "web-copy"}); err == nil {
+		t.Error("VM restore on a removed agent accepted")
+	}
+	if _, err := e.pool.Exec(ctx, `UPDATE agents SET removed_at=NULL WHERE id=$1`, a.ID); err != nil {
+		t.Fatal(err)
+	}
 	rr, err := e.store.QueueVMRestore(ctx, runID, a.ID, api.VMRestore{VMID: 100, NewVMID: -1, Name: "web-copy", Storage: "ceph", Start: true})
 	if err != nil {
 		t.Fatal(err)
@@ -2290,6 +2307,17 @@ func TestSystemJobs(t *testing.T) {
 		if _, err := e.store.QueueSystemRestore(ctx, runID, bad.agent, bad.o); err == nil {
 			t.Errorf("accepted system restore %+v on agent %d", bad.o, bad.agent)
 		}
+	}
+	// 0.75 cross-review: a Proxmox VE node running a recovery system is
+	// refused for the restore into a new VM, like the VM restore.
+	if _, err := e.pool.Exec(ctx, `UPDATE agents SET recovery=true WHERE id=$1`, node.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.store.QueueSystemRestore(ctx, runID, node.ID, api.SystemRestore{Mode: "pve-vm", Storage: "local-lvm", VMID: -1, Name: "web1-p2v"}); err == nil || !strings.Contains(err.Error(), "recovery system") {
+		t.Errorf("system restore into a VM on a recovery agent: %v", err)
+	}
+	if _, err := e.pool.Exec(ctx, `UPDATE agents SET recovery=false WHERE id=$1`, node.ID); err != nil {
+		t.Fatal(err)
 	}
 	rr, err := e.store.QueueSystemRestore(ctx, runID, node.ID, api.SystemRestore{Mode: "pve-vm", Storage: "local-lvm", VMID: -1, Name: "web1-p2v", Start: true})
 	if err != nil {

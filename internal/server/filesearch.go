@@ -115,11 +115,11 @@ type searchRun struct {
 
 // searchRuns picks the backups to search: the latest of each job, or the
 // newest searchRunsPerJob of each.
-func searchCandidates(runs []Run, all bool, agentID int64) []Run {
+func (s *Server) searchCandidates(ctx context.Context, runs []Run, all bool, agentID int64) []Run {
 	perJob := map[int64]int{}
 	var out []Run
 	for _, run := range runs { // newest first
-		if run.JobID == nil || !browsableFileRun(run) || (run.Status != api.StatusSuccess && run.Status != api.StatusWarning) {
+		if run.JobID == nil || !s.browsableFileRun(ctx, run) || (run.Status != api.StatusSuccess && run.Status != api.StatusWarning) {
 			continue
 		}
 		if agentID != 0 && run.AgentID != agentID {
@@ -169,7 +169,7 @@ func (s *Server) handleFileSearch(w http.ResponseWriter, r *http.Request, user s
 			s.serverError(w, err)
 			return
 		}
-		cands := searchCandidates(runs, all, agentID)
+		cands := s.searchCandidates(r.Context(), runs, all, agentID)
 		// The search goes on if the browser tab is closed, like browsing does,
 		// but never longer than the time limit.
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), searchTimeout)

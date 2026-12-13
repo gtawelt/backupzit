@@ -36,8 +36,10 @@ type systemDetails struct {
 	VGs []string `json:"vgs"`
 }
 
+// sysDetails is the disk layout a system backup run (or a copy of one,
+// agents 0.75 and newer) reports.
 func sysDetails(run Run) *systemDetails {
-	if run.Kind != api.KindSystemBackup || len(run.Details) == 0 {
+	if (run.Kind != api.KindSystemBackup && run.Kind != api.KindCopy) || len(run.Details) == 0 {
 		return nil
 	}
 	var d struct {
@@ -68,11 +70,16 @@ func isLinuxAgent(a Agent) bool {
 
 // QueueSystemRestore creates a system-restore run from a system backup.
 func (s *Store) QueueSystemRestore(ctx context.Context, backupRunID, agentID int64, o api.SystemRestore) (int64, error) {
+	// Not on an agent without root (user mode, #161).
+	if err := s.refuseUserMode(ctx, agentID, api.KindSystemRestore); err != nil {
+		return 0, err
+	}
 	b, err := s.GetRun(ctx, backupRunID)
 	if err != nil {
 		return 0, err
 	}
-	if b.Kind != api.KindSystemBackup || b.SnapshotID == "" {
+	// A copy of a system backup restores from the copy's storage (#167).
+	if (b.Kind != api.KindSystemBackup && !s.copyOfSystem(ctx, b)) || b.SnapshotID == "" {
 		return 0, errors.New("run has no system backup to restore")
 	}
 	if b.Expired {
@@ -114,6 +121,9 @@ func (s *Store) QueueSystemRestore(ctx context.Context, backupRunID, agentID int
 		inv := a.PVE()
 		if inv == nil {
 			return 0, fmt.Errorf("%s is not a Proxmox VE node", a.Hostname)
+		}
+		if err := vmRestoreAgentOK(a); err != nil {
+			return 0, err
 		}
 		ok := false
 		for _, st := range inv.Storage {

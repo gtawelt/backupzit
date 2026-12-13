@@ -228,6 +228,8 @@ type apiAgent struct {
 	// own threshold (15 by default, 0 never; #84). Status.ok counts these.
 	Missing             bool `json:"missing"`
 	MissingAfterMinutes int  `json:"missing_after_minutes"`
+	// UserMode: a Linux agent run without root (#161).
+	UserMode bool `json:"user_mode"`
 }
 
 type apiJob struct {
@@ -347,7 +349,7 @@ func toAPIAgent(a Agent) apiAgent {
 	}
 	return apiAgent{ID: a.ID, Hostname: a.Hostname, Name: a.Name(), DisplayName: a.DisplayName, Tags: tags, OS: a.OS + "/" + a.Arch, Version: a.Version, Online: a.Online(),
 		LastSeen: a.LastSeen, Recovery: a.Recovery, LocalIPs: a.LocalIPs, SeenFrom: a.RemoteAddr, Enrolled: a.EnrolledAt, MaxRuns: max(a.MaxRuns, 1),
-		Missing: a.Missing(time.Now()), MissingAfterMinutes: int(a.MissingThreshold() / time.Minute)}
+		Missing: a.Missing(time.Now()), MissingAfterMinutes: int(a.MissingThreshold() / time.Minute), UserMode: a.UserMode}
 }
 
 func toAPIJob(j Job) apiJob {
@@ -445,11 +447,23 @@ func (s *Server) registerAPI(mux *http.ServeMux) {
 		if _, err := s.store.GetJob(r.Context(), id); err != nil {
 			return nil, err
 		}
-		rid, err := s.store.QueueBackup(r.Context(), id, "api")
+		// chain=false runs the job only: the jobs chained after it do not
+		// follow this backup (#165).
+		queue, note := s.store.QueueBackup, ""
+		if v := r.URL.Query().Get("chain"); v != "" {
+			chain, err := strconv.ParseBool(v)
+			if err != nil {
+				return nil, apiErr(http.StatusBadRequest, "chain must be true or false")
+			}
+			if !chain {
+				queue, note = s.store.QueueBackupOnly, ", without the chained jobs"
+			}
+		}
+		rid, err := queue(r.Context(), id, "api")
 		if err != nil {
 			return nil, err
 		}
-		s.audit(r, "api.job_run", "job %d, run %d", id, rid)
+		s.audit(r, "api.job_run", "job %d, run %d%s", id, rid, note)
 		return map[string]int64{"run_id": rid}, nil
 	}))
 	mux.HandleFunc("POST /api/v1/jobs/{id}/test", s.api(PermRun, func(w http.ResponseWriter, r *http.Request) (any, error) {

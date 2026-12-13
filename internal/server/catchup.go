@@ -55,6 +55,11 @@ func (s *Store) catchUpInterrupted(ctx context.Context, runID int64, now time.Ti
 			return 0, nil
 		}
 	}
+	// The repeat of "Run this job only" (#165); when that cannot be read,
+	// the chained jobs do not follow either (F7).
+	if noChain, err := s.runNoChain(ctx, r.ID); err != nil || noChain {
+		ctx = withoutChain(ctx)
+	}
 	id, err := s.QueueBackup(ctx, j.ID, triggerCatchUp)
 	if errors.Is(err, ErrRunActive) {
 		return 0, nil // another backup of the job waits already

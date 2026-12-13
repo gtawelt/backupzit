@@ -1,8 +1,6 @@
 {
   "Add %d restore points to %s": "Add %d restore point to %s|Add %d restore points to %s",
   "%d restore points added to %s. They are listed in Activity and under Restore like the agent's other backups.": "%d restore point added to %s. It is listed in Activity and under Restore like the agent's other backups.|%d restore points added to %s. They are listed in Activity and under Restore like the agent's other backups.",
-  "the configuration of the console (/etc/backupzit/server.env, with its database password) is downloaded or restored only by an administrator; untick it": "the configuration of the console (/etc/backupzit/server.env, with its database password) is downloaded or restored only by an administrator; untick it",
-  "this restore would include the configuration of the console (/etc/backupzit/server.env, with its database password), which only an administrator restores; tick the files and folders without it": "this restore would include the configuration of the console (/etc/backupzit/server.env, with its database password), which only an administrator restores; tick the files and folders without it",
   "the configuration of a BackupZit agent (agent.json, with the agent's secret) is never downloaded or restored; untick it": "the configuration of a BackupZit agent (agent.json, with the agent's secret) is never downloaded or restored; untick it",
   "%d jobs": "%d job|%d jobs",
   "%d VMs without a job": "%d VM without a job|%d VMs without a job",
@@ -2067,5 +2065,23 @@
   "Install": "Install",
   "Restore the whole system": "Restore the whole system",
   "Restoring": "Restoring",
-  "browsers show a warning once": "browsers show a warning once"
+  "browsers show a warning once": "browsers show a warning once",
+  "the console's own secrets (/etc/backupzit/server.env, and in /var/lib/backupzit the secrets key, the certificate and ACME keys, the database folder pgdata and the initial admin password, plus the system database folder /var/lib/postgresql or /var/lib/pgsql) are downloaded or restored only by an administrator; untick them": "the console's own secrets (/etc/backupzit/server.env, and in /var/lib/backupzit the secrets key, the certificate and ACME keys, the database folder pgdata and the initial admin password, plus the system database folder /var/lib/postgresql or /var/lib/pgsql) are downloaded or restored only by an administrator; untick them",
+  "this restore would include the console's own secrets (/etc/backupzit/server.env, and in /var/lib/backupzit the secrets key, the certificate and ACME keys, the database folder pgdata and the initial admin password, plus the system database folder /var/lib/postgresql or /var/lib/pgsql), which only an administrator restores; tick the files and folders without them": "this restore would include the console's own secrets (/etc/backupzit/server.env, and in /var/lib/backupzit the secrets key, the certificate and ACME keys, the database folder pgdata and the initial admin password, plus the system database folder /var/lib/postgresql or /var/lib/pgsql), which only an administrator restores; tick the files and folders without them",
+  "An interrupted backup in it can still be recovered until %v (see its run page): the repository can be deleted once the recovery is done or dismissed, or after that time.": "An interrupted backup in it can still be recovered until %v (see its run page): the repository can be deleted once the recovery is done or dismissed, or after that time.",
+  "an interrupted backup in the repository can still be recovered; delete the repository after the recovery is done or dismissed, or 7 days after that backup": "an interrupted backup in the repository can still be recovered; delete the repository after the recovery is done or dismissed, or 7 days after that backup",
+  "VMs are restored by an installed agent on the host; an agent running a recovery system cannot restore them": "VMs are restored by an installed agent on the host; an agent running a recovery system cannot restore them",
+  "BitLocker-encrypted": "BitLocker-encrypted",
+  "BitLocker-encrypted: files cannot be browsed — restore the whole VM or disk, or back up the files with an agent inside the machine": "BitLocker-encrypted: files cannot be browsed — restore the whole VM or disk, or back up the files with an agent inside the machine",
+  "Choose file": "Choose file",
+  "No file chosen": "No file chosen",
+  "+%d more disks": "+%d more disk|+%d more disks",
+  "%d items need attention": "%d item needs attention|%d items need attention",
+  "Linux — user mode": "Linux — user mode",
+  "The console does not update agents without root: replace the program by hand": "The console does not update agents without root: replace the program by hand",
+  "This agent runs without root (user mode). It runs files, Microsoft 365 and copy jobs and restores files as its user; disk images, Linux systems, virtual machines, databases and NAS shares need the agent installed as root. The console does not update it: update it by hand.": "This agent runs without root (user mode). It runs files, Microsoft 365 and copy jobs and restores files as its user; disk images, Linux systems, virtual machines, databases and NAS shares need the agent installed as root. The console does not update it: update it by hand.",
+  "This agent runs without root (user mode): it runs files, Microsoft 365 and copy jobs only.": "This agent runs without root (user mode): it runs files, Microsoft 365 and copy jobs only.",
+  "Update by hand to %v": "Update by hand to %v",
+  "runs without root: files, Microsoft 365 and copy jobs only; updated by hand": "runs without root: files, Microsoft 365 and copy jobs only; updated by hand",
+  "this kind of job needs root, and the agent runs without it (user mode)": "this kind of job needs root, and the agent runs without it (user mode)"
 }

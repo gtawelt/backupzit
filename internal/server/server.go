@@ -1041,7 +1041,8 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request, user st
 		}()
 	}
 	spawn(func() { sum, sumErr = s.store.Summary(ctx) })
-	spawn(func() { runs, runErr = s.store.ListRuns(ctx, RunFilter{Limit: 15}) })
+	runType, showUpdates, runFilter := dashboardRunFilter(r.URL.Query())
+	spawn(func() { runs, runErr = s.store.ListRuns(ctx, runFilter) })
 	spawn(func() { instant, _ = s.store.RunningInstantVMs(ctx) })
 	spawn(func() { att = s.attention(ctx, now, lang) })
 	spawn(func() { prot = s.protection(ctx) })
@@ -1061,7 +1062,8 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request, user st
 	}
 	prog := s.withProgress(ctx, runs)
 	s.render(w, r, "dashboard", pageData{Title: "Dashboard", Nav: "dashboard", User: user,
-		Data: map[string]any{"Summary": sum, "Runs": prog, "Instant": instant, "Attention": att, "Protection": prot, "RPO": rpo}})
+		Data: map[string]any{"Summary": sum, "Runs": prog, "Instant": instant, "Attention": att, "Protection": prot, "RPO": rpo,
+			"RunType": runType, "ShowUpdates": showUpdates, "RunTypes": runTypes, "AttentionFailed": attentionFailed(att)}})
 }
 
 // ---- agents
@@ -1118,7 +1120,7 @@ func (s *Server) agentsPage(w http.ResponseWriter, r *http.Request, user string,
 		}
 	}
 	s.render(w, r, "agents", pageData{Title: "Agents", Nav: "agents", User: user, Data: map[string]any{
-		"Agents": agents, "Enroll": enroll, "Downloads": s.downloads(), "Updates": s.availableUpdates(allAgents), "VMwareHosts": hosts, "Duplicates": s.dups.current(s.clock()), "ClockSkew": s.clocks.skewed(s.clock()), "Removed": removed, "EnrolledBefore": enrolledBefore,
+		"Agents": agents, "Enroll": enroll, "Downloads": s.downloads(), "Updates": s.availableUpdates(allAgents), "ManualUpdates": s.manualUpdates(allAgents), "VMwareHosts": hosts, "Duplicates": s.dups.current(s.clock()), "ClockSkew": s.clocks.skewed(s.clock()), "Removed": removed, "EnrolledBefore": enrolledBefore,
 		"Unprotected": unprotected, "AllTags": allTags, "Tag": tag, "ProxyChoices": s.store.proxyChoices(r.Context(), hosts, allAgents),
 		"NewAgentsHideTray": s.store.newAgentsHideTray(r.Context()),
 	}})
@@ -1514,14 +1516,18 @@ func (s *Server) handleJob(w http.ResponseWriter, r *http.Request, user string) 
 		s.serverError(w, err)
 		return
 	}
-	runs, err := s.store.ListRuns(r.Context(), RunFilter{JobID: id, Limit: 50})
+	runs, err := s.store.ListRuns(r.Context(), RunFilter{JobID: id, Limit: 51})
 	if err != nil {
 		s.serverError(w, err)
 		return
 	}
+	moreRuns := len(runs) > 50 // the older ones: on the Activity page (#171)
+	if moreRuns {
+		runs = runs[:50]
+	}
 	data := map[string]any{"Job": j, "Runs": s.withProgress(r.Context(), runs), "Coverage": s.coverageMap(r.Context())[j.ID], "Protected": nil, "ProtectedSQL": nil, "ProtectedRun": nil,
 		"Replicas": s.jobReplicas(r.Context(), j), "Active": activeRuns(runs), "RPO": rpoState(j, s.coverageMap(r.Context())[j.ID], time.Now()), "AfterJob": s.afterJob(r.Context(), j),
-		"AfterJobGone": s.afterJobGone(r.Context(), j)}
+		"AfterJobGone": s.afterJobGone(r.Context(), j), "ChainedJobs": s.store.chainedAfterEnabled(r.Context(), j.ID), "MoreRuns": moreRuns}
 	if v := s.jobDiskOf(r.Context(), j); v != nil {
 		data["JobDisk"] = v // #113
 	}
@@ -1598,12 +1604,16 @@ func (s *Server) handleJobEditPage(w http.ResponseWriter, r *http.Request, user 
 func (s *Server) handleJobRun(w http.ResponseWriter, r *http.Request, _ string) {
 	id, _ := pathID(r)
 	back := fmt.Sprintf("/jobs/%d", id)
-	rid, err := s.store.QueueBackup(r.Context(), id, "manual")
+	queue, note := s.store.QueueBackup, ""
+	if r.FormValue("chain") == "0" { // "Run this job only" (#165)
+		queue, note = s.store.QueueBackupOnly, ", without the chained jobs"
+	}
+	rid, err := queue(r.Context(), id, "manual")
 	if err != nil {
 		redirectErr(w, r, back, err)
 		return
 	}
-	s.audit(r, "job.run", "job %d, run %d", id, rid) // as the API does (L-7)
+	s.audit(r, "job.run", "job %d, run %d%s", id, rid, note) // as the API does (L-7)
 	redirectMsg(w, r, back, "Backup queued. The agent picks it up on its next poll.")
 }
 
@@ -1660,12 +1670,32 @@ func (s *Server) handleJobDelete(w http.ResponseWriter, r *http.Request, _ strin
 // ---- runs
 
 func (s *Server) handleRuns(w http.ResponseWriter, r *http.Request, user string) {
-	runs, err := s.store.ListRuns(r.Context(), RunFilter{AgentID: formID(r, "agent"), Limit: 200})
+	q, f := parseRunsQuery(r.URL.Query(), time.Local)
+	f.Limit = runsPageSize + 1 // one more: is there an older page?
+	runs, err := s.store.ListRuns(r.Context(), f)
 	if err != nil {
 		s.serverError(w, err)
 		return
 	}
-	s.render(w, r, "runs", pageData{Title: "Activity", Nav: "runs", User: user, Data: map[string]any{"Runs": s.withProgress(r.Context(), runs), "Cancellable": cancellableRuns(runs)}})
+	older, newer := "", ""
+	if len(runs) > runsPageSize {
+		runs, older = runs[:runsPageSize], q.URL(q.Page+1)
+	}
+	if q.Page > 1 {
+		newer = q.URL(q.Page - 1)
+	}
+	jobs, err := s.store.ListJobs(r.Context())
+	if err != nil {
+		s.serverError(w, err)
+		return
+	}
+	agents, err := s.store.ListAgents(r.Context())
+	if err != nil {
+		s.serverError(w, err)
+		return
+	}
+	s.render(w, r, "runs", pageData{Title: "Activity", Nav: "runs", User: user, Data: map[string]any{"Runs": s.withProgress(r.Context(), runs), "Cancellable": cancellableRuns(runs),
+		"Filter": q, "Jobs": jobs, "Agents": agents, "RunTypes": runTypes, "Statuses": runStatuses, "Older": older, "Newer": newer}})
 }
 
 func (s *Server) handleRun(w http.ResponseWriter, r *http.Request, user string) {
@@ -1711,7 +1741,7 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request, user string) 
 		return
 	}
 	for k, v := range map[string]any{"BackupStats": backupStats, "RestoreStats": restoreStats, "CopyStats": copyStats, "TestStats": testStats,
-		"CopyOfFiles": s.store.copyOfFiles(r.Context(), run), "Image": imageDetails(run),
+		"CopyOfFiles": s.store.copyOfFiles(r.Context(), run), "CopyOfSystem": s.store.copyOfSystem(r.Context(), run), "Image": imageDetails(run),
 		"VMRestore": vmRestoreOptions(run), "CrossSource": s.store.crossSource(r.Context(), run), "SystemRestore": systemRestoreOptions(run),
 		"Instant": runInstant(run), "InstantStorage": s.instantStorage(r.Context(), run), "BootTests": bootTests(run),
 		"DeletePoint": deletablePoint(run), "Recover": s.recoverOffer(r.Context(), run), "RecoverRun": s.recoverRunData(r.Context(), run)} {
@@ -1740,7 +1770,8 @@ func (s *Server) restoreFormData(ctx context.Context, run Run) (map[string]any, 
 		return nil, err
 	}
 	vm := vmDetails(run)
-	sysRows, sysOther, sysTargets := systemForm(sysDetails(run), agents)
+	sys := s.store.runSystem(ctx, run)
+	sysRows, sysOther, sysTargets := systemForm(sys, agents)
 	var hosts []VMwareHost
 	if vm.Platform() == "vmware" {
 		all, err := s.store.ListVMwareHosts(ctx)
@@ -1756,7 +1787,7 @@ func (s *Server) restoreFormData(ctx context.Context, run Run) (map[string]any, 
 	return map[string]any{
 		"Run": run, "Agents": agents, "Inventory": inventories(agents), "VMwareHosts": hosts, "Damaged": damagedPacks(run), "DamagedIndex": damagedIndexFiles(run), "RepairCopy": s.repairCopyOffer(ctx, run),
 		"Missing": s.store.stillMissing(ctx, run), "VM": vm, "PVEAgents": pveAgents(agents), "VMAgents": hypervisorAgents(agents, vm.Platform()), "VMPlatform": vm.Platform(),
-		"System": sysDetails(run), "LinuxAgents": linuxAgents(agents), "SelectedVMID": 0,
+		"System": sys, "LinuxAgents": linuxAgents(agents), "SelectedVMID": 0, "Browsable": s.browsableFileRun(ctx, run),
 		"SystemRows": sysRows, "SystemOther": sysOther, "SystemTargets": sysTargets,
 		"SQL": sqlDetails(run), "SQLPoints": s.store.sqlRestorePoints(ctx, run), "WindowsAgents": sqlRestoreAgents(agents, sqlDetails(run)),
 		"SQLInstance": s.store.jobSQLInstance(ctx, run), "SelectedDB": "", "SQLRestore": sqlRestoreOptions(run),

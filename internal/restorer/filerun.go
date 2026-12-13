@@ -3,6 +3,7 @@ package restorer
 import (
 	"context"
 	"errors"
+	"fmt"
 	"runtime"
 	"strings"
 
@@ -20,16 +21,39 @@ type entry struct {
 	// ignore: neither the entry nor anything below it is selected.
 	ignore   bool
 	selected bool
+	// name, if set, is the name the entry is written under instead of its
+	// own (Options.SafeNames).
+	name string
+}
+
+// diskName is the name the entry has on disk.
+func (e *entry) diskName() string {
+	if e.name != "" {
+		return e.name
+	}
+	return e.n.Name
 }
 
 // entries decides for each node of t (in the folder dir of prefix) whether
 // and where it is restored, before anything is written, so that the data of
 // the files after the current one can be read ahead.
 func (rs *restorer) entries(t *repo.Tree, prefix []string, dir *fsutil.Dir) []entry {
-	// A folder never holds two entries of one name. A tampered snapshot
-	// could pair a symlink with a folder of the same name, so that the
-	// folder's files are written where the link points: skip duplicates.
-	seen := make(map[string]bool, len(t.Nodes))
+	// A folder never holds two restored entries of one name. A tampered
+	// snapshot could pair a symlink with a folder of the same name, so that
+	// the folder's files are written where the link points: skip duplicates.
+	// Only entries that are restored count (#166: a Linux folder holding
+	// Mail and mail failed the restore of another file of it on Windows).
+	seen := make(map[string]bool)
+	var names map[string]bool
+	if runtime.GOOS == "windows" && len(rs.include) > 0 {
+		// The include paths match case-insensitively on Windows, but a
+		// name that the folder holds exactly as given picks only that
+		// entry, not its twins in another case (#166).
+		names = make(map[string]bool, len(t.Nodes))
+		for i := range t.Nodes {
+			names[t.Nodes[i].Name] = true
+		}
+	}
 	out := make([]entry, len(t.Nodes))
 	for i := range t.Nodes {
 		n := &t.Nodes[i]
@@ -39,7 +63,34 @@ func (rs *restorer) entries(t *repo.Tree, prefix []string, dir *fsutil.Dir) []en
 			e.skip, e.skipPath = errors.New("invalid name in snapshot, skipped"), strings.Join(prefix, "/")+"/"+n.Name
 			continue
 		}
-		key := n.Name
+		if rs.opts.Leave != nil && rs.opts.Leave(n) {
+			e.ignore = true
+			continue
+		}
+		// The path and destination are built again when the entry is
+		// restored: kept for all entries of a large folder, they would
+		// take a lot of memory.
+		comps := append(prefix[:len(prefix):len(prefix)], n.Name)
+		var descend bool
+		e.selected, descend = rs.match(comps, names)
+		if !e.selected && !descend {
+			e.ignore = true
+			continue
+		}
+		// A name Windows cannot hold (#180: dpkg's libtheoraenc1:amd64.shlibs
+		// in a Linux backup) is reported as such, not left to fail as a
+		// path that escapes its folder; a restore test writes it under a
+		// safe name and still verifies its content.
+		if checkWinNames && !rs.winSource {
+			if why := winNameProblem(n.Name); why != "" {
+				if !rs.opts.SafeNames {
+					e.skip, e.skipPath = fmt.Errorf("name not allowed on Windows: %q (%s), skipped", n.Name, why), rs.dest(comps)
+					continue
+				}
+				e.name = safeName(n.Name)
+			}
+		}
+		key := e.diskName()
 		if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
 			key = strings.ToLower(key) // case-insensitive file systems
 		}
@@ -48,24 +99,10 @@ func (rs *restorer) entries(t *repo.Tree, prefix []string, dir *fsutil.Dir) []en
 			continue
 		}
 		seen[key] = true
-		if rs.opts.Leave != nil && rs.opts.Leave(n) {
-			e.ignore = true
-			continue
-		}
 		if rs.dir && len(prefix) == 0 && n.Name == ".zfs" {
 			// The snapshot folder of a ZFS file system: writing there would
 			// create or remove ZFS snapshots, never files.
 			e.skip, e.skipPath = errors.New("ZFS snapshot folder in the backup, skipped"), n.Name
-			continue
-		}
-		// The path and destination are built again when the entry is
-		// restored: kept for all entries of a large folder, they would
-		// take a lot of memory.
-		comps := append(prefix[:len(prefix):len(prefix)], n.Name)
-		var descend bool
-		e.selected, descend = rs.match(comps)
-		if !e.selected && !descend {
-			e.ignore = true
 			continue
 		}
 		if rs.opts.SkipAgentConfig && !rs.dir && n.Type != repo.NodeDir && fsutil.IsAgentConfigPath(comps) {

@@ -376,9 +376,9 @@ func (s *Store) EnrollAgent(ctx context.Context, req api.EnrollRequest) (api.Enr
 	if !req.Recovery && osFamily(req.OS) == GroupWindows && s.newAgentsHideTray(ctx) {
 		hideTray = new(true)
 	}
-	_, err = s.db.Exec(ctx, `INSERT INTO agents(uuid, secret_hash, hostname, repo_dir, os, arch, version, last_seen_at, recovery, enroll_hostname, hide_tray)
-		VALUES($1,$2,$3,$4,$5,$6,$7,now(),$8,$3,$9)`,
-		resp.AgentUUID, hashToken(resp.Secret), req.Hostname, agentRepoDir(req.Hostname, resp.AgentUUID), req.OS, req.Arch, req.Version, req.Recovery, hideTray)
+	_, err = s.db.Exec(ctx, `INSERT INTO agents(uuid, secret_hash, hostname, repo_dir, os, arch, version, last_seen_at, recovery, enroll_hostname, hide_tray, user_mode)
+		VALUES($1,$2,$3,$4,$5,$6,$7,now(),$8,$3,$9,$10)`,
+		resp.AgentUUID, hashToken(resp.Secret), req.Hostname, agentRepoDir(req.Hostname, resp.AgentUUID), req.OS, req.Arch, req.Version, req.Recovery, hideTray, req.UserMode && !req.Recovery)
 	return resp, err
 }
 
@@ -481,6 +481,14 @@ type Agent struct {
 	// BlockDisks is the disk list of a Linux agent (sysbackup.BlockDisk).
 	BlockDisks   []byte
 	BlockDisksAt *time.Time
+	// Resources are the disks and memory the agent reported last, at
+	// ResourcesAt (agents 0.76 and newer, #163; nil: not reported).
+	Resources   *api.AgentResources
+	ResourcesAt *time.Time
+	// UserMode: a Linux agent run without root, as the agent reports it
+	// with every poll (#161): it gets only what api.UserModeKind allows and
+	// no automatic updates.
+	UserMode bool
 }
 
 // Renamed reports whether the agent reports another host name than the one
@@ -503,12 +511,14 @@ func (a Agent) Online() bool {
 	return a.LastSeen != nil && time.Since(*a.LastSeen) < 3*time.Minute
 }
 
-const agentCols = `id, uuid, hostname, repo_dir, os, arch, version, enrolled_at, last_seen_at, inventory, inventory_at, recovery, local_ips, remote_addr, hypervisor, hypervisor_at, max_runs, removed_at, display_name, tags, full_disk_access, missing_after, os_family, hv_cluster_ok, enroll_hostname, hide_tray, tray_hidden, block_disks, block_disks_at`
+const agentCols = `id, uuid, hostname, repo_dir, os, arch, version, enrolled_at, last_seen_at, inventory, inventory_at, recovery, local_ips, remote_addr, hypervisor, hypervisor_at, max_runs, removed_at, display_name, tags, full_disk_access, missing_after, os_family, hv_cluster_ok, enroll_hostname, hide_tray, tray_hidden, block_disks, block_disks_at, resources, resources_at, user_mode`
 
 func scanAgent(r pgx.Row, extra ...any) (Agent, error) {
 	var a Agent
-	dest := append([]any{&a.ID, &a.UUID, &a.Hostname, &a.RepoDir, &a.OS, &a.Arch, &a.Version, &a.EnrolledAt, &a.LastSeen, &a.Inventory, &a.InventoryAt, &a.Recovery, &a.LocalIPs, &a.RemoteAddr, &a.Hypervisor, &a.HypervisorAt, &a.MaxRuns, &a.RemovedAt, &a.DisplayName, &a.Tags, &a.FullDiskAccess, &a.MissingAfter, &a.OSFamily, &a.HVClusterOK, &a.EnrollHostname, &a.HideTray, &a.TrayHidden, &a.BlockDisks, &a.BlockDisksAt}, extra...)
+	var res []byte
+	dest := append([]any{&a.ID, &a.UUID, &a.Hostname, &a.RepoDir, &a.OS, &a.Arch, &a.Version, &a.EnrolledAt, &a.LastSeen, &a.Inventory, &a.InventoryAt, &a.Recovery, &a.LocalIPs, &a.RemoteAddr, &a.Hypervisor, &a.HypervisorAt, &a.MaxRuns, &a.RemovedAt, &a.DisplayName, &a.Tags, &a.FullDiskAccess, &a.MissingAfter, &a.OSFamily, &a.HVClusterOK, &a.EnrollHostname, &a.HideTray, &a.TrayHidden, &a.BlockDisks, &a.BlockDisksAt, &res, &a.ResourcesAt, &a.UserMode}, extra...)
 	err := r.Scan(dest...)
+	a.Resources = decodeResources(res)
 	return a, err
 }
 
@@ -553,7 +563,14 @@ func (s *Store) touchAgent(ctx context.Context, id int64, req api.PollRequest, r
 			return ch, err
 		}
 	}
-	if len(req.Hypervisor) > 0 && len(req.Hypervisor) < 4<<20 {
+	// An agent in user mode (#161) restores and backs up no VMs: its
+	// hypervisor inventory (also one stored while it had root) is dropped,
+	// so that no VM job, restore or restore test is offered on it (0.76 L4).
+	if req.UserMode {
+		if _, err := s.db.Exec(ctx, `UPDATE agents SET hypervisor=NULL, hypervisor_at=NULL WHERE id=$1 AND (hypervisor IS NOT NULL OR hypervisor_at IS NOT NULL)`, id); err != nil {
+			return ch, err
+		}
+	} else if len(req.Hypervisor) > 0 && len(req.Hypervisor) < 4<<20 {
 		if _, err := s.db.Exec(ctx, `UPDATE agents SET hypervisor=$2, hypervisor_at=now() WHERE id=$1`, id, req.Hypervisor); err != nil {
 			return ch, err
 		}
@@ -573,10 +590,18 @@ func (s *Store) touchAgent(ctx context.Context, id int64, req api.PollRequest, r
 	if _, err := s.db.Exec(ctx, `UPDATE agents SET local_ips=$2, remote_addr=$3 WHERE id=$1`, id, req.IPs, clip(remote, 64)); err != nil {
 		return ch, err
 	}
+	if err := s.saveResources(ctx, id, req.Resources); err != nil { // agents 0.76 and newer (#163)
+		return ch, err
+	}
 	if req.TrayHidden != nil { // Windows agents 0.72 and newer (#146)
 		if _, err := s.db.Exec(ctx, `UPDATE agents SET tray_hidden=$2 WHERE id=$1 AND tray_hidden IS DISTINCT FROM $2`, id, *req.TrayHidden); err != nil {
 			return ch, err
 		}
+	}
+	// User mode as the agent reports it now (#161): an agent installed as
+	// root later reports false and gets every job again.
+	if _, err := s.db.Exec(ctx, `UPDATE agents SET user_mode=$2 WHERE id=$1 AND user_mode<>$2`, id, req.UserMode); err != nil {
+		return ch, err
 	}
 	// The OS family is pinned at the first report: a later one is stored
 	// as the agent's system, but jobs for several agents keep going by the
@@ -789,6 +814,10 @@ func (s *Store) checkJob(ctx context.Context, j *Job) error {
 	if err != nil {
 		return errors.New("unknown agent")
 	}
+	// An agent without root runs only some kinds of jobs (#161).
+	if err := userModeJobErr(agent, j.Kind); err != nil {
+		return err
+	}
 	if j.Kind == JobSQL {
 		if err := sqlAgentOK(agent, j.Options.SQLEngine); err != nil {
 			return err
@@ -981,6 +1010,10 @@ func (s *Store) QueueBackup(ctx context.Context, jobID int64, trigger string) (i
 	if j.Kind == JobCopy {
 		return s.queueCopy(ctx, j, a, t, trigger)
 	}
+	// A job made before its agent reported user mode (#161).
+	if err := userModeJobErr(a, j.Kind); err != nil {
+		return 0, err
+	}
 	dir, err := s.jobRepoDir(ctx, j, a)
 	if err != nil {
 		return 0, err
@@ -1021,6 +1054,9 @@ func (s *Store) QueueBackup(ctx context.Context, jobID int64, trigger string) (i
 	if err != nil {
 		return 0, err
 	}
+	if err := markNoChain(ctx, tx, id); err != nil {
+		return 0, err
+	}
 	return id, tx.Commit(ctx)
 }
 
@@ -1046,7 +1082,7 @@ func (s *Store) QueueRestore(ctx context.Context, backupRunID, agentID int64, ta
 	if b.Expired {
 		return 0, errors.New("this backup was removed by the retention policy")
 	}
-	if b.Kind == api.KindCopy && !s.copyOfFiles(ctx, b) && !containerFiles(b) {
+	if b.Kind == api.KindCopy && !s.copyOfFiles(ctx, b) && !s.copyOfSystem(ctx, b) && !containerFiles(b) {
 		return 0, errors.New("copies of disk images are restored with the command line agent (see Documentation)")
 	}
 	if _, err := s.GetAgent(ctx, agentID); err != nil {
@@ -1179,19 +1215,40 @@ type RunFilter struct {
 	// before Limit.
 	Status string
 	Limit  int
+	// Kinds keeps runs of these kinds (empty: all); ExcludeKinds drops
+	// runs of these kinds (#171: run type filter; agent updates hidden on
+	// the dashboard).
+	Kinds, ExcludeKinds []string
+	// Until keeps runs queued before it (zero: all).
+	Until time.Time
+	// Offset skips that many of the newest matching runs (paging).
+	Offset int
 }
 
 func (s *Store) ListRuns(ctx context.Context, f RunFilter) ([]Run, error) {
 	if f.Limit <= 0 {
 		f.Limit = 100
 	}
-	var since any
+	var since, until any
 	if !f.Since.IsZero() {
 		since = f.Since
 	}
+	if !f.Until.IsZero() {
+		until = f.Until
+	}
+	kinds, notKinds := f.Kinds, f.ExcludeKinds
+	if kinds == nil {
+		kinds = []string{}
+	}
+	if notKinds == nil {
+		notKinds = []string{}
+	}
 	q := `SELECT ` + runCols + runFrom + ` WHERE r.kind <> 'vmware-probe' AND ($1::bigint=0 OR r.job_id=$1) AND ($2::bigint=0 OR r.agent_id=$2)
-		AND ($4::timestamptz IS NULL OR r.queued_at >= $4) AND ($5::text='' OR r.status=$5) ORDER BY r.queued_at DESC LIMIT $3`
-	rows, err := s.db.Query(ctx, q, f.JobID, f.AgentID, f.Limit, since, f.Status)
+		AND ($4::timestamptz IS NULL OR r.queued_at >= $4) AND ($5::text='' OR r.status=$5)
+		AND (cardinality($6::text[])=0 OR r.kind = ANY($6::text[])) AND NOT (r.kind = ANY($7::text[]))
+		AND ($8::timestamptz IS NULL OR r.queued_at < $8)
+		ORDER BY r.queued_at DESC, r.id DESC LIMIT $3 OFFSET $9`
+	rows, err := s.db.Query(ctx, q, f.JobID, f.AgentID, f.Limit, since, f.Status, kinds, notKinds, until, max(f.Offset, 0))
 	if err != nil {
 		return nil, err
 	}

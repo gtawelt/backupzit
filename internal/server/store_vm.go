@@ -220,8 +220,26 @@ func vmRestoreOptions(run Run) *api.VMRestore {
 // out the old way (an English catalog key).
 var errAgentRemovesFirst = errors.New("The agent on this Proxmox VE node is older than 0.59 and always deletes the existing guest before the disks are written: update the agent, or tick “Delete it before the disks are written”.")
 
+// errVMRestoreAgent refuses a VM restore on an agent that the forms never
+// offer for it: one running from recovery media (removed agents are not
+// found at all). A crafted POST must not queue a run there (0.75 review
+// S7; an English catalog key).
+var errVMRestoreAgent = errors.New("VMs are restored by an installed agent on the host; an agent running a recovery system cannot restore them")
+
+// vmRestoreAgentOK refuses an agent the VM restore forms do not offer.
+func vmRestoreAgentOK(a Agent) error {
+	if a.Recovery || a.RemovedAt != nil {
+		return errVMRestoreAgent
+	}
+	return nil
+}
+
 // QueueVMRestore creates a vm-restore run from a VM backup run.
 func (s *Store) QueueVMRestore(ctx context.Context, backupRunID, agentID int64, o api.VMRestore) (int64, error) {
+	// Not on an agent without root (user mode, #161).
+	if err := s.refuseUserMode(ctx, agentID, api.KindVMRestore); err != nil {
+		return 0, err
+	}
 	b, err := s.GetRun(ctx, backupRunID)
 	if err != nil {
 		return 0, err
@@ -245,6 +263,9 @@ func (s *Store) QueueVMRestore(ctx context.Context, backupRunID, agentID int64, 
 	a, err := s.GetAgent(ctx, agentID)
 	if err != nil {
 		return 0, errors.New("unknown agent")
+	}
+	if err := vmRestoreAgentOK(a); err != nil {
+		return 0, err
 	}
 	inv := a.PVE()
 	if inv == nil {

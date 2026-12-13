@@ -5,7 +5,7 @@
 <h2>トークン</h2>
 <p><a href="/account#tokens">マイ アカウント → API トークン</a> でトークンを作成します。必要最小限のロールを付与してください — 監視には <b>閲覧者</b>、バックアップや復元テストも開始するなら <b>復元オペレーター</b>。トークンは一度だけ表示されます。すべてのリクエストで送信してください:</p>
 <pre>Authorization: Bearer bzt_...</pre>
-<p>トークンには有効期限を設定でき、所有者または管理者が失効させることができ（<a href="/users">ユーザー</a>）、所有者が無効化されると使えなくなります。トークンで行った操作は、トークン名とともに監査ログに記録されます。管理者が新しいパスワードを設定すると、所有者のトークンも失効します。 トークンの作成には、ユーザーの作成と同様に、パスワードまたは 2 要素コードが必要です（シングル サインオンのユーザーは 10 分以内のサインイン）。LDAP とシングル サインオンのユーザーのトークンは 365 日以内に期限切れにする必要があります。シングル サインオンのアカウントは、トークンの使用時に ID プロバイダーで確認されません。 0.62 以降、LDAP ユーザーのトークンは使用時にディレクトリでも確認されます（最大 15 分ごと）。ディレクトリで削除されたアカウント、またはどの BackupZit グループにも属さないアカウントのトークンは停止され、ディレクトリでのロールが下がればトークンも下がります。ディレクトリに接続できない間は、最後の応答が 1 日有効です。</p>
+<p>トークンには有効期限を設定でき、所有者または管理者が失効させることができ（<a href="/users">ユーザー</a>）、所有者が無効化されると失効します（所有者を再び有効にしても戻りません）。トークンで行った操作は、トークン名とともに監査ログに記録されます。管理者が新しいパスワードを設定すると、所有者のトークンも失効します。 トークンの作成には、ユーザーの作成と同様に、パスワードまたは 2 要素コードが必要です（シングル サインオンのユーザーは 10 分以内のサインイン）。LDAP とシングル サインオンのユーザーのトークンは 365 日以内に期限切れにする必要があります。シングル サインオンのアカウントは、トークンの使用時に ID プロバイダーで確認されません。 0.62 以降、LDAP ユーザーのトークンは使用時にディレクトリでも確認されます（最大 15 分ごと）。ディレクトリで削除されたアカウント、またはどの BackupZit グループにも属さないアカウントのトークンは停止され、ディレクトリでのロールが下がればトークンも下がります。ディレクトリに接続できない間は、最後の応答が 1 日有効です。</p>
 
 <h2>エンドポイント</h2>
 <p>すべての応答は JSON です。ベース URL: <code>https://&lt;コンソール&gt;:8443</code>。<i>ポート 8443 はエージェント専用</i>（<a href="/docs/security#web-access">Web コンソールへのアクセス</a>を参照）がオンの場合、API（<code>/api/v1/metrics</code> と <code>openapi.json</code> を含む）は Web ポート（通常 443）でのみ応答します。<i>許可するアドレス</i>を設定している場合はそのアドレスにのみ応答するため、監視ホストもそこに追加してください。</p>
@@ -28,7 +28,7 @@
   <tr><td><code>POST /api/v1/jobs/{id}/enable</code>, <code>/disable</code></td><td>バックアップ オペレーター</td><td>ジョブのスケジュールをオンまたはオフにします。4 つの目の承認がオンの場合、無効化はコンソールでのみ可能です（409）</td></tr>
   <tr><td><code>GET /api/v1/storage</code></td><td>閲覧者</td><td>ストレージ先ごとの使用容量、分かる場合は容量と空き容量、1 日あたりの増加量、満杯までの日数</td></tr>
   <tr><td><code>GET /api/v1/metrics</code></td><td>閲覧者</td><td>Prometheus テキスト形式のメトリクス（下記参照）</td></tr>
-  <tr><td><code>POST /api/v1/runs/{id}/restore</code></td><td>復元オペレーター</td><td>エージェントでバックアップのファイルを復元します。本文は <code>{"target": "D:/Restore"}</code> または <code>{"original": true}</code>、任意で <code>"paths"</code>、<code>"agent_id"</code>、<code>"verify": true</code>。<code>{"run_id": 125}</code> を返します。対象は、ファイル、NAS 共有、Microsoft 365、Linux システムのジョブのバックアップ、ファイル、NAS、Microsoft 365 のバックアップのコピー、および Proxmox コンテナーのファイルです。Microsoft 365 とコンテナーのファイルはフォルダーにのみ復元します。ディスク イメージ、VM、データベースはコンソールで復元します（409）</td></tr>
+  <tr><td><code>POST /api/v1/runs/{id}/restore</code></td><td>復元オペレーター</td><td>エージェントでバックアップのファイルを復元します。本文は <code>{"target": "D:/Restore"}</code> または <code>{"original": true}</code>、任意で <code>"paths"</code>、<code>"agent_id"</code>、<code>"verify": true</code>。<code>{"run_id": 125}</code> を返します。対象は、ファイル、NAS 共有、Microsoft 365、Linux システムのジョブのバックアップ、ファイル、NAS、Microsoft 365、Linux システムのバックアップのコピー、および Proxmox コンテナーのファイルです。Microsoft 365 とコンテナーのファイルはフォルダーにのみ復元します。ディスク イメージ、VM、データベースはコンソールで復元します（409）</td></tr>
   <tr><td><code>GET /api/v1/openapi.json</code></td><td>トークン不要</td><td>この API の OpenAPI 3 仕様（ツールやクライアント生成用。リポジトリの <code>internal/server/openapi.json</code> にもあります）</td></tr>
 </table>
 <p>期間: <code>today</code>、<code>yesterday</code>、<code>last7</code>、<code>last30</code>、<code>last90</code>、<code>thisweek</code>、<code>lastweek</code>、<code>thismonth</code>、<code>lastmonth</code>、または <code>custom</code> と <code>from=2026-09-01&amp;to=2026-09-30</code>。期間を指定しない場合、レポートは前日が対象です。</p>

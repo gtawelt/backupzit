@@ -21,7 +21,7 @@
   <li><b>还原点</b>：要从中还原的备份，最新的在前，显示其状态、存储和大小。
     <ul>
       <li>被标记为可疑（可能是勒索软件）的备份会有标识。</li>
-      <li>由备份复制作业在二级存储上创建的副本会列为<i>副本</i>（文件、NAS 共享、Microsoft 365 和虚拟机备份）。</li>
+      <li>由备份复制作业在二级存储上创建的副本会列为<i>副本</i>（文件、NAS 共享、Microsoft 365、Linux 系统和虚拟机备份）。</li>
     </ul>
   </li>
   <li><b>选项</b>：还原到哪里以及如何还原。选项上方会显示您所选内容的摘要。</li>
@@ -43,6 +43,7 @@
   <li>保持<b>验证已还原的文件</b>处于开启状态：每个文件都会被读回并与备份中的校验和进行比较。</li>
   <li>点击<b>开始还原</b>。进度和结果显示在还原运行的页面上。</li>
 </ol>
+<p id="space"><b>先检查可用空间</b>（0.76 及更新版本的代理）。在文件或文件夹还原写入任何内容之前，代理会汇总所选文件的大小，并与其写入的每个磁盘（每个盘符，或 Linux 和 macOS 上每个已挂载的文件系统）的可用空间比较，另加 1 % 和 64 MiB 的余量。如果某个磁盘空间不足，还原会立即失败，并显示类似 <i>D:\ has 12.0 GiB free, the restore needs about 40.3 GiB</i> 的消息，不写入任何内容。还原到原始位置时，替换现有文件的文件只按其增长的部分计算，另外再计算一次其中最大的文件（它会先写在旧文件旁边，再替换旧文件）。稀疏文件中的空洞和同一文件的其他硬链接不计算在内。使用 ZFS、btrfs 或 bcachefs 的磁盘不检查，因为它们可能压缩文件；无法读取可用空间的磁盘也不检查。同样的检查也适用于命令行中的 <code>backupzit-agent restore</code>、Linux 系统还原以及还原测试（在其临时文件夹中）。还原表单在每个代理名称旁显示其磁盘的可用空间（参见<a href="/docs/agents#resources">代理</a>）。来自磁盘映像和虚拟机的单个文件不会事先检查。</p>
 <p>文件时间、Windows 属性（隐藏、只读……）以及 Linux 上的所有者、权限（包括 setuid 位）、ACL、扩展属性（SELinux 标签、文件 capabilities）、符号链接和硬链接也会一并还原。在 macOS 上还会还原 BSD 文件标志（隐藏、锁定……）、创建时间和扩展属性（参见 <a href="/docs/macos#metadata">macOS 代理</a>）。只有当代理以 root/管理员身份运行时才会设置所有者。</p>
 <p>还原运行期间，还原创建的文件夹只对其所有者开放（Linux 和 macOS 上为 0700，从虚拟机还原文件时也是如此），其内容写完后才设置它本身的权限：因此像 <code>/root</code> 这样的私有文件夹中的文件在此期间不会被他人读取。中途停止的还原会让这些文件夹保持私有。</p>
 <div class="callout warn"><p><b>Windows 文件备份不保留 NTFS 权限。</b>它不保存 ACL 和所有者，因此还原的文件会采用还原目标文件夹的权限。在驱动器根目录下新建的文件夹（如 <code>C:\Restore</code> 或 <code>D:\Restore</code>）会继承该驱动器的默认权限，通常允许所有能登录这台计算机的用户读取和修改这些文件（<i>Authenticated Users：修改</i>）。请还原到只有管理员才能打开的文件夹，或还原到原始位置——在那里文件会采用其所在文件夹的权限（单个文件上设置的权限会丢失）。磁盘映像备份和虚拟机备份会保留 NTFS 权限。</p></div>
@@ -55,9 +56,9 @@
 </ul>
 <p>路径开头的 <b>备份顶层</b> 返回第一层，列表顶部的 <b>..</b> 行返回上一级文件夹；浏览虚拟机磁盘中的文件也是如此。</p>
 <p>指向文件的<b>符号链接</b>（例如 <code>/etc/os-release</code>）在其目标文件位于备份中时，会作为目标文件下载；指向文件夹的链接不会包含在 ZIP 压缩包中。从虚拟机备份（ext4、XFS、btrfs）下载的文件同样如此。在代理上还原时，链接会重新创建为链接。</p>
-<p>控制台自己从存储读取备份，因此可以浏览网络存储（SFTP、S3、SMB、Azure、加固存储库）上的备份；对于<a href="/docs/storage#agents-only">仅代理可访问</a>的存储，它通过使用该存储的代理读取（代理 0.61 及更高版本）。对于代理的本地磁盘或 USB 磁盘，请使用路径还原。拥有还原角色的用户可以浏览和下载。由备份复制作业创建的文件、NAS 共享和 Microsoft 365 备份的副本没有<b>浏览文件</b>：请在副本的运行页面或还原向导中还原它们，整体还原或使用<i>仅这些路径</i>。</p>
+<p>控制台自己从存储读取备份，因此可以浏览网络存储（SFTP、S3、SMB、Azure、加固存储库）上的备份；对于<a href="/docs/storage#agents-only">仅代理可访问</a>的存储，它通过使用该存储的代理读取（代理 0.61 及更高版本）。对于代理的本地磁盘或 USB 磁盘，请使用路径还原。拥有还原角色的用户可以浏览和下载。自 0.75 起，由备份复制作业创建的文件、NAS 共享、Microsoft 365 和 Linux 系统备份的副本也以同样方式从副本所在的存储浏览；Linux 系统备份副本的文件与原始备份一样需要确认。</p>
 <p>BackupZit 代理的配置（含代理密钥的 <code>agent.json</code>，参见<a href="/docs/agents#config-not-in-backups">代理</a>）永远不会以单个文件的形式交出——无论是文件浏览器，还是磁盘映像和虚拟机备份的下载与文件还原：单独勾选它或指向它的链接时会被拒绝，其文件夹的 ZIP 存档或还原会跳过它（0.71 及更新版本代理的还原会将其列为已跳过）。0.71 及更新版本代理的文件备份不包含它；系统、磁盘映像和虚拟机备份会保留它，因此整机还原后会以已注册状态回来。</p>
-<p id="console-config">控制台本身的配置（含其数据库密码的 <code>/etc/backupzit/server.env</code>）即使位于控制台主机的文件或 VM 备份中，也只有管理员才能下载和还原。对其他角色，勾选它或通过链接访问它会被拒绝，其文件夹的 ZIP 存档会略过它，还原包含它的文件夹（或整个备份）也会被拒绝：请改为勾选其他文件和文件夹。整机还原（系统、磁盘映像、VM）不受影响。</p>
+<p id="console-config">控制台自身的机密即使位于控制台主机的文件、容器或 VM 备份中，也只有管理员才能下载和还原：其配置 <code>/etc/backupzit/server.env</code>（含其数据库密码），以及其数据文件夹 <code>/var/lib/backupzit</code> 中的机密密钥 <code>secrets.key</code>（用于解密已保存的凭据）、证书密钥（<code>key.pem</code>, <code>web/*.pem</code>）、ACME 账户密钥 <code>web/acme-account.key</code>、内置数据库 <code>pgdata</code> 和初始管理员密码。对其他角色，勾选它们或通过链接访问它们会被拒绝，其文件夹的 ZIP 存档会略过它们，还原包含它们的文件夹（或整个备份）也会被拒绝：请改为勾选其他文件和文件夹。从磁盘映像下载和还原文件时，以及在容器的文件卷（<code>lxc/&lt;ID&gt;/&lt;volume&gt;/…</code>）内也是如此，在那里也适用于代理的配置。这是纵深防御：整机还原（系统、磁盘映像、VM）不受影响，而还原控制台主机的整个 VM 会带回一切，包括这些机密。请只把控制台主机的还原权限授予您会托付控制台本身的人。 同样适用于系统 PostgreSQL 的文件夹（在设备和软件包安装中，控制台的数据库就在其中：<code>/var/lib/postgresql</code>、<code>/var/lib/pgsql</code>），前提是同一备份、同一客户机磁盘、同一磁盘映像分区或同一容器中也有控制台的配置或数据文件夹；其他服务器的 PostgreSQL 文件夹像其他文件一样恢复。代理就是控制台所在计算机（控制台的主机名或其某个地址）的备份也是如此，即使其中没有控制台的配置。控制台无法读取备份时，如果该备份可能来自控制台主机，则对其他角色拒绝。拥有自己挂载点的容器卷（例如挂载在 <code>/var/lib/backupzit</code> 的 <code>mp0</code>）按容器挂载它的位置检查，该位置读自备份中的容器配置；当控制台无法读取备份时，无论该卷可能挂载在哪里，此类文件对其他角色一律拒绝。</p>
 
 <div class="callout tip"><p><b>找到正确的备份：</b>使用 <a href="/calendar">日历</a> 查看哪天运行了哪些备份，或查看作业页面的历史记录。</p></div>
 
@@ -72,6 +73,7 @@
 <p>在虚拟机备份运行中，点击客户机旁的<b>浏览文件</b>。控制台会显示其磁盘的分区和 LVM 卷，并可浏览 NTFS、ext4、XFS 和 btrfs 文件系统。<b>下载</b>勾选的文件（多个文件打包为 ZIP）或将其还原到任意代理。参见 <a href="/docs/proxmox">Proxmox VE</a>、<a href="/docs/hyperv">Hyper-V</a> 和 <a href="/docs/vmware">VMware ESXi</a>。 恢复到代理上的文件会保留其在虚拟机中的 Unix 权限（ext4、XFS、btrfs），因此恢复的机密文件（如 <code>/etc/shadow</code>）仍然是私有的；在 Linux 上，来自 NTFS 卷的文件只有其所有者可以读取。还原到 Windows 代理上时，来自 Linux 来宾（ext4、XFS、btrfs）的含 <code>:</code> 的名称会被跳过并列出：Windows 会把冒号后的部分当作另一个文件的流来读取。NTFS 备用数据流会作为流还原。从 NTFS 卷还原到 Windows 代理时，会恢复隐藏、只读和系统属性（在 Linux 和 macOS 上，只读文件会失去写权限）。符号链接和联接点（junction）不会被还原：它们以空文件或空文件夹的形式还原，运行结果会在一条警告中列出它们（代理 0.64 及更高版本）。与磁盘映像一样，下载需要输入密码或双因素代码。</p>
 <p>客户机中的稀疏文件还原后仍是稀疏文件：连续的零不会被写入，因此像 <code>/var/log/lastlog</code> 这样表观大小可达数 TB 的文件只占用其数据所需的空间。在 Windows 代理上，只有包含至少 64 MiB 连续零的文件才会被标记为稀疏文件（Hyper-V 拒绝稀疏虚拟磁盘）；其他文件会被完整写入。</p>
 <p id="btrfs"><b>btrfs</b> 的显示方式与挂载顶层子卷时相同：子卷和快照在其链接的位置显示为文件夹（在快照中，原始子卷内的子卷是一个空文件夹，与 Linux 中一样）。用 zstd、LZO 或 zlib 压缩的文件与其他文件一样读取。只能浏览单个磁盘上的 btrfs：对于分布在多个磁盘上的文件系统（btrfs RAID 或添加的设备），控制台会显示错误；请通过即时恢复启动虚拟机，然后从中复制文件。</p>
+<p id="bitlocker"><b>BitLocker</b>：用 BitLocker 加密的分区（包括 Windows 11 常默认开启的设备加密以及 BitLocker To Go）在虚拟机备份中只有加密数据。控制台将其显示为<i>已用 BitLocker 加密</i>，无法列出其中的文件：请还原整个虚拟机或磁盘，或用机器内的代理备份这些文件。以加密状态备份的磁盘映像分区（直接读取而非通过卷影副本）同样如此。</p>
 
 <h2>还原整台机器</h2>
 <ul>
@@ -90,12 +92,12 @@
   <li id="winpe"><b>Windows 恢复 ISO</b>——Windows PE 不允许再分发，因此需要在任意 Windows 10/11 或 Server PC 上构建一次：
     <ol>
       <li><b>最简单的方法：</b>在<a href="/recovery">恢复介质</a>页面下载 <b>Windows 恢复工具包</b>（<code>backupzit-recovery-kit-windows.zip</code>），解压后将 <code>recovery.json</code> 放入其文件夹，然后双击 <code>Build recovery ISO.cmd</code>：如有需要，它会（确认后）安装 Microsoft 的 Windows ADK，并将 <code>backupzit-recovery.iso</code> 写入该文件夹。手动方式：</li>
-      <li>从 Microsoft 安装免费的 <b>Windows ADK</b>（功能 <i>Deployment Tools</i>）和 <b>Windows PE 加载项</b>。</li>
-      <li>从发布中下载 <code>build-winpe.ps1</code>（位于代理软件包旁），并从装有代理的机器的 <code>C:\Program Files\backupzit Agent</code> 中取得 <code>backupzit-agent.exe</code>。</li>
+      <li>安装免费的 <b>Windows ADK</b>（功能 <i>Deployment Tools</i>）和 <b>Windows PE 加载项</b>。它们不是可以启用的 Windows 功能：两者都需要从 Microsoft 分别下载，见页面 <a href="https://learn.microsoft.com/windows-hardware/get-started/adk-install" rel="noopener">Download and install the Windows ADK</a>（先安装 ADK，再安装同一版本的加载项）。</li>
+      <li>从发布中（位于代理软件包旁）或 <a href="https://github.com/Max-Zit/backupzit/blob/main/packaging/winpe/build-winpe.ps1" rel="noopener">GitHub</a> 下载 <code>build-winpe.ps1</code>，并从装有代理的机器的 <code>C:\Program Files\backupzit Agent</code> 中取得 <code>backupzit-agent.exe</code>。</li>
       <li>在管理员 PowerShell 中运行：<code>.\build-winpe.ps1 -AgentExe .\backupzit-agent.exe -Out .\backupzit-recovery.iso</code>。添加 <code>-DriverDir C:\Drivers</code> 以包含存储或网络驱动程序（例如 Proxmox 虚拟机的 VirtIO），添加 <code>-RecoveryJson .\recovery.json</code> 使其无需输入即可连接。<code>-IncludeHostDrivers</code> 会加入构建 ISO 的电脑的存储、磁盘控制器和网络驱动程序（例如笔记本电脑上的 Intel RST/VMD），<code>-BaseWim</code> 以另一个 Windows PE 映像为基础构建，例如带 Wi-Fi 的 <code>winre.wim</code>，<code>-UsbDrive F: -Force</code> 还会把介质直接写入该 U 盘（其上的所有内容都会被清除）。</li>
       <li>启动时，ISO 会在每个驱动器上查找 <code>\backupzit\recovery.json</code>。找到时，恢复代理会连接到此控制台，并从这里启动还原，因此现场人员只需从 U 盘启动。找不到时，会打开图形化恢复程序（安装在代理旁边的 <code>backupzit-recovery.exe</code>）：还原磁盘映像或单个分区（也可还原到更小或更大的磁盘）、修复启动、加载驱动程序。在介质的命令提示符中可以启动另一个（<code>backupzit-recovery</code> 或 <code>backupzit-agent recovery</code>）。使用 <code>-AccessPackage .\backupzit.bzaccess</code>（在<a href="/recovery">恢复介质</a>中创建）时，该程序无需此控制台即可打开备份，只需要密码短语。密码短语需要包含三类字符共 12 个（两类则 16 个，一类则 20 个），常见密码会被拒绝；页面会提供一个生成的密码短语，在 QWERTY、QWERTZ 和 AZERTY 键盘上输入方式相同。</li>
       <li>程序会在计算机的驱动器上查找备份和访问包；其他位置（文件夹、<code>smb://</code>、<code>sftp://</code>、<code>s3://</code>…）请连同<i>存储库密码或恢复密钥</i>（见<b>恢复单</b>）以及存储的用户名和密码一起输入。<i>网络…</i>用于设置网络适配器的地址（DHCP 或静态）；<i>驱动程序</i>用于加载缺少的磁盘或网络驱动程序。写入之前可以<i>先完整读取并检查备份</i>，<i>为新硬件做准备</i>加上<i>附加驱动程序（文件夹）</i>的作用与控制台中的<i>还原到不同硬件</i>相同（参见 <a href="/docs/images">磁盘映像</a>）。在<i>分区表</i>中还可以转换磁盘：<i>GPT (UEFI)</i> 会添加 EFI 系统分区和 MSR 分区，<i>MBR (BIOS)</i> 会把 Windows 分区设为活动分区，并按计算机的固件写入启动文件，因此 BIOS 机器可以还原到 UEFI 计算机上，反之亦然。<i>修复启动</i>会重新写入已安装 Windows 的启动文件（<i>启动文件适用于</i>：此计算机、UEFI、BIOS 或两者），还可以在启动时加载磁盘控制器驱动程序、将系统分区设为活动分区、将 Windows 启动代码写入 MBR（后两项仅适用于 MBR 磁盘）；被 BitLocker 锁定的驱动器先在那里用<i>解锁 BitLocker 驱动器…</i>和 48 位恢复密钥解锁。</li>
-      <li>Windows PE 的语言和键盘与时区一样，取自创建 ISO 的电脑（<code>-Language de-de</code>、<code>-KeyboardLayout</code> 和 <code>-TimeZone</code> 可选择其他设置），因此服务器地址或密码短语的输入方式与那台电脑上相同。恢复程序和代理的控制台模式支持控制台的 14 种语言，并使用介质的语言。<code>-NoUi</code> 只包含控制台代理。介质的 <code>\backupzit\</code> 中带有许可证文本和 <code>SOURCE-CODE.txt</code>。</li>
+      <li>Windows PE 的语言和键盘与时区一样，取自创建 ISO 的电脑（<code>-Language de-de</code>、<code>-KeyboardLayout</code> 和 <code>-TimeZone</code> 可选择其他设置），因此服务器地址或密码短语的输入方式与那台电脑上相同。恢复程序和代理的控制台模式支持控制台的 15 种语言，并使用介质的语言。<code>-NoUi</code> 只包含控制台代理。介质的 <code>\backupzit\</code> 中带有许可证文本和 <code>SOURCE-CODE.txt</code>。</li>
       <li>写入前，程序会按大小、型号、序列号和分区表 ID 再次检查目标磁盘：在此期间获得所选编号的磁盘（例如重新插入的 USB 磁盘）会被拒绝，存放备份、恢复介质和访问包的磁盘也会被拒绝。还原到原始磁盘时，如果放得下，会保留备份的布局（没有分区会扩展到空隙中）；对于更小的磁盘或在选择时，会建议使用<i>适应目标磁盘</i>。转换为 GPT 或 MBR 的磁盘不能保持脱机。如果被备份的磁盘仍在计算机中（另一块具有相同磁盘 ID 的磁盘），程序和 <code>image-restore</code> 会在写入前发出警告：只要两块磁盘都在，Windows 就会让副本保持脱机，因此变大的分区只有在移除旧磁盘后才能（在“磁盘管理”中）扩展；请勾选<i>让目标磁盘保持脱机</i>。如果某个分区无法缩小（例如未正常关机的副本），大小页面和关于磁盘太小的消息会说明原因。修复启动时会先将启动数据保存到另一个驱动器上的 <code>\backupzit</code>。</li>
       <li>该程序可只用键盘操作 (Tab、Enter、空格、Esc)，也能在最小 800×600 的屏幕上使用，此时页面可以滚动。摘要以红色标出将被擦除的磁盘 (编号、型号、大小)；只有输入该编号后才开始还原。没有访问包的 SFTP 位置会显示服务器的主机密钥，并在信任前询问：请与服务器上的 <code>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code> 进行比较。</li>
       <li>可选择将 ISO 复制到控制台的 <code>/var/lib/backupzit/dist</code> 目录；之后它会出现在恢复介质页面上。</li>

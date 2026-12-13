@@ -20,6 +20,18 @@ import (
 
 type QR = totp.QR
 
+// The TOTP primitives live in internal/totp; these names keep the server
+// tests (which name them as in the original implementation) working.
+const totpStep = totp.Step
+
+func newTOTPSecret() string { return totp.NewSecret() }
+
+func totpCode(secret string, counter int64) (string, error) { return totp.Code(secret, counter) }
+
+func totpVerify(secret, code string, now time.Time, lastUsed int64) (int64, bool) {
+	return totp.Verify(secret, code, now, lastUsed)
+}
+
 // ---- storage
 
 // TwoFactor is a user's second factor state.

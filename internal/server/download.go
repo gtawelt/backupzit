@@ -2,6 +2,7 @@ package server
 
 import (
 	"archive/zip"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -42,8 +43,10 @@ func setAttachment(w http.ResponseWriter, name, contentType string, size int64) 
 }
 
 // zipEntryName turns a path below the browsed folder into a safe ZIP entry
-// name: forward slashes, no leading slash, no "." or ".." parts and no
-// control characters.
+// name: forward slashes, no leading slash, no "." or ".." parts, no
+// control characters, and no drive letter in front (a Linux folder named
+// "C:" would make "C:/Windows/…" an absolute path when the ZIP is unpacked
+// on Windows; T1 pentest).
 func zipEntryName(rel string) string {
 	rel = strings.ReplaceAll(rel, `\`, "/")
 	var parts []string
@@ -62,6 +65,9 @@ func zipEntryName(rel string) string {
 	}
 	if len(parts) == 0 {
 		return "file"
+	}
+	if p := parts[0]; len(p) >= 2 && p[1] == ':' && (p[0]|0x20 >= 'a' && p[0]|0x20 <= 'z') {
+		parts[0] = p[:1] + "_" + p[2:]
 	}
 	return strings.Join(parts, "/")
 }
@@ -137,9 +143,10 @@ func (s *Server) downloadConfirmed(r *http.Request) bool {
 // fileDownloadStepUp reports whether files downloaded from the file
 // browser of a run need confirmDownload: a system backup holds a whole
 // machine, a VM backup's containers their whole root file systems (0.73
-// review M1). Files of ordinary file backups do not.
-func fileDownloadStepUp(run Run) bool {
-	return run.Kind == api.KindSystemBackup || containerFiles(run)
+// review M1), and so do copies of them (#167). Files of ordinary file
+// backups do not.
+func (s *Server) fileDownloadStepUp(ctx context.Context, run Run) bool {
+	return run.Kind == api.KindSystemBackup || containerFiles(run) || s.store.copyOfSystem(ctx, run)
 }
 
 // abortDownload ends a response whose body has started: the connection is
@@ -192,6 +199,13 @@ func (s *Server) handleImageDownload(w http.ResponseWriter, r *http.Request, _ s
 	// lists: a short (8.3) name must not get past the agent configuration
 	// check (X2).
 	entries := make([]imaging.Entry, 0, len(sel))
+	// The console's secrets: administrators only, like the file browser
+	// (0.75 review S2); a ZIP of a folder leaves them out.
+	// The system PostgreSQL only in a volume of the console's host (F1).
+	consoleConfigOK, consoleSet := mayGetConsoleConfig(r), consoleOnlySecrets
+	if !consoleConfigOK {
+		consoleSet = volumeConsoleSecrets(v)
+	}
 	for _, sp := range sel {
 		rp, err := v.RealPath(sp)
 		if err != nil {
@@ -200,6 +214,10 @@ func (s *Server) handleImageDownload(w http.ResponseWriter, r *http.Request, _ s
 		}
 		if fsutil.IsAgentConfigVolumePath(rp) {
 			redirectErr(w, r, back, errAgentConfig)
+			return
+		}
+		if !consoleConfigOK && consoleSet.isVolumePath(rp) {
+			redirectErr(w, r, back, errConsoleConfig)
 			return
 		}
 		e, err := v.Stat(rp)
@@ -256,6 +274,9 @@ func (s *Server) handleImageDownload(w http.ResponseWriter, r *http.Request, _ s
 		}
 		if fsutil.IsAgentConfigVolumePath(e.Path) {
 			return nil // left out of a folder (X2)
+		}
+		if !consoleConfigOK && consoleSet.isVolumePath(e.Path) {
+			return nil // administrators only
 		}
 		rd, _, err := v.ReadFile(e.Path)
 		if err != nil {
