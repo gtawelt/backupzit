@@ -221,6 +221,104 @@ func TestFindAccessPackagesLimits(t *testing.T) {
 	}
 }
 
+// A fully populated AccessRepo maps every backend credential field into
+// backend.Options unchanged (D-06/D-07): nothing is dropped when the
+// package is turned into a live Source.
+func TestAccessRepoSourceMapsAllBackendOptions(t *testing.T) {
+	a := AccessRepo{
+		Name: "full", Location: "s3://endpoint.example/bucket/repo", Password: "repo-secret-map", RepoID: "id-map",
+		SFTPPassword: "sftp-pw-map", SFTPHostKey: "SHA256:sftp-host-map",
+		S3AccessKey: "s3-ak-map", S3SecretKey: "s3-sk-map", S3Region: "eu-test-1",
+		SMBPassword: "smb-pw-map", SMBDomain: "DOMAINMAP",
+		AzureKey: "azure-key-map", AzureSAS: "azure-sas-map",
+		HardenedKey: "hardened-key-map", HardenedFingerprint: "SHA256:hardened-fp-map", Uploads: 7,
+	}
+	// RepoID with a non-local location: LocateLocalRepoID leaves non-local
+	// locations untouched, so Source must succeed without a local repo.
+	src, cleanup, err := a.Source(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	o := src.Options
+	cases := map[string][2]string{
+		"SFTPPassword":        {o.SFTPPassword, a.SFTPPassword},
+		"SFTPHostKey":         {o.SFTPHostKey, a.SFTPHostKey},
+		"S3AccessKey":         {o.S3AccessKey, a.S3AccessKey},
+		"S3SecretKey":         {o.S3SecretKey, a.S3SecretKey},
+		"S3Region":            {o.S3Region, a.S3Region},
+		"SMBPassword":         {o.SMBPassword, a.SMBPassword},
+		"SMBDomain":           {o.SMBDomain, a.SMBDomain},
+		"AzureKey":            {o.AzureKey, a.AzureKey},
+		"AzureSAS":            {o.AzureSAS, a.AzureSAS},
+		"HardenedKey":         {o.HardenedKey, a.HardenedKey},
+		"HardenedFingerprint": {o.HardenedFingerprint, a.HardenedFingerprint},
+	}
+	for name, gotWant := range cases {
+		if gotWant[0] != gotWant[1] {
+			t.Errorf("Options.%s = %q, want %q", name, gotWant[0], gotWant[1])
+		}
+	}
+	if o.Uploads != a.Uploads {
+		t.Errorf("Options.Uploads = %d, want %d", o.Uploads, a.Uploads)
+	}
+	if src.Password != a.Password || src.RepoID != a.RepoID || src.Location != a.Location {
+		t.Errorf("Source = %+v, want Location %q Password %q RepoID %q", src, a.Location, a.Password, a.RepoID)
+	}
+	if o.SFTPKeyFile != "" {
+		t.Errorf("SFTPKeyFile = %q without an SFTP key, want empty", o.SFTPKeyFile)
+	}
+}
+
+// The SFTP key from a package is written to a temp file for the backend;
+// cleanup() must remove it again so no clear-text key copy remains (D-07,
+// T-2-08).
+func TestAccessRepoSourceSFTPKeyCleanup(t *testing.T) {
+	tempDir := t.TempDir()
+	a := AccessRepo{Name: "sftp", Location: "sftp://bz@host.example/repo", Password: "repo-pw", SFTPKey: testSFTPKey}
+	src, cleanup, err := a.Source(tempDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyFile := src.Options.SFTPKeyFile
+	if keyFile == "" {
+		t.Fatal("SFTPKeyFile empty with an SFTP key")
+	}
+	if filepath.Dir(keyFile) != tempDir {
+		t.Errorf("key file %q not under tempDir %q", keyFile, tempDir)
+	}
+	b, err := os.ReadFile(keyFile)
+	if err != nil || string(b) != testSFTPKey {
+		t.Fatalf("key file contents %q, %v", b, err)
+	}
+	cleanup()
+	if _, err := os.Stat(keyFile); !os.IsNotExist(err) {
+		t.Errorf("key file still exists after cleanup(): stat err = %v", err)
+	}
+	// cleanup is idempotent in effect: a second call must not panic.
+	cleanup()
+}
+
+// A package sealed with a generated passphrase opens again (Bestandsschutz
+// for REC-02: the format is unchanged, GeneratePassphrase feeds it).
+func TestAccessPackageRoundTripGeneratedPassphrase(t *testing.T) {
+	pass, err := GeneratePassphrase()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := SealAccessPackage(testPackage(), pass)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := OpenAccessPackage(b, pass)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Repositories) != 2 || p.Repositories[0].Password != testRepoSecret || p.Repositories[1].SFTPKey != testSFTPKey {
+		t.Errorf("decrypted %+v", p)
+	}
+}
+
 func TestAccessRepoSourceOpensRepository(t *testing.T) {
 	ctx := context.Background()
 	dir := filepath.Join(t.TempDir(), "repo")
