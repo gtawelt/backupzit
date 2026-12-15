@@ -502,14 +502,30 @@ func (l *Layout) pack(i int, off uint64) {
 	}
 }
 
+// Move sets the offset of the partition restored from image partition
+// num to offset (rounded down to whole sectors). No other partition
+// moves: a moved partition stays where the user put it, and a collision
+// is reported by Validate instead of being resolved silently. Validate
+// the layout afterwards.
+func (l *Layout) Move(num int, offset uint64) error {
+	for i := range l.Partitions {
+		if l.Partitions[i].Source == num {
+			l.Partitions[i].Offset = alignDown(offset, uint64(l.SectorSize))
+			return nil
+		}
+	}
+	return fmt.Errorf("partition %d is not in the layout", num)
+}
+
 // Resize sets the length of the partition restored from image partition
-// num (rounded down to whole sectors) and moves the partitions after it
-// so they follow directly. Validate the layout afterwards.
+// num (rounded down to whole sectors). No other partition moves: growing
+// a partition into the one after it, or past the end of the disk, is
+// reported by Validate instead of shifting the following partitions
+// silently. Validate the layout afterwards.
 func (l *Layout) Resize(num int, length uint64) error {
 	for i := range l.Partitions {
 		if l.Partitions[i].Source == num {
 			l.Partitions[i].Length = alignDown(length, uint64(l.SectorSize))
-			l.pack(i+1, alignUp(l.Partitions[i].End(), LayoutAlign))
 			return nil
 		}
 	}

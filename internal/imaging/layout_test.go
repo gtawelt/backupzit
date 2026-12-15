@@ -118,7 +118,7 @@ func TestSuggestLayoutNotResizable(t *testing.T) {
 	if l.Partitions[2].Length != img.Partitions[2].Length {
 		t.Error("partition without limits must keep its size")
 	}
-	if err := l.Resize(3, 70*gib); err != nil {
+	if err := l.Resize(3, 50*gib); err != nil {
 		t.Fatal(err)
 	}
 	if err := l.Validate(img, map[int]PartitionLimits{3: {Reason: "BitLocker"}}); err == nil {
@@ -226,12 +226,16 @@ func TestLayoutResize(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	recoveryOffset := l.Partitions[3].Offset
 	if err := l.Resize(3, 50*gib+123); err != nil {
 		t.Fatal(err)
 	}
 	checkLayout(t, img, l, lim)
-	if l.Partitions[3].Offset != alignUp(l.Partitions[2].End(), LayoutAlign) {
-		t.Error("recovery should follow the resized Windows partition")
+	if l.Partitions[3].Offset != recoveryOffset {
+		t.Error("resizing must not move the following partition")
+	}
+	if l.Partitions[2].Length != alignDown(50*gib+123, 512) {
+		t.Errorf("resized length: %d", l.Partitions[2].Length)
 	}
 	if err := l.Resize(3, 10*gib); err != nil {
 		t.Fatal(err)
@@ -289,6 +293,76 @@ func TestLayoutAddEmpty(t *testing.T) {
 	if num != -3 {
 		t.Errorf("first empty partition next to EFI/MSR: got %d, want -3", num)
 	}
+}
+
+func TestLayoutMove(t *testing.T) {
+	img := windowsGPT()
+	lim := windowsLimits(0)
+	l, err := SuggestLayout(img, 100*gib, lim, LayoutOptions{Mode: LayoutAsSource})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := make([]LayoutPartition, len(l.Partitions))
+	copy(before, l.Partitions)
+	// Move the recovery partition into the free space behind it, leaving a
+	// gap: only its offset changes (sector-aligned) and the layout still
+	// validates.
+	target := before[3].Offset + 2*gib
+	if err := l.Move(4, target+123); err != nil {
+		t.Fatal(err)
+	}
+	for i, p := range l.Partitions {
+		if p.Source == 4 {
+			if p.Offset != alignDown(target+123, 512) {
+				t.Errorf("moved offset: %d, want %d", p.Offset, alignDown(target+123, 512))
+			}
+			continue
+		}
+		if p.Offset != before[i].Offset {
+			t.Errorf("partition %d moved along: %d -> %d", p.Source, before[i].Offset, p.Offset)
+		}
+	}
+	checkLayout(t, img, l, lim)
+	// Moving the Windows partition onto the recovery partition overlaps and
+	// must not validate.
+	if err := l.Move(3, l.Partitions[3].Offset); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Validate(img, lim); err == nil {
+		t.Error("a layout with overlapping partitions must not validate")
+	}
+	// Unknown partitions fail with the same text as Resize.
+	for _, err := range []error{l.Move(7, mib), l.Resize(7, gib)} {
+		if err == nil || !strings.Contains(err.Error(), "is not in the layout") {
+			t.Errorf("unknown partition: %v", err)
+		}
+	}
+}
+
+func TestLayoutMoveThenResizeKeepsOffset(t *testing.T) {
+	img := windowsGPT()
+	lim := windowsLimits(10 * gib)
+	l, err := SuggestLayout(img, 100*gib, lim, LayoutOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Shrink the Windows partition to open a gap, move the recovery
+	// partition into that gap at a chosen offset, then resize the Windows
+	// partition again: the moved partition must stay where it was put.
+	if err := l.Resize(3, 40*gib); err != nil {
+		t.Fatal(err)
+	}
+	moved := l.Partitions[2].End() + 2*gib
+	if err := l.Move(4, moved); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Resize(3, 35*gib); err != nil {
+		t.Fatal(err)
+	}
+	if got := l.Partitions[3].Offset; got != moved {
+		t.Errorf("Resize moved the partition behind it: %d, want %d", got, moved)
+	}
+	checkLayout(t, img, l, lim)
 }
 
 func TestLayoutSectorSizeMismatch(t *testing.T) {
