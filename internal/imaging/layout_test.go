@@ -244,6 +244,53 @@ func TestLayoutResize(t *testing.T) {
 	}
 }
 
+func TestLayoutAddEmpty(t *testing.T) {
+	img := windowsGPT()
+	lim := windowsLimits(0)
+	// A bigger target leaves room behind the last partition.
+	l, err := SuggestLayout(img, 100*gib, lim, LayoutOptions{Mode: LayoutAsSource})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lastEnd := l.Partitions[len(l.Partitions)-1].End()
+	first, err := l.AddEmpty(2*gib + 123)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := l.AddEmpty(3 * gib)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first > -3 || second > -3 || first == second {
+		t.Errorf("empty partition IDs must be unique and at most -3, got %d and %d", first, second)
+	}
+	p := l.Partitions[len(l.Partitions)-2]
+	q := l.Partitions[len(l.Partitions)-1]
+	if p.Source != first || p.Restore || p.Offset != alignUp(lastEnd, LayoutAlign) || p.Length != alignDown(2*gib+123, 512) {
+		t.Errorf("first empty partition: %+v", p)
+	}
+	if q.Source != second || q.Restore || q.Offset != p.End() {
+		t.Errorf("second empty partition: %+v", q)
+	}
+	checkLayout(t, img, l, lim)
+	if _, err := (&Layout{SectorSize: 512}).AddEmpty(gib); err == nil {
+		t.Error("AddEmpty on an empty layout must fail")
+	}
+	// With converted-layout sources (-1/-2) present, IDs still start at -3.
+	mbr := legacyMBR()
+	ml, err := SuggestLayout(mbr, 80*gib, map[int]PartitionLimits{2: {Resizable: true, MinSize: 20 * gib}}, LayoutOptions{Style: StyleGPT})
+	if err != nil {
+		t.Fatal(err)
+	}
+	num, err := ml.AddEmpty(gib)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if num != -3 {
+		t.Errorf("first empty partition next to EFI/MSR: got %d, want -3", num)
+	}
+}
+
 func TestLayoutSectorSizeMismatch(t *testing.T) {
 	img := windowsGPT()
 	l, _ := SuggestLayout(img, 60*gib, nil, LayoutOptions{Mode: LayoutAsSource})

@@ -84,7 +84,9 @@ const (
 // LayoutPartition is one partition of a target layout.
 type LayoutPartition struct {
 	// Source is the number of the partition in the disk image, or
-	// SourceNewEFI / SourceNewMSR for a partition the restore creates.
+	// SourceNewEFI / SourceNewMSR for a partition the restore creates,
+	// or a negative number <= -3 for an empty partition the user added
+	// (see AddEmpty).
 	Source int    `json:"source"`
 	Offset uint64 `json:"offset"`
 	Length uint64 `json:"length"`
@@ -258,6 +260,13 @@ func layoutSource(img *repo.DiskImage, lp LayoutPartition) *repo.PartitionImage 
 		return &repo.PartitionImage{Number: SourceNewEFI, Offset: lp.Offset, Length: NewEFISize, GPTType: GPTTypeEFI, MBRType: 0xEF, FileSystem: "FAT32", Name: "EFI system partition"}
 	case SourceNewMSR:
 		return &repo.PartitionImage{Number: SourceNewMSR, Offset: lp.Offset, Length: NewMSRSize, GPTType: GPTTypeMSR, Name: "Microsoft reserved partition"}
+	}
+	if lp.Source <= -3 {
+		// An empty partition added by the user: created without contents
+		// (Restore stays false) and without a file system. Both type
+		// fields are set so the entry works in either table style: GPT
+		// uses GPTTypeBasicData, MBR uses 0x07.
+		return &repo.PartitionImage{Number: lp.Source, Offset: lp.Offset, Length: lp.Length, GPTType: GPTTypeBasicData, MBRType: 0x07}
 	}
 	return findPartition(img, lp.Source)
 }
@@ -505,6 +514,41 @@ func (l *Layout) Resize(num int, length uint64) error {
 		}
 	}
 	return fmt.Errorf("partition %d is not in the layout", num)
+}
+
+// AddEmpty appends a new empty partition of length bytes (rounded down
+// to whole sectors) after the last partition of the layout and returns
+// its Source number. The number is unique and negative (at most -3, so
+// it never collides with SourceNewEFI/SourceNewMSR or a number already
+// in use): the smallest Source in the layout minus one, capped at -3.
+// The partition is created empty (Restore=false); formatting it is left
+// to the restored operating system.
+func (l *Layout) AddEmpty(length uint64) (int, error) {
+	if len(l.Partitions) == 0 {
+		return 0, errors.New("cannot add a partition to an empty layout")
+	}
+	id := l.Partitions[0].Source
+	end := l.Partitions[0].End()
+	for _, lp := range l.Partitions[1:] {
+		if lp.Source < id {
+			id = lp.Source
+		}
+		if lp.End() > end {
+			end = lp.End()
+		}
+	}
+	if id >= -2 {
+		id = -3
+	} else {
+		id--
+	}
+	l.Partitions = append(l.Partitions, LayoutPartition{
+		Source:  id,
+		Offset:  alignUp(end, LayoutAlign),
+		Length:  alignDown(length, uint64(l.SectorSize)),
+		Restore: false,
+	})
+	return id, nil
 }
 
 // Validate checks that the layout fits the disk, keeps the order and the

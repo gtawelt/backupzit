@@ -183,6 +183,52 @@ func TestConvertGPTToMBR(t *testing.T) {
 	}
 }
 
+func TestRestorePlanEmptyPartition(t *testing.T) {
+	img := windowsGPT()
+	l, err := SuggestLayout(img, 100*gib, windowsLimits(0), LayoutOptions{Mode: LayoutAsSource})
+	if err != nil {
+		t.Fatal(err)
+	}
+	num, err := l.AddEmpty(2 * gib)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := restorePlan(img, RestoreOptions{Layout: l})
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := plan[len(plan)-1]
+	if last.Create != num || last.Restore || last.GPTType != GPTTypeBasicData || last.Length != 2*gib {
+		t.Errorf("empty partition entry: %+v", last)
+	}
+	if last.GPTID == "" {
+		t.Error("empty partition has no GPT ID")
+	}
+	for _, w := range plan[:len(plan)-1] {
+		if w.GPTID != "" && w.GPTID == last.GPTID {
+			t.Errorf("GPT ID %s used twice", last.GPTID)
+		}
+	}
+	// On MBR the same entry carries type 0x07.
+	mbr := legacyMBR()
+	ml, err := SuggestLayout(mbr, 80*gib, map[int]PartitionLimits{2: {Resizable: true, MinSize: 20 * gib}}, LayoutOptions{Mode: LayoutAsSource})
+	if err != nil {
+		t.Fatal(err)
+	}
+	num, err = ml.AddEmpty(gib)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err = restorePlan(mbr, RestoreOptions{Layout: ml})
+	if err != nil {
+		t.Fatal(err)
+	}
+	last = plan[len(plan)-1]
+	if last.Create != num || last.Restore || last.MBRType != 0x07 {
+		t.Errorf("empty MBR partition entry: %+v", last)
+	}
+}
+
 func TestNewGUID(t *testing.T) {
 	a, err := NewGUID()
 	if err != nil {
