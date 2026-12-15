@@ -101,6 +101,7 @@ func specDisks(n int) []vmspec.Disk {
 // the description; Secure Boot with the template of the guest's OS; an
 // empty TPM on generation 2 only; fixed memory and the processor count.
 func TestRestoreSpecCreatesVM(t *testing.T) {
+	requireElevated(t)
 	for _, c := range []struct {
 		name    string
 		spec    vmspec.Spec
@@ -270,6 +271,7 @@ func TestRestoreSpecCreatesVM(t *testing.T) {
 // The folder of the VM: named after the VM in the folder chosen, the
 // configuration next to the disks (New-VM -Path adds the VM's name).
 func TestRestoreSpecFolder(t *testing.T) {
+	requireElevated(t)
 	f := &specFake{switches: "EXT:External"}
 	f.install(t)
 	folder := t.TempDir()
@@ -304,6 +306,7 @@ func TestRestoreSpecFolder(t *testing.T) {
 // folder for virtual hard disks, the configuration into its default folder
 // for VMs (no -Path).
 func TestRestoreSpecDefaultFolder(t *testing.T) {
+	requireElevated(t)
 	vhd := t.TempDir()
 	f := &specFake{switches: "VHD:" + vhd + "\r\nEXT:External"}
 	f.install(t)
@@ -381,6 +384,7 @@ func TestRestoreSpecRefuses(t *testing.T) {
 // A failed restore removes what it made and nothing else: the new VM (by
 // its Id), its disk files and its folder; a file next to it stays.
 func TestRestoreSpecCleanup(t *testing.T) {
+	requireElevated(t)
 	for _, c := range []struct {
 		name      string
 		writeErr  bool
