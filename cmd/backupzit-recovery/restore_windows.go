@@ -52,7 +52,12 @@ type wizard struct {
 	password   *walk.LineEdit
 	storUser   *walk.LineEdit
 	storPass   *walk.LineEdit
-	session    *recovery.Session
+	// Backend-specific fields (D-07): each feeds only its own backend's
+	// Options and lives only in the session, never on disk.
+	smbDomain   *walk.LineEdit
+	s3Region    *walk.LineEdit
+	sftpKeyFile *walk.LineEdit
+	session     *recovery.Session
 
 	// Snapshot.
 	snapList  *walk.ListBox
@@ -232,10 +237,16 @@ func runWizard(owner walk.Form, clone *imaging.CloneSource) {
 						dcl.LineEdit{AssignTo: &w.storUser},
 						dcl.Label{Text: t("Speicher-Passwort / S3-Geheimschlüssel:", "Storage password / S3 secret key:")},
 						dcl.LineEdit{AssignTo: &w.storPass, PasswordMode: true},
+						dcl.Label{Text: t("SMB-Domäne (nur für SMB):", "SMB domain (only for SMB):")},
+						dcl.LineEdit{AssignTo: &w.smbDomain, CueBanner: "DOMAIN"},
+						dcl.Label{Text: t("S3-Region (nur für S3):", "S3 region (only for S3):")},
+						dcl.LineEdit{AssignTo: &w.s3Region, CueBanner: "eu-central-1"},
+						dcl.Label{Text: t("SFTP-Schlüsseldatei (nur für SFTP):", "SFTP key file (only for SFTP):")},
+						dcl.LineEdit{AssignTo: &w.sftpKeyFile, CueBanner: `C:\keys\id_ed25519`},
 					},
 				},
-				muted(t("Für SMB den Benutzer in den Ort schreiben (smb://benutzer@server/freigabe) oder oben eintragen. Netzwerk einrichten: im Hauptfenster.",
-					"For SMB put the user into the location (smb://user@server/share) or enter it above. Network settings: main window.")),
+				muted(t("Für SMB den Benutzer in den Ort schreiben (smb://benutzer@server/freigabe) oder oben eintragen; die Domäne gilt nur für SMB. Die S3-Region gilt nur für S3, die SFTP-Schlüsseldatei nur für SFTP. Netzwerk einrichten: im Hauptfenster.",
+					"For SMB put the user into the location (smb://user@server/share) or enter it above; the domain is only for SMB. The S3 region is only for S3, the SFTP key file only for SFTP. Network settings: main window.")),
 			),
 			page(&pSnap,
 				dcl.Label{Text: t("Backups mit Disk-Images, das neueste zuerst:", "Backups with disk images, newest first:")},
@@ -615,13 +626,16 @@ func (w *wizard) openSource() error {
 	switch {
 	case strings.HasPrefix(loc, "smb://"):
 		src.Options.SMBPassword = pass
+		src.Options.SMBDomain = strings.TrimSpace(w.smbDomain.Text())
 		if user != "" && !strings.Contains(strings.TrimPrefix(loc, "smb://"), "@") {
 			src.Location = "smb://" + user + "@" + strings.TrimPrefix(loc, "smb://")
 		}
 	case strings.HasPrefix(loc, "sftp://"):
 		src.Options.SFTPPassword = pass
+		src.Options.SFTPKeyFile = strings.TrimSpace(w.sftpKeyFile.Text())
 	case strings.HasPrefix(loc, "s3://"):
 		src.Options.S3AccessKey, src.Options.S3SecretKey = user, pass
+		src.Options.S3Region = strings.TrimSpace(w.s3Region.Text())
 	case strings.HasPrefix(loc, "azure://"):
 		src.Options.AzureKey = pass
 	case strings.HasPrefix(loc, "hardened://"):
