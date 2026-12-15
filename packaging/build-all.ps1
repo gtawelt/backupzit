@@ -39,6 +39,10 @@ function Invoke-External {
     # einer konsolenlosen sshd-Sitzung, wenn ssh/scp seine Ausgabe direkt in eine
     # PowerShell-Variable schreibt ($x = & ssh ...). cmd-Umleitung in eine Datei
     # funktioniert und liefert den echten Exit-Code. PS 5.1-kompatibel.
+    # stdin bekommt zusaetzlich '< NUL' (sofortiges EOF): ohne das bleibt eine
+    # ssh-Sitzung zu einem long-running Remote-Kommando (z. B. build-packages.sh)
+    # auch nach dessen normalem Ende offen, weil sie auf stdin-EOF wartet
+    # (15.12.2026 live beobachtet: Pakete fertig, ssh hing noch 30 min).
     $id = [guid]::NewGuid().ToString('N')
     $tmpOut = Join-Path $env:TEMP "bzt-out-$id.txt"
     $tmpBat = Join-Path $env:TEMP "bzt-run-$id.cmd"
@@ -54,7 +58,7 @@ function Invoke-External {
     $batLines = New-Object System.Collections.ArrayList
     [void]$batLines.Add('@echo off')
     if ($WorkDir) { [void]$batLines.Add('cd /d "' + $WorkDir + '"') }
-    [void]$batLines.Add($exeQ + ' ' + $argLine + ' > "' + $tmpOut + '" 2>&1')
+    [void]$batLines.Add($exeQ + ' ' + $argLine + ' < NUL > "' + $tmpOut + '" 2>&1')
     [void]$batLines.Add('exit /b %ERRORLEVEL%')
     [IO.File]::WriteAllLines($tmpBat, [string[]]$batLines.ToArray(), (New-Object Text.UTF8Encoding($false)))
     & cmd /c $tmpBat
