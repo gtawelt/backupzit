@@ -213,7 +213,8 @@ try {
         Stop-Step
 
         Start-Step 'vm-iso'
-        $isoCmd = "mkdir -p $vmOutDir && cd $vmOutDir && (sudo -n /home/bzt/backupzit/packaging/linux-recovery/build-iso.sh '$Version' /home/bzt/backupzit/bin/linux/backupzit-agent > /tmp/bzt-iso.log 2>&1; echo EXIT:`$? >> /tmp/bzt-iso.log); tail -n 20 /tmp/bzt-iso.log; grep -qx EXIT:0 /tmp/bzt-iso.log"
+        # build-iso.sh ist im Git nicht ausfuehrbar (100644) und wird daher per sh gestartet.
+        $isoCmd = "mkdir -p $vmOutDir && cd $vmOutDir && (sudo -n sh /home/bzt/backupzit/packaging/linux-recovery/build-iso.sh '$Version' /home/bzt/backupzit/bin/linux/backupzit-agent > /tmp/bzt-iso.log 2>&1; echo EXIT:`$? >> /tmp/bzt-iso.log); tail -n 20 /tmp/bzt-iso.log; grep -qx EXIT:0 /tmp/bzt-iso.log"
         $isoRes = Invoke-External 'ssh' @('-o', 'BatchMode=yes', $vmTarget, $isoCmd)
         if ($isoRes.ExitCode -ne 0) { throw "build-iso.sh auf der VM fehlgeschlagen" }
         Stop-Step
