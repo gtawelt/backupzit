@@ -714,18 +714,22 @@ type Tile struct {
 	AssignTo    **walk.CustomWidget
 	Title, Text string
 	Icon        iconKind
-	OnClicked   func()
+	// Highlight marks the tile as the main way (the restore tile, D-09):
+	// at rest it carries an accent border on an accent-tinted face.
+	Highlight bool
+	OnClicked func()
 }
 
 type tile struct {
 	clickable
 	title, text string
 	icon        iconKind
+	highlight   bool
 }
 
 // Create creates the tile (walk declarative Widget).
 func (td Tile) Create(b *dcl.Builder) error {
-	tl := &tile{title: td.Title, text: td.Text, icon: td.Icon}
+	tl := &tile{title: td.Title, text: td.Text, icon: td.Icon, highlight: td.Highlight}
 	tl.onClick = td.OnClicked
 	if err := tl.declare(tl.paint, dcl.Size{Width: 300, Height: 112}, dcl.Size{Height: 150}).Create(b); err != nil {
 		return err
@@ -749,6 +753,9 @@ func (tl *tile) paint(c *walk.Canvas, _ walk.Rectangle) error {
 	fill(c, bgOf(w), r, 0)
 	radius := px(w, 14)
 	border, face, bw := colEdge, colCard, px(w, 1)
+	if tl.highlight && !tl.hover {
+		border, face, bw = colAccent, colAccentBg, px(w, 2)
+	}
 	if tl.hover {
 		face, border = colHover, colText
 	}

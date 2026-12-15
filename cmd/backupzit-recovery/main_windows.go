@@ -79,16 +79,18 @@ func newApp() (*app, error) {
 					dcl.Composite{
 						Layout: dcl.Grid{Columns: 2, Spacing: 16, MarginsZero: true},
 						Children: []dcl.Widget{
-							Tile{AssignTo: &a.restoreTile, Title: t("Image wiederherstellen", "Restore an image"), Text: restoreText(), Icon: iconDisk,
+							// D-09: the offline restore is the main way — first and
+							// highlighted tile; the console mode second, the clone third.
+							Tile{AssignTo: &a.restoreTile, Title: t("Image wiederherstellen", "Restore an image"), Text: restoreText(), Icon: iconDisk, Highlight: true,
 								OnClicked: func() { runRestoreWizard(a.mw) }},
+							Tile{Title: t("Mit Konsole verbinden", "Connect to the console"), Text: t("Wiederherstellung aus der BackupZit-Konsole steuern", "Run the restore from the BackupZit console"), Icon: iconScreen,
+								OnClicked: func() { startConsoleMode(a.mw) }},
 							Tile{AssignTo: &a.cloneTile, Title: t("Disk klonen", "Clone a disk"), Text: cloneText(), Icon: iconDisk,
 								OnClicked: func() { runCloneWizard(a.mw) }},
 							Tile{AssignTo: &a.bootTile, Title: t("Boot reparieren", "Repair boot"), Text: bootText(), Icon: iconPower,
 								OnClicked: func() { runBootRepair(a.mw) }},
 							Tile{AssignTo: &a.driversTile, Title: t("Treiber", "Drivers"), Text: driversText(), Icon: iconChip,
 								OnClicked: func() { runDrivers(a.mw) }},
-							Tile{Title: t("Mit Konsole verbinden", "Connect to the console"), Text: t("Wiederherstellung aus der BackupZit-Konsole steuern", "Run the restore from the BackupZit console"), Icon: iconScreen,
-								OnClicked: func() { startConsoleMode(a.mw) }},
 						},
 					},
 					dcl.VSpacer{},

@@ -92,11 +92,21 @@ func TestMainWindowKeyboardAndHover(t *testing.T) {
 					stops = append(stops, h)
 				}
 			}
-			if len(stops) != 4 {
-				return fmt.Errorf("%d tiles with a tab stop, want 4", len(stops))
+			if len(stops) != 5 {
+				return fmt.Errorf("%d tiles with a tab stop, want 5", len(stops))
 			}
+			// Tile handles by their window text (their title): the dialog
+			// checks below must not depend on the enumeration order.
+			tileByTitle := map[string]win.HWND{}
+			for _, h := range stops {
+				tileByTitle[windowText(h)] = h
+			}
+			// D-09 tile order: Restore (highlighted) first, console second,
+			// clone third, then boot repair and drivers. The Tab order below
+			// pins it; the highlight itself is only visible, so the smoke
+			// test (02-SMOKE-TEST.md) covers it.
 
-			// Tab walks the tiles, then the five footer buttons, and wraps.
+			// Tab walks the tiles in D-09 order, then the five footer buttons, and wraps.
 			onUI(a.mw, func() { win.SetFocus(stops[0]) })
 			var order []string
 			for range 10 {
@@ -118,7 +128,7 @@ func TestMainWindowKeyboardAndHover(t *testing.T) {
 					break
 				}
 			}
-			want := []string{"Boot reparieren", "Treiber", "Mit Konsole verbinden", "Netzwerk…", "Eingabeaufforderung", "Notepad", "Neu starten", "Herunterfahren", "Image wiederherstellen"}
+			want := []string{"Mit Konsole verbinden", "Disk klonen", "Boot reparieren", "Treiber", "Netzwerk…", "Eingabeaufforderung", "Notepad", "Neu starten", "Herunterfahren", "Image wiederherstellen"}
 			if fmt.Sprint(order) != fmt.Sprint(want) {
 				return fmt.Errorf("tab order %q, want %q", order, want)
 			}
@@ -129,7 +139,7 @@ func TestMainWindowKeyboardAndHover(t *testing.T) {
 				tile  win.HWND
 				key   uintptr
 				title string
-			}{{stops[1], win.VK_RETURN, "Boot reparieren"}, {stops[2], win.VK_SPACE, "Treiber"}} {
+			}{{tileByTitle["Boot reparieren"], win.VK_RETURN, "Boot reparieren"}, {tileByTitle["Treiber"], win.VK_SPACE, "Treiber"}} {
 				onUI(a.mw, func() { win.SetFocus(c.tile) })
 				win.PostMessage(c.tile, win.WM_KEYDOWN, c.key, 1)
 				win.PostMessage(c.tile, win.WM_KEYUP, c.key, 1|3<<30)
@@ -151,7 +161,7 @@ func TestMainWindowKeyboardAndHover(t *testing.T) {
 
 			// Moving the mouse over a tile and away again switches its
 			// accent border on and off.
-			tile := stops[3]
+			tile := tileByTitle["Treiber"]
 			onUI(a.mw, func() { win.SetFocus(buttonWithText(mw, "Notepad")) })
 			// The mouse is not really there, so Windows reports it leaving
 			// right away; record what the tile was told.
