@@ -130,10 +130,26 @@ type LayoutOptions struct {
 	// DropOthers leaves partitions that are not restored out of the
 	// layout instead of creating them empty.
 	DropOthers bool
-	// Style converts the partition table ("gpt" or "mbr"); empty keeps the
-	// image's. MBR to GPT adds an EFI system partition and an MSR; GPT to
-	// MBR leaves them out and makes the Windows partition active.
+	// Style converts the partition table ("gpt" or "mbr"); empty applies
+	// the automatic style rule (see Firmware and TargetEmpty): the
+	// image's style is kept unless the target size or the firmware force
+	// a conversion, and a forced conversion that fails is an error, not
+	// a silent fall back to the image's style. An explicit Style always
+	// wins over the automatic rule. MBR to GPT adds an EFI system
+	// partition and an MSR; GPT to MBR leaves them out and makes the
+	// Windows partition active.
 	Style string
+	// Firmware is the firmware of the machine the disk will start on
+	// (FirmwareUEFI or FirmwareBIOS); empty means unknown. It only
+	// feeds the automatic style rule when Style is empty: BIOS forces
+	// MBR (Windows started from BIOS cannot boot from GPT), UEFI forces
+	// GPT only on an empty target disk (UEFI also starts from MBR, so
+	// other restores keep the image's style).
+	Firmware string
+	// TargetEmpty tells whether the target disk has no partition table
+	// and no partitions. It only feeds the automatic style rule when
+	// Style is empty.
+	TargetEmpty bool
 	// WindowsPartition is the image partition with Windows (see
 	// HasWindows); it becomes active when converting to MBR. 0: the
 	// largest restored NTFS partition.
@@ -313,10 +329,15 @@ func SuggestLayout(img *repo.DiskImage, diskSize uint64, limits map[int]Partitio
 	if len(l.Partitions) == 0 {
 		return nil, errors.New("no partitions to restore")
 	}
-	if opts.Style != "" && opts.Style != img.Style {
+	style, err := autoStyle(img, diskSize, opts)
+	if err != nil {
+		return nil, err
+	}
+	if style != img.Style {
 		if opts.Mode == LayoutAsSource {
 			return nil, errors.New("converting the partition style needs a fitted layout")
 		}
+		opts.Style = style
 		if err := l.convert(img, opts); err != nil {
 			return nil, err
 		}
@@ -328,6 +349,34 @@ func SuggestLayout(img *repo.DiskImage, diskSize uint64, limits map[int]Partitio
 		return nil, err
 	}
 	return l, l.Validate(img, limits)
+}
+
+// autoStyle picks the partition table style of a suggested layout. An
+// explicit Style wins. Otherwise the image's style is kept, unless the
+// target size or the firmware force a conversion: a disk beyond what
+// MBR can address forces GPT, BIOS firmware forces MBR, and UEFI on an
+// empty target disk forces GPT. Conflicting forces (BIOS on an
+// oversized disk) are an error: the layout is then impossible in both
+// styles, and silently keeping the image's style would produce a disk
+// that cannot hold the partitions or cannot boot.
+func autoStyle(img *repo.DiskImage, diskSize uint64, opts LayoutOptions) (string, error) {
+	if opts.Style != "" {
+		return opts.Style, nil
+	}
+	forcesGPT := diskSize > uint64(mbrMaxSectors)*uint64(img.SectorSize)
+	forcesMBR := opts.Firmware == FirmwareBIOS
+	if forcesGPT && forcesMBR {
+		return "", fmt.Errorf("the target disk of %d bytes is larger than an MBR partition table can address, but the BIOS firmware cannot start Windows from a GPT disk; use a smaller disk or UEFI firmware", diskSize)
+	}
+	switch {
+	case forcesGPT:
+		return StyleGPT, nil
+	case forcesMBR:
+		return StyleMBR, nil
+	case opts.Firmware == FirmwareUEFI && opts.TargetEmpty:
+		return StyleGPT, nil
+	}
+	return img.Style, nil
 }
 
 // convert changes the layout to another partition table style.
@@ -567,6 +616,31 @@ func (l *Layout) AddEmpty(length uint64) (int, error) {
 	return id, nil
 }
 
+// Drop removes the partition restored from image partition num from the
+// layout entirely. That is stricter than setting Restore=false, which
+// keeps the partition in the layout and creates it empty on the target
+// disk. Validate the layout afterwards (dropping the only Windows
+// partition fails validation).
+func (l *Layout) Drop(num int) error {
+	for i := range l.Partitions {
+		if l.Partitions[i].Source == num {
+			l.Partitions[i] = LayoutPartition{}
+			l.Partitions = append(l.Partitions[:i], l.Partitions[i+1:]...)
+			return nil
+		}
+	}
+	return fmt.Errorf("partition %d is not in the layout", num)
+}
+
+// looksLikeWindows reports whether p could hold the Windows installation
+// of the image. Validate has no repository handle to run HasWindows (the
+// exact check, which reads the SYSTEM hive), so it uses the same
+// candidate rule convert falls back to: a backed-up NTFS partition that
+// does not keep its size by type (EFI, MSR, recovery).
+func looksLikeWindows(p *repo.PartitionImage) bool {
+	return p != nil && p.Included && strings.EqualFold(p.FileSystem, "NTFS") && !FixedSizeKind(p)
+}
+
 // Validate checks that the layout fits the disk, keeps the order and the
 // limits of each partition and can be written in its partition style.
 func (l *Layout) Validate(img *repo.DiskImage, limits map[int]PartitionLimits) error {
@@ -619,6 +693,29 @@ func (l *Layout) Validate(img *repo.DiskImage, limits map[int]PartitionLimits) e
 			return fmt.Errorf("partition %d cannot be resized: %s", lp.Source, why)
 		case lp.Length < lim.Min(src):
 			return &MinSizeError{Partition: lp.Source, Min: lim.Min(src), Length: lp.Length, Limits: lim}
+		}
+	}
+	// Fail closed when the image holds a Windows partition but none is
+	// left in the layout (e.g. it was dropped with Drop): the target disk
+	// could not start Windows. A partition that stays in the layout with
+	// Restore=false counts as present; it is created empty.
+	imageHasWindows := false
+	for i := range img.Partitions {
+		if looksLikeWindows(&img.Partitions[i]) {
+			imageHasWindows = true
+			break
+		}
+	}
+	if imageHasWindows {
+		layoutHasWindows := false
+		for _, lp := range l.Partitions {
+			if looksLikeWindows(findPartition(img, lp.Source)) {
+				layoutHasWindows = true
+				break
+			}
+		}
+		if !layoutHasWindows {
+			return errors.New("the layout has no Windows partition: the image contains one, but none is left in the layout")
 		}
 	}
 	if last > end {

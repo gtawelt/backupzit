@@ -365,6 +365,177 @@ func TestLayoutMoveThenResizeKeepsOffset(t *testing.T) {
 	checkLayout(t, img, l, lim)
 }
 
+func TestLayoutDrop(t *testing.T) {
+	img := windowsGPT()
+	lim := windowsLimits(0)
+	l, err := SuggestLayout(img, 60*gib, lim, LayoutOptions{Mode: LayoutAsSource})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Drop(4); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range l.Partitions {
+		if p.Source == 4 {
+			t.Errorf("partition 4 still in the layout: %+v", l.Partitions)
+		}
+	}
+	if err := l.Drop(4); err == nil || !strings.Contains(err.Error(), "is not in the layout") {
+		t.Errorf("second drop: %v", err)
+	}
+	checkLayout(t, img, l, lim)
+}
+
+func TestLayoutDropWindowsFailsClosed(t *testing.T) {
+	img := windowsGPT()
+	lim := windowsLimits(0)
+	l, err := SuggestLayout(img, 60*gib, lim, LayoutOptions{Mode: LayoutAsSource})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Drop(3); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Validate(img, lim); err == nil || !strings.Contains(err.Error(), "no Windows partition") {
+		t.Errorf("dropping the Windows partition: got %v, want a 'no Windows partition' error", err)
+	}
+	// The same partition left in the layout with Restore=false (created
+	// empty) still validates: Drop is stricter than not restoring.
+	l2, err := SuggestLayout(img, 60*gib, lim, LayoutOptions{Mode: LayoutAsSource})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range l2.Partitions {
+		if l2.Partitions[i].Source == 3 {
+			l2.Partitions[i].Restore = false
+		}
+	}
+	checkLayout(t, img, l2, lim)
+}
+
+func TestSuggestLayoutAutoStyleKeepsImageStyle(t *testing.T) {
+	gpt := windowsGPT()
+	l, err := SuggestLayout(gpt, 60*gib, windowsLimits(0), LayoutOptions{Mode: LayoutAsSource})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.Style != StyleGPT {
+		t.Errorf("GPT image with unknown firmware: got %q", l.Style)
+	}
+	mbr := legacyMBR()
+	l, err = SuggestLayout(mbr, 60*gib, map[int]PartitionLimits{2: {Resizable: true, MinSize: 10 * gib}}, LayoutOptions{Mode: LayoutAsSource})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.Style != StyleMBR {
+		t.Errorf("MBR image with unknown firmware and non-empty target: got %q", l.Style)
+	}
+	// UEFI without an empty target does not convert either.
+	l, err = SuggestLayout(mbr, 60*gib, map[int]PartitionLimits{2: {Resizable: true, MinSize: 10 * gib}}, LayoutOptions{Firmware: FirmwareUEFI})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.Style != StyleMBR {
+		t.Errorf("MBR image, UEFI, non-empty target: got %q", l.Style)
+	}
+}
+
+func TestSuggestLayoutAutoStyleUEFIEmptyTarget(t *testing.T) {
+	mbr := legacyMBR()
+	lim := map[int]PartitionLimits{2: {Resizable: true, MinSize: 20 * gib}}
+	l, err := SuggestLayout(mbr, 80*gib, lim, LayoutOptions{Firmware: FirmwareUEFI, TargetEmpty: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.Style != StyleGPT {
+		t.Fatalf("MBR image, UEFI, empty target: got %q", l.Style)
+	}
+	hasEFI, hasMSR := false, false
+	for _, p := range l.Partitions {
+		hasEFI = hasEFI || p.Source == SourceNewEFI
+		hasMSR = hasMSR || p.Source == SourceNewMSR
+	}
+	if !hasEFI || !hasMSR {
+		t.Errorf("converted layout lacks the new EFI/MSR partitions: %+v", l.Partitions)
+	}
+	checkLayout(t, mbr, l, lim)
+}
+
+func TestSuggestLayoutAutoStyleBIOS(t *testing.T) {
+	gpt := windowsGPT()
+	lim := windowsLimits(10 * gib)
+	l, err := SuggestLayout(gpt, 60*gib, lim, LayoutOptions{Firmware: FirmwareBIOS})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.Style != StyleMBR {
+		t.Fatalf("GPT image, BIOS: got %q", l.Style)
+	}
+	for _, p := range l.Partitions {
+		if p.Source == SourceNewEFI || p.Source == SourceNewMSR || p.Source == 1 || p.Source == 2 {
+			t.Errorf("EFI/MSR partition kept in the MBR layout: %+v", l.Partitions)
+		}
+		if p.Source == 3 && !p.Active {
+			t.Errorf("the Windows partition is not active: %+v", l.Partitions)
+		}
+	}
+	checkLayout(t, gpt, l, lim)
+}
+
+func TestSuggestLayoutAutoStyleOversizedTarget(t *testing.T) {
+	mbr := &repo.DiskImage{Style: StyleMBR, SectorSize: 512, Partitions: []repo.PartitionImage{
+		{Number: 1, Offset: mib, Length: 500 * mib, MBRType: 0x07, Bootable: true, Included: true, FileSystem: "NTFS"},
+		{Number: 2, Offset: 501 * mib, Length: 59 * gib, MBRType: 0x07, Included: true, FileSystem: "NTFS"},
+	}}
+	lim := map[int]PartitionLimits{2: {Resizable: true, MinSize: 10 * gib}}
+	big := (uint64(1)<<32)*512 + 16*gib
+	l, err := SuggestLayout(mbr, big, lim, LayoutOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.Style != StyleGPT {
+		t.Errorf("MBR image on a disk beyond the MBR limit: got %q", l.Style)
+	}
+	checkLayout(t, mbr, l, lim)
+}
+
+func TestSuggestLayoutAutoStyleConflictsAreErrors(t *testing.T) {
+	mbr := legacyMBR()
+	lim := map[int]PartitionLimits{2: {Resizable: true, MinSize: 20 * gib}}
+	big := (uint64(1)<<32)*512 + 16*gib
+	if _, err := SuggestLayout(mbr, big, lim, LayoutOptions{Firmware: FirmwareBIOS}); err == nil {
+		t.Error("BIOS firmware on an oversized disk must be a visible error, not a silent fall back")
+	}
+	// GPT to MBR with more than four partitions fails in convert, forced
+	// (BIOS) and explicit alike.
+	many := windowsGPT()
+	for i := 5; i <= 7; i++ {
+		many.Partitions = append(many.Partitions, repo.PartitionImage{Number: i, Offset: uint64(i) * 70 * gib, Length: gib, GPTType: GPTTypeBasicData, Included: true, FileSystem: "NTFS"})
+	}
+	if _, err := SuggestLayout(many, 1024*gib, windowsLimits(10*gib), LayoutOptions{Firmware: FirmwareBIOS}); err == nil {
+		t.Error("forced GPT-to-MBR with more than 4 partitions accepted")
+	}
+	if _, err := SuggestLayout(many, 1024*gib, windowsLimits(10*gib), LayoutOptions{Style: StyleMBR}); err == nil {
+		t.Error("explicit GPT-to-MBR with more than 4 partitions accepted")
+	}
+}
+
+func TestSuggestLayoutExplicitStyleOverridesAuto(t *testing.T) {
+	mbr := legacyMBR()
+	lim := map[int]PartitionLimits{2: {Resizable: true, MinSize: 20 * gib}}
+	l, err := SuggestLayout(mbr, 80*gib, lim, LayoutOptions{Style: StyleMBR, Firmware: FirmwareUEFI, TargetEmpty: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.Style != StyleMBR {
+		t.Errorf("explicit MBR must override UEFI+empty auto-GPT: got %q", l.Style)
+	}
+	// An auto conversion obeys the same LayoutAsSource rule as an explicit one.
+	if _, err := SuggestLayout(mbr, 80*gib, lim, LayoutOptions{Firmware: FirmwareUEFI, TargetEmpty: true, Mode: LayoutAsSource}); err == nil {
+		t.Error("forced conversion with LayoutAsSource accepted")
+	}
+}
+
 func TestLayoutSectorSizeMismatch(t *testing.T) {
 	img := windowsGPT()
 	l, _ := SuggestLayout(img, 60*gib, nil, LayoutOptions{Mode: LayoutAsSource})
