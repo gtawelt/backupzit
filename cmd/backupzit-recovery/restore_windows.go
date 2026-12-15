@@ -76,12 +76,19 @@ type wizard struct {
 	// them again on the disks as they are when it starts.
 	protectPaths []string
 
-	// Layout.
-	styleBox     *walk.ComboBox
-	view         *walk.CustomWidget
-	rows         *walk.Composite
-	layoutErr    *walk.TextLabel
-	layout       *imaging.Layout
+	// Layout. The partition table style is not chosen here (D-15): the
+	// pipeline picks it by its automatic rule; styleLabel only shows
+	// the style of the proposed layout.
+	styleLabel  *walk.Label
+	addEmptyBtn *flatButton
+	view        *walk.CustomWidget
+	rows        *walk.Composite
+	layoutErr   *walk.TextLabel
+	layout      *imaging.Layout
+	// layoutEdited marks that the user changed the proposed layout by
+	// hand (size, offset, delete, add, restore tick): a new proposal
+	// must not silently overwrite it (D-14).
+	layoutEdited bool
 	limits       map[int]imaging.PartitionLimits
 	sizeEdit     *walk.NumberEdit
 	singleInfo   *walk.Label
@@ -294,10 +301,10 @@ func runWizard(owner walk.Form, clone *imaging.CloneSource) {
 						),
 						page(&pLayout,
 							dcl.Composite{Layout: dcl.HBox{MarginsZero: true}, Children: []dcl.Widget{
-								dcl.Label{Text: t("Partitionstabelle:", "Partition table:")},
-								dcl.ComboBox{AssignTo: &w.styleBox, Model: []string{t("wie im Backup", "as in the backup"), "GPT (UEFI)", "MBR (BIOS)"}, CurrentIndex: 0, OnCurrentIndexChanged: func() { w.makeLayout(imaging.LayoutFit) }},
-								FlatButton{Text: t("Wie im Backup", "As in the backup"), OnClicked: func() { w.makeLayout(imaging.LayoutAsSource) }},
-								FlatButton{Text: t("An Zieldisk anpassen", "Fit to the target disk"), OnClicked: func() { w.makeLayout(imaging.LayoutFit) }},
+								dcl.Label{AssignTo: &w.styleLabel},
+								FlatButton{Text: t("Wie im Backup", "As in the backup"), OnClicked: func() { w.proposeLayout(imaging.LayoutAsSource) }},
+								FlatButton{Text: t("An Zieldisk anpassen", "Fit to the target disk"), OnClicked: func() { w.proposeLayout(imaging.LayoutFit) }},
+								FlatButton{AssignTo: &w.addEmptyBtn, Text: t("Leere Partition hinzufügen", "Add empty partition"), OnClicked: w.addEmpty},
 								dcl.HSpacer{},
 							}},
 							dcl.CustomWidget{AssignTo: &w.view, MinSize: dcl.Size{Height: 130}, Paint: w.paintLayout, ClearsBackground: true, InvalidatesOnResize: true},
@@ -786,6 +793,7 @@ func (w *wizard) imageSelected() {
 	_ = w.snapInfo.SetText(b.String())
 	w.limits = nil
 	w.layout = nil
+	w.layoutEdited = false
 	w.singleSource = 0 // another backup: choose its partition again
 }
 
@@ -881,6 +889,7 @@ func (w *wizard) modeChanged() {
 		_ = w.partBox.SetCurrentIndex(0)
 	}
 	w.layout = nil
+	w.layoutEdited = false
 }
 
 func (w *wizard) checkTarget() error {
@@ -908,9 +917,47 @@ func (w *wizard) checkTarget() error {
 
 func (w *wizard) single() bool { return w.modeBox.CurrentIndex() != modeWholeDisk }
 
+// autoStyleOpts are the D-15 automatic style inputs for a proposal on
+// disk d: the firmware of this machine and whether the target has no
+// partition table yet. The probe in prepareLayoutPage and makeLayout
+// must pass the same values or they can disagree.
+func autoStyleOpts(d *imaging.Disk) (firmware string, targetEmpty bool) {
+	return imaging.DetectFirmware().Type,
+		d.Style != imaging.StyleGPT && d.Style != imaging.StyleMBR && len(d.Partitions) == 0
+}
+
+// proposeLayout makes a new layout proposal, but never silently over
+// a layout the user edited by hand (D-14): it asks first.
+func (w *wizard) proposeLayout(mode imaging.LayoutMode) {
+	if w.layoutEdited && w.layout != nil {
+		q := t("Bearbeitetes Layout durch einen neuen Vorschlag ersetzen? Ihre Änderungen gehen verloren.", "Replace the edited layout with a new proposal? Your changes will be lost.")
+		if walk.MsgBox(w.dlg, "BackupZit", q, walk.MsgBoxYesNo|walk.MsgBoxIconQuestion) != win.IDYES {
+			return
+		}
+	}
+	w.makeLayout(mode)
+}
+
+// addEmpty adds an empty partition to the layout (D-13) through the
+// imaging operation only; the GUI does no layout arithmetic (D-16).
+func (w *wizard) addEmpty() {
+	if w.layout == nil {
+		return
+	}
+	if _, err := w.layout.AddEmpty(1 << 30); err != nil {
+		_ = w.layoutErr.SetText(err.Error())
+		return
+	}
+	w.layoutEdited = true
+	w.clearRows()
+	w.buildRows()
+	w.validate()
+}
+
 func (w *wizard) prepareLayoutPage() {
 	single := w.single()
-	w.styleBox.SetEnabled(!single)
+	w.styleLabel.SetVisible(!single)
+	w.addEmptyBtn.SetVisible(!single)
 	w.rows.Parent().AsWindowBase().SetVisible(true)
 	w.singleInfo.SetVisible(single)
 	w.sizeEdit.SetVisible(single)
@@ -934,7 +981,8 @@ func (w *wizard) prepareLayoutPage() {
 		// rebuild the boot files); fit only when it does not.
 		mode := imaging.LayoutFit
 		if img, d := w.img(), w.target(); img != nil && d != nil {
-			if _, err := imaging.SuggestLayout(img, d.Size, w.limits, imaging.LayoutOptions{Mode: imaging.LayoutAsSource}); err == nil {
+			fw, empty := autoStyleOpts(d)
+			if _, err := imaging.SuggestLayout(img, d.Size, w.limits, imaging.LayoutOptions{Mode: imaging.LayoutAsSource, Firmware: fw, TargetEmpty: empty}); err == nil {
 				mode = imaging.LayoutAsSource
 			}
 		}
@@ -955,25 +1003,17 @@ func (w *wizard) makeLayout(mode imaging.LayoutMode) {
 		_ = w.view.Invalidate()
 		return
 	}
-	opts := imaging.LayoutOptions{Mode: mode}
-	switch w.styleBox.CurrentIndex() {
-	case 1:
-		opts.Style = imaging.StyleGPT
-	case 2:
-		opts.Style = imaging.StyleMBR
-	}
-	if opts.Style == img.Style {
-		opts.Style = ""
-	}
-	if opts.Style != "" {
-		opts.Mode = imaging.LayoutFit
-		if w.clone != nil {
-			opts.WindowsPartition = w.clone.WindowsPartition
-		} else {
-			for i := range img.Partitions {
-				if imaging.HasWindows(context.Background(), w.session.Repo, &img.Partitions[i]) {
-					opts.WindowsPartition = img.Partitions[i].Number
-				}
+	// No style choice (D-15, locked): Style stays empty so the
+	// automatic rule in SuggestLayout decides. The Windows partition is
+	// always named, so a forced conversion activates the right one.
+	fw, empty := autoStyleOpts(d)
+	opts := imaging.LayoutOptions{Mode: mode, Firmware: fw, TargetEmpty: empty}
+	if w.clone != nil {
+		opts.WindowsPartition = w.clone.WindowsPartition
+	} else {
+		for i := range img.Partitions {
+			if imaging.HasWindows(context.Background(), w.session.Repo, &img.Partitions[i]) {
+				opts.WindowsPartition = img.Partitions[i].Number
 			}
 		}
 	}
@@ -985,6 +1025,14 @@ func (w *wizard) makeLayout(mode imaging.LayoutMode) {
 		return
 	}
 	w.layout = l
+	w.layoutEdited = false
+	// Read-only style line (D-15): the style the automatic rule picked,
+	// and whether it converted away from the image's style.
+	styleText := tf("Partitionstabelle: %s (automatisch)", "Partition table: %s (automatic)", strings.ToUpper(l.Style))
+	if l.Style != img.Style {
+		styleText = tf("Partitionstabelle: %s (automatisch konvertiert)", "Partition table: %s (automatically converted)", strings.ToUpper(l.Style))
+	}
+	_ = w.styleLabel.SetText(styleText)
 	w.buildRows()
 	w.validate()
 }
@@ -1009,46 +1057,76 @@ func (w *wizard) buildRows() {
 		case imaging.SourceNewMSR:
 			desc = t("Neu: MSR", "New: MSR")
 		default:
-			var src *repo.PartitionImage
-			for k := range img.Partitions {
-				if img.Partitions[k].Number == lp.Source {
-					src = &img.Partitions[k]
+			if lp.Source < 0 {
+				// An empty partition added with "Add empty partition"
+				// (imaging assigns it a negative Source, at most -3).
+				desc = t("Neue leere Partition", "New empty partition")
+			} else {
+				var src *repo.PartitionImage
+				for k := range img.Partitions {
+					if img.Partitions[k].Number == lp.Source {
+						src = &img.Partitions[k]
+					}
 				}
-			}
-			desc = fmt.Sprintf("%d  %s %s %s", src.Number, strings.Join(src.MountPoints, " "), src.Label, src.FileSystem)
-			lim := w.limits[lp.Source]
-			resizable = lim.Resizable && lp.Restore
-			switch {
-			case !src.Included:
-				info = t("nicht gesichert, wird leer angelegt", "not backed up, created empty")
-			case lim.Why == imaging.ReasonBitLocker:
-				info = reasonText(lim, "")
-			case !lim.Resizable:
-				info = t("nur verschiebbar: ", "can only be moved: ") + reasonText(lim, imaging.Partition{GPTType: src.GPTType, MBRType: src.MBRType}.Kind())
-			default:
-				info = limitsInfo(lim, src)
-			}
-			if src.Included && src.BitLocker != nil && *src.BitLocker {
-				info = joinText(info, "; ", bitLockerRowText())
+				desc = fmt.Sprintf("%d  %s %s %s", src.Number, strings.Join(src.MountPoints, " "), src.Label, src.FileSystem)
+				lim := w.limits[lp.Source]
+				resizable = lim.Resizable && lp.Restore
+				switch {
+				case !src.Included:
+					info = t("nicht gesichert, wird leer angelegt", "not backed up, created empty")
+				case lim.Why == imaging.ReasonBitLocker:
+					info = reasonText(lim, "")
+				case !lim.Resizable:
+					info = t("nur verschiebbar: ", "can only be moved: ") + reasonText(lim, imaging.Partition{GPTType: src.GPTType, MBRType: src.MBRType}.Kind())
+				default:
+					info = limitsInfo(lim, src)
+				}
+				if src.Included && src.BitLocker != nil && *src.BitLocker {
+					info = joinText(info, "; ", bitLockerRowText())
+				}
 			}
 		}
 		var cb *walk.CheckBox
-		var ne *walk.NumberEdit
+		var ne, offEd *walk.NumberEdit
 		err := dcl.Composite{
 			Layout: dcl.HBox{MarginsZero: true},
 			Children: []dcl.Widget{
 				dcl.CheckBox{AssignTo: &cb, Text: t("wiederherstellen", "restore"), Checked: lp.Restore, Enabled: lp.Source > 0 && w.included(lp.Source),
 					OnCheckedChanged: func() {
 						w.layout.Partitions[idx].Restore = cb.Checked()
+						w.layoutEdited = true
 						w.validate()
 					}},
 				dcl.Label{Text: strings.TrimSpace(desc), MinSize: dcl.Size{Width: 160}, MaxSize: dcl.Size{Width: 160}},
 				dcl.NumberEdit{AssignTo: &ne, Decimals: 2, Suffix: " GiB", MinValue: 0.01, MaxValue: 1 << 20, Value: gib(lp.Length), Enabled: resizable, MinSize: dcl.Size{Width: 110}, MaxSize: dcl.Size{Width: 120},
 					OnValueChanged: func() {
 						if err := w.layout.Resize(w.layout.Partitions[idx].Source, fromGiB(ne.Value())); err == nil {
+							w.layoutEdited = true
 							w.validate()
 						}
 					}},
+				// The offset (D-13): only imaging.Move touches it, the
+				// GUI does no offset arithmetic itself (D-16).
+				dcl.NumberEdit{AssignTo: &offEd, Decimals: 2, Suffix: " GiB", MinValue: 0, MaxValue: 1 << 20, Value: gib(lp.Offset), MinSize: dcl.Size{Width: 110}, MaxSize: dcl.Size{Width: 120},
+					OnValueChanged: func() {
+						if err := w.layout.Move(w.layout.Partitions[idx].Source, fromGiB(offEd.Value())); err == nil {
+							w.layoutEdited = true
+							w.validate()
+						} else {
+							_ = w.layoutErr.SetText(err.Error())
+						}
+					}},
+				FlatButton{Text: t("Löschen", "Delete"), OnClicked: func() {
+					src := w.layout.Partitions[idx].Source
+					if err := w.layout.Drop(src); err != nil {
+						_ = w.layoutErr.SetText(err.Error())
+						return
+					}
+					w.layoutEdited = true
+					w.clearRows()
+					w.buildRows()
+					w.validate()
+				}},
 				// The reason wraps, so a long one never makes the window wider than
 				// the screen.
 				dcl.TextLabel{Text: info, StretchFactor: 1, MinSize: dcl.Size{Width: 160}},
