@@ -202,13 +202,18 @@ try {
         Stop-Step
 
         Start-Step 'vm-packages'
-        $pkgCmd = "cd /home/bzt/backupzit && NO_MSI=1 NO_PKG=1 NO_AGENT_LIST=1 sh packaging/linux/build-packages.sh '$Version'"
+        # Ausgabe der langen Remote-Schritte in eine VM-Datei umleiten und
+        # danach nur den Schwanz zurueckgeben: ein Hintergrundkind des
+        # Remote-Kommandos haelt sonst den ssh-Channel offen und der Host
+        # wartet endlos, auch wenn der Bau selbst fertig ist (beob. 15.12.2026).
+        # grep am Ende gibt den echten Exit-Status des Baus als ssh-Exitcode zurueck.
+        $pkgCmd = "cd /home/bzt/backupzit && (NO_MSI=1 NO_PKG=1 NO_AGENT_LIST=1 sh packaging/linux/build-packages.sh '$Version' > /tmp/bzt-pkg.log 2>&1; echo EXIT:`$? >> /tmp/bzt-pkg.log); tail -n 20 /tmp/bzt-pkg.log; grep -qx EXIT:0 /tmp/bzt-pkg.log"
         $pkgRes = Invoke-External 'ssh' @('-o', 'BatchMode=yes', $vmTarget, $pkgCmd)
         if ($pkgRes.ExitCode -ne 0) { throw "build-packages.sh auf der VM fehlgeschlagen" }
         Stop-Step
 
         Start-Step 'vm-iso'
-        $isoCmd = "mkdir -p $vmOutDir && cd $vmOutDir && sudo -n /home/bzt/backupzit/packaging/linux-recovery/build-iso.sh '$Version' /home/bzt/backupzit/bin/linux/backupzit-agent"
+        $isoCmd = "mkdir -p $vmOutDir && cd $vmOutDir && (sudo -n /home/bzt/backupzit/packaging/linux-recovery/build-iso.sh '$Version' /home/bzt/backupzit/bin/linux/backupzit-agent > /tmp/bzt-iso.log 2>&1; echo EXIT:`$? >> /tmp/bzt-iso.log); tail -n 20 /tmp/bzt-iso.log; grep -qx EXIT:0 /tmp/bzt-iso.log"
         $isoRes = Invoke-External 'ssh' @('-o', 'BatchMode=yes', $vmTarget, $isoCmd)
         if ($isoRes.ExitCode -ne 0) { throw "build-iso.sh auf der VM fehlgeschlagen" }
         Stop-Step
