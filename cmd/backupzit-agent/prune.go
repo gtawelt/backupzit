@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/max-zit/backupzit/internal/backend"
+	"github.com/max-zit/backupzit/internal/agent"
 	"github.com/max-zit/backupzit/internal/repo"
 )
 
@@ -18,7 +18,8 @@ import (
 // after a repair, or packs no backup uses after a backup failed on a full
 // storage, stayed for good there. The console does both for the
 // repositories it manages, and its restore points would point at
-// snapshots removed here.
+// snapshots removed here. The flows live in internal/agent (PruneFlow,
+// SnapshotRemoveFlow); this file parses and prints.
 
 // consoleNote is said by both commands: the console's records must not
 // point at snapshots that are gone.
@@ -28,41 +29,15 @@ const consoleNote = "For a repository the BackupZit console manages, remove back
 // backup, prune or check before they refuse (repair waits as long).
 var cliLockWait = time.Minute
 
-// openForRemoval opens the repository of rf for snapshot remove and prune:
-// refused on immutable storage and on a read-only view, locked (exclusive
-// unless dry) and without damaged index files.
-func openForRemoval(ctx context.Context, rf *repoFlags, dry bool) (*repo.Repository, *repo.Lock, error) {
-	if backend.ImmutableLocation(rf.location, rf.opts.S3LockDays) {
-		return nil, nil, errors.New("the repository is on immutable storage (S3 Object Lock or a hardened repository): deleting there only hides the data until its locks end; nothing was changed")
+// removalTarget builds the agent's removal target from the repo flags.
+func removalTarget(rf *repoFlags) agent.RemovalTarget {
+	return agent.RemovalTarget{
+		Location:   rf.location,
+		S3LockDays: rf.opts.S3LockDays,
+		ReadOnly:   rf.asOf != "",
+		Open:       rf.open,
+		LockWait:   cliLockWait,
 	}
-	if rf.asOf != "" {
-		return nil, nil, errors.New("--as-of opens the repository read-only: nothing can be removed from it")
-	}
-	r, err := rf.open(ctx)
-	if err != nil {
-		return nil, nil, err
-	}
-	// A bucket that locks every object itself (default retention) is
-	// immutable even without --s3-lock-days.
-	if _, days, ok, err := backend.DefaultRetentionOf(ctx, r.Backend()); ok && err == nil && days > 0 {
-		_ = r.Close()
-		return nil, nil, fmt.Errorf("the bucket locks every object for %d days (S3 Object Lock default retention): deleting there only hides the data until its locks end; nothing was changed", days)
-	}
-	lock, err := r.Lock(ctx, !dry, cliLockWait)
-	if errors.Is(err, repo.ErrLocked) {
-		_ = r.Close()
-		return nil, nil, fmt.Errorf("the repository is in use by a backup, prune or check (%v); nothing was changed, try again when it has finished", err)
-	}
-	if err != nil {
-		_ = r.Close()
-		return nil, nil, err
-	}
-	if bad := r.DamagedIndexFiles(); len(bad) > 0 {
-		_ = lock.Unlock()
-		_ = r.Close()
-		return nil, nil, fmt.Errorf("the index has %d damaged files (%s): run repair first; nothing was changed", len(bad), strings.Join(bad, ", "))
-	}
-	return r, lock, nil
 }
 
 // pruneSummary describes what a prune did or, in a dry run, would do.
@@ -131,68 +106,35 @@ func cmdSnapshotRemove(ctx context.Context, args []string) error {
 		}
 	}
 	dry := !*yes
-	r, lock, err := openForRemoval(ctx, rf, dry)
-	if err != nil {
-		return err
-	}
-	defer r.Close()
-	defer lock.Unlock()
-	// Every snapshot is found before anything is removed.
-	var sns []*repo.Snapshot
-	seen := map[repo.ID]bool{}
-	for _, ref := range fs.Args() {
-		sn, err := r.LoadSnapshot(ctx, ref)
-		if err != nil {
-			return fmt.Errorf("%w; nothing was removed", err)
-		}
-		if !seen[sn.ID] {
-			seen[sn.ID] = true
-			sns = append(sns, sn)
-		}
-	}
 	verb := "removing"
 	if dry {
 		verb = "would remove"
 	}
-	console := false
-	for _, sn := range sns {
-		job := ""
-		for _, t := range sn.Tags {
-			if strings.HasPrefix(t, "job:") {
-				job = " (made by console job " + strings.TrimPrefix(t, "job:") + ")"
-				console = true
+	res, err := agent.SnapshotRemoveFlow(ctx, removalTarget(rf), fs.Args(), dry,
+		func(m string) { fmt.Println("  " + m) },
+		func(info agent.RemovedSnapshot) {
+			job := ""
+			if info.Job != "" {
+				job = " (made by console job " + info.Job + ")"
 			}
-		}
-		fmt.Printf("%s snapshot %s of %s from %s%s\n", verb, sn.ID.Short(), sn.Hostname, sn.Time.Local().Format("2006-01-02 15:04"), job)
-	}
-	if console {
-		fmt.Println("warning:", consoleNote)
+			fmt.Printf("%s snapshot %s of %s from %s%s\n", verb, info.ShortID, info.Hostname, info.Time.Local().Format("2006-01-02 15:04"), job)
+		},
+		func(console bool) {
+			if console {
+				fmt.Println("warning:", consoleNote)
+			}
+		})
+	if err != nil {
+		return err
 	}
 	if dry {
-		ids := make([]repo.ID, 0, len(sns))
-		for _, sn := range sns {
-			ids = append(ids, sn.ID)
-		}
-		st, err := r.Prune(ctx, repo.PruneOptions{DryRun: true, Without: ids})
-		if err != nil {
-			return fmt.Errorf("work out the space: %w", err)
-		}
-		fmt.Printf("removing %d snapshots %s\n", len(sns), pruneSummary(st, true))
-		printPruneNotes(st, true)
+		fmt.Printf("removing %d snapshots %s\n", len(res.Snapshots), pruneSummary(res.Stats, true))
+		printPruneNotes(res.Stats, true)
 		fmt.Println("run again with --yes to remove them and free the space")
 		return nil
 	}
-	for i, sn := range sns {
-		if err := r.RemoveSnapshot(ctx, sn.ID); err != nil {
-			return fmt.Errorf("removed %d of %d snapshots, then: %w", i, len(sns), err)
-		}
-	}
-	st, err := r.Prune(ctx, repo.PruneOptions{Progress: func(m string) { fmt.Println("  " + m) }})
-	if err != nil {
-		return fmt.Errorf("removed %d snapshots; freeing the space failed (run prune again): %w", len(sns), err)
-	}
-	fmt.Printf("removed %d snapshots, %s\n", len(sns), pruneSummary(st, false))
-	printPruneNotes(st, false)
+	fmt.Printf("removed %d snapshots, %s\n", len(res.Snapshots), pruneSummary(res.Stats, false))
+	printPruneNotes(res.Stats, false)
 	return nil
 }
 
@@ -219,24 +161,13 @@ func cmdPrune(ctx context.Context, args []string) error {
 		return errors.New("give either --dry-run or --yes")
 	}
 	dry := !*yes
-	r, lock, err := openForRemoval(ctx, rf, dry)
-	if err != nil {
-		return err
-	}
-	defer r.Close()
-	defer lock.Unlock()
-	opts := repo.PruneOptions{DryRun: dry}
-	if !dry {
-		opts.Progress = func(m string) { fmt.Println("  " + m) }
-	}
-	st, err := r.Prune(ctx, opts)
+	st, err := agent.PruneFlow(ctx, removalTarget(rf), dry, func(m string) { fmt.Println("  " + m) })
 	if err != nil {
 		return err
 	}
 	fmt.Printf("%d snapshots, %d packs: %s\n", st.Snapshots, st.PacksTotal, pruneSummary(st, dry))
 	printPruneNotes(st, dry)
 	if dry && (st.PacksDeleted > 0 || st.PacksRepacked > 0 || st.PacksGone > 0 || st.PacksRestored > 0) {
-		// The index changes too when packs come back or leave it.
 		fmt.Println("run again with --yes to free it")
 	}
 	return nil
