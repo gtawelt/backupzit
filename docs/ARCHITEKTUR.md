@@ -25,7 +25,7 @@ Ein Paket darf nur Pakete der eigenen oder einer tieferen Schicht importieren.
 | 2 | Engine | `archiver`, `restorer`, `imaging`, `diskimg`, `checker`, `runinfo`, `apfssnap`, `instantnfs`, `vmspec` (neutrale VM-Beschreibung, nutzt `repo`) |
 | 3 | Workloads | `hyperv`, `vmware`, `vmfs`, `pve`, `m365`, `mssql`, `mysqldb`, `pgsql`, `sysbackup`, `recovery`, `update` |
 | 4 | Protokoll | `api` (Drahtformat Agent ↔ Server), `anomaly` |
-| 5 | Dienste | `agent`, `server`, `server/scheduler` (reine Scheduler-Zeitlogik), `server/retention` (reine Retention-Politik: Form->`repo.RetentionPolicy`, Vergleiche; Plan-Kern bleibt in `repo`/`agent`), `server/auditchain` (reine Audit-Hash-/Kettenlogik; `AppendAudit` mit Lock/Head bleibt in `server`) |
+| 5 | Dienste | `agent`, `server`, `server/scheduler` (reine Scheduler-Zeitlogik), `server/retention` (reine Retention-Politik: Form->`repo.RetentionPolicy`, Vergleiche; Plan-Kern bleibt in `repo`/`agent`), `server/auditchain` (reine Audit-Hash-/Kettenlogik; `AppendAudit` mit Lock/Head bleibt in `server`), `server/approvals` (reine Freigaben-Politik: `Policy`/`Expires`, Titel, `ChangeKey`, fail-closed-Lesen der fourEyes-Einstellung; Aufzeichnen/Entscheiden/Ausführen bleibt in `server`), `server/report` (reine Berichts-Periodenlogik: `ResolvePeriod`, Presets, `WeekStart`; Datenzugriff, PDF und Mail bleiben in `server`) |
 | 6 | Frontends | `cmd/*` |
 
 Zusätzliche Regeln:
@@ -70,7 +70,14 @@ Schritten:
    Funktionen zuerst, dünne Wrapper in `server`, Tick bleibt dort);
    Retention-Politik und Auditkette erledigt (`internal/server/retention`
    bzw. `internal/server/auditchain`, migrierte Tests, Wrapper/Aliase in
-   `server`; Plan-Kern in `repo`/`agent` und `AppendAudit` unverändert); die
+   `server`; Plan-Kern in `repo`/`agent` und `AppendAudit` unverändert);
+   Freigaben-Politik und Berichts-Periodenlogik erledigt
+   (`internal/server/approvals` bzw. `internal/server/report`, migrierte
+   Tests mit gepinnten Erwartungen, Wrapper/Aliase in `server`;
+   Entscheidungsschritte, `ListRunsBetween`/`BuildReport` und die
+   PDF-Erzeugung unverändert im Kern) — alle isolierten Pakete aus
+   diesem Schritt sind damit erledigt; die Web/REST-Trennung ist der
+   nächste Schritt; die
    `cmdAllowed`-Ratsche und der Größenbericht schrumpfen mit jeder
    weiteren Extraktion schrittweise nach.
 3. Web-Konsole und REST-API in Unterpakete trennen, die nur noch den Dienst-Kern
