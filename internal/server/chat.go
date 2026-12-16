@@ -61,7 +61,9 @@ func (c *ChatChannel) Validate() error {
 	default:
 		return errors.New("choose Slack, Microsoft Teams, Discord, ntfy, Gotify, Telegram or webhook")
 	}
-	if c.Kind != "webhook" {
+	// A legacy ntfy channel keeps its access token in Secret (the native
+	// form uses Token); every other non-webhook channel drops Secret.
+	if c.Kind != "webhook" && !(c.Kind == "ntfy" && c.legacyPlain()) {
 		c.Secret = ""
 	}
 	if c.Kind != "ntfy" {
@@ -74,6 +76,9 @@ func (c *ChatChannel) Validate() error {
 		c.ChatID = ""
 	}
 	if c.Kind == "ntfy" || c.Kind == "gotify" || c.Kind == "telegram" {
+		if c.legacyPlain() {
+			return c.validateLegacyPlain()
+		}
 		return c.validateNative()
 	}
 	u, err := url.Parse(c.URL)
@@ -317,6 +322,31 @@ func (c ChatChannel) legacyPlain() bool {
 		return err == nil && strings.Trim(u.Path, "/") != ""
 	}
 	return false
+}
+
+// validateLegacyPlain checks a channel stored in the fork's URL form
+// (see legacyPlain): Telegram keeps the bot URL with its chat_id query,
+// ntfy the server/topic URL (http allowed, as for native ntfy).
+func (c *ChatChannel) validateLegacyPlain() error {
+	u, err := url.Parse(c.URL)
+	if err != nil || u.Host == "" {
+		return errors.New("enter the webhook URL (https://…)")
+	}
+	switch c.Kind {
+	case "telegram":
+		if u.Scheme != "https" || u.Query().Get("chat_id") == "" {
+			return errors.New("the Telegram URL needs the chat: https://api.telegram.org/bot<token>/sendMessage?chat_id=<id>")
+		}
+	case "ntfy":
+		if u.Scheme != "https" && u.Scheme != "http" {
+			return errors.New("enter the webhook URL (https://…)")
+		}
+		topic := strings.Trim(u.Path, "/")
+		if topic == "" || strings.Contains(topic, "/") {
+			return errors.New("the ntfy URL is the topic: https://ntfy.sh/<topic>")
+		}
+	}
+	return nil
 }
 
 func postPlain(ctx context.Context, c ChatChannel, title, text, link, linkTitle string, alert bool) error {
