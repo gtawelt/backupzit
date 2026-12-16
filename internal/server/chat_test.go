@@ -119,15 +119,23 @@ func TestChatNotifications(t *testing.T) {
 		!strings.Contains(nt["message"].(string), "disk <full>") || got["/"][0].Get("Authorization") != "Bearer tk_abc" || got["/"][0].Get("X-BackupZit-Signature") != "" {
 		t.Errorf("ntfy: %v %v", nt, got["/"][0])
 	}
+	// Discord has sent the upstream embeds form since the 0.77 sync
+	// (the plain "content" form was the fork's own): the embed must
+	// still say FAILED, carry the message and the run link, and ping
+	// nobody. The description escapes "<" for Discord markdown.
 	var dc struct {
-		Content string
+		Embeds []struct {
+			Title       string
+			Description string
+			URL         string
+		}
 		Allowed struct{ Parse []string } `json:"allowed_mentions"`
 	}
 	if len(bodies["/discord"]) != 1 {
 		t.Fatalf("discord: %v", bodies["/discord"])
 	}
 	json.Unmarshal([]byte(bodies["/discord"][0]), &dc)
-	if !strings.Contains(dc.Content, "FAILED") || !strings.Contains(dc.Content, "disk <full>") || !strings.Contains(dc.Content, "https://backup.example/runs/") || len(dc.Allowed.Parse) != 0 {
+	if len(dc.Embeds) != 1 || !strings.Contains(dc.Embeds[0].Title, "FAILED") || !strings.Contains(dc.Embeds[0].Description, "disk") || !strings.Contains(dc.Embeds[0].Description, "full") || !strings.Contains(dc.Embeds[0].URL, "https://backup.example/runs/") || len(dc.Allowed.Parse) != 0 {
 		t.Errorf("discord: %v", bodies["/discord"])
 	}
 	var tg struct{ Text string }
