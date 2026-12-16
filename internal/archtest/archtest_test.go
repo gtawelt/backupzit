@@ -83,6 +83,21 @@ var forbidden = map[string][]string{
 	"cmd/backupzit-tray":   {"internal/agent", "internal/server", "internal/repo", "internal/archiver", "internal/backend"},
 }
 
+// cmdAllowed is the ratchet for the cmd/* thinness rule (docs/ARCHITEKTUR.md):
+// a cmd package may import only the module-internal packages listed here.
+// The start values are the measured import sets of 2026-12-16 (no red
+// baseline); every extraction that moves logic out of a cmd package must
+// remove the entries it makes unused, and a new import fails TestLayering.
+var cmdAllowed = map[string][]string{
+	"cmd/backupzit-agent": {"internal/agent", "internal/api", "internal/archiver", "internal/backend", "internal/checker", "internal/hardened", "internal/hyperv", "internal/imaging", "internal/imaging/ntfsresize", "internal/launchd", "internal/leftover", "internal/localipc", "internal/logfile", "internal/mssql", "internal/mysqldb", "internal/nbd", "internal/pgsql", "internal/pve", "internal/recovery", "internal/repo", "internal/restorer", "internal/sysbackup", "internal/trayhide", "internal/uilang", "internal/units", "internal/vmfs", "internal/vmware"},
+	"cmd/backupzit-recovery": {"internal/backend", "internal/imaging", "internal/recovery", "internal/repo", "internal/uilang", "internal/units", "internal/winenc"},
+	"cmd/backupzit-repo": {"internal/hardened", "internal/tlsutil"},
+	"cmd/backupzit-server": {"internal/backend", "internal/logfile", "internal/netcfg", "internal/repo", "internal/server", "internal/tlsutil", "internal/update"},
+	"cmd/backupzit-tray": {"internal/api", "internal/localipc", "internal/macperm", "internal/trayhide", "internal/units"},
+	// The icon generator imports no internal package at all.
+	"cmd/backupzit-tray/icons": {},
+}
+
 func moduleRoot(t *testing.T) (root, module string) {
 	t.Helper()
 	root, err := filepath.Abs("../..")
@@ -163,6 +178,25 @@ func TestLayering(t *testing.T) {
 			t.Errorf("%s has no layer: add it to layerOf in internal/archtest and describe it in docs/ARCHITEKTUR.md", pkg)
 			continue
 		}
+		if strings.HasPrefix(pkg, "cmd/") {
+			allowed, ok := cmdAllowed[pkg]
+			if !ok {
+				t.Errorf("%s has no cmdAllowed entry: add its current internal imports to cmdAllowed in internal/archtest and describe it in docs/ARCHITEKTUR.md", pkg)
+			} else {
+				allow := make(map[string]bool, len(allowed))
+				for _, a := range allowed {
+					allow[a] = true
+					if !deps[pkg][a] {
+						t.Errorf("%s: cmdAllowed lists %s, but it is no longer imported: remove the entry (ratchet) (see docs/ARCHITEKTUR.md)", pkg, a)
+					}
+				}
+				for dep := range deps[pkg] {
+					if !allow[dep] {
+						t.Errorf("%s must not import %s: not in cmdAllowed (cmd/* is wiring only); move the logic behind an already allowed package or extend cmdAllowed deliberately (see docs/ARCHITEKTUR.md)", pkg, dep)
+					}
+				}
+			}
+		}
 		for dep := range deps[pkg] {
 			if l >= 0 {
 				if dl, ok := layer(dep); ok && dl > l {
@@ -181,6 +215,11 @@ func TestLayering(t *testing.T) {
 			}
 		}
 	}
+	for pkg := range cmdAllowed {
+		if _, ok := deps[pkg]; !ok {
+			t.Errorf("cmdAllowed lists %s, but %s has no non-test Go files", pkg, pkg)
+		}
+	}
 	for p, l := range layerOf {
 		if l < 0 { // test-only packages
 			continue
@@ -188,5 +227,45 @@ func TestLayering(t *testing.T) {
 		if _, ok := deps["internal/"+p]; !ok {
 			t.Errorf("layerOf lists %s, but internal/%s has no non-test Go files", p, p)
 		}
+	}
+}
+
+// TestFileSizeReport reports the largest non-test Go files. It is a report
+// only and never fails: a hard size cap would break on every upstream sync
+// (see docs/ARCHITEKTUR.md). The listing is visible with go test -v.
+func TestFileSizeReport(t *testing.T) {
+	root, _ := moduleRoot(t)
+	type fileSize struct {
+		path  string
+		lines int
+	}
+	var sizes []fileSize
+	for _, top := range []string{"cmd", "internal"} {
+		err := filepath.WalkDir(filepath.Join(root, top), func(p string, d os.DirEntry, err error) error {
+			if err != nil || d.IsDir() || !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
+				return err
+			}
+			b, err := os.ReadFile(p)
+			if err != nil {
+				return err
+			}
+			rel, _ := filepath.Rel(root, p)
+			sizes = append(sizes, fileSize{filepath.ToSlash(rel), strings.Count(string(b), "\n")})
+			return nil
+		})
+		if err != nil {
+			t.Logf("file size report: walk %s: %v", top, err)
+		}
+	}
+	sort.Slice(sizes, func(i, j int) bool {
+		if sizes[i].lines != sizes[j].lines {
+			return sizes[i].lines > sizes[j].lines
+		}
+		return sizes[i].path < sizes[j].path
+	})
+	top := min(len(sizes), 20)
+	t.Logf("largest non-test Go files (report only, no size cap):")
+	for _, s := range sizes[:top] {
+		t.Logf("%6d %s", s.lines, s.path)
 	}
 }

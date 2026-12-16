@@ -39,6 +39,14 @@ Zusätzliche Regeln:
   nie direkt mit Repository oder Backend.
 - Neue Pakete müssen in `internal/archtest/archtest_test.go` (`layerOf`) einer
   Schicht zugeordnet werden.
+- `cmd/*` ist nur Wiring (Ratsche `cmdAllowed` im Archtest): Ein `cmd`-Paket darf
+  nur die dort gelisteten internen Pakete importieren. Startwert ist die
+  gemessene Ist-Importmenge je `cmd`-Paket; ein neuer Import außerhalb der
+  Liste lässt `TestLayering` scheitern (hart), eine nicht mehr genutzte
+  Listenzeile muss die Extraktion entfernen, die sie überflüssig macht.
+- Dateigrößen sind nur Bericht: `TestFileSizeReport` loggt die größten
+  Nicht-Test-Dateien (`go test -v ./internal/archtest`) und schlägt nie fehl —
+  kein harter Deckel, der bei jedem Upstream-Abgleich bräche.
 
 ## Zielbild und Fahrplan
 
