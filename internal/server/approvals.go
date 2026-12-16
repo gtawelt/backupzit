@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/max-zit/backupzit/internal/repo"
+	"github.com/max-zit/backupzit/internal/server/retention"
 )
 
 // Four-eyes approval (optional, off by default): with it on, deleting
@@ -473,13 +474,7 @@ func (s *Server) handleSettingsFourEyes(w http.ResponseWriter, r *http.Request, 
 }
 
 // shorterRetention reports whether policy cur may delete backups that old
-// keeps.
+// keeps; it delegates to retention.ShorterRetention (05-05 extraction).
 func shorterRetention(old, cur repo.RetentionPolicy) bool {
-	switch {
-	case cur.Empty():
-		return false
-	case old.Empty():
-		return true
-	}
-	return cur.KeepLast < old.KeepLast || cur.KeepDaily < old.KeepDaily || cur.KeepWeekly < old.KeepWeekly || cur.KeepMonthly < old.KeepMonthly || cur.KeepYearly < old.KeepYearly
+	return retention.ShorterRetention(old, cur)
 }
