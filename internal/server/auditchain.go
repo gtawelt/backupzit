@@ -2,9 +2,6 @@ package server
 
 import (
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +13,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/max-zit/backupzit/internal/server/auditchain"
 	"github.com/max-zit/backupzit/internal/syslogsend"
 )
 
@@ -30,21 +28,14 @@ import (
 
 const auditLock = 7342881 // pg advisory lock serialising appends
 
-// auditHash is the HMAC of an entry and the previous hash.
+// auditHash is the HMAC of an entry and the previous hash; the pure
+// chain logic lives in internal/server/auditchain (05-05 extraction).
 func auditHash(key []byte, id int64, at time.Time, user, action, detail, remote, prev string) string {
-	if key == nil {
-		key = []byte("backupzit audit chain (no secrets key)")
-	}
-	m := hmac.New(sha256.New, key)
-	fmt.Fprintf(m, "%d\n%s\n%s\n%s\n%s\n%s\n%s", id, at.UTC().Format(time.RFC3339Nano), user, action, detail, remote, prev)
-	return hex.EncodeToString(m.Sum(nil))
+	return auditchain.Hash(key, id, at, user, action, detail, remote, prev)
 }
 
 // auditHead is the newest entry of the chain, kept outside the database.
-type auditHead struct {
-	ID   int64  `json:"id"`
-	Hash string `json:"hash"`
-}
+type auditHead = auditchain.Head
 
 // AppendAudit adds an entry to the audit log and extends the chain.
 func (s *Store) AppendAudit(ctx context.Context, user, action, detail, remote string) (AuditEntry, error) {
@@ -88,19 +79,13 @@ func (s *Store) AppendAudit(ctx context.Context, user, action, detail, remote st
 }
 
 // AuditIntegrity is the result of checking the chain.
-type AuditIntegrity struct {
-	Checked time.Time
-	OK      bool
-	Entries int   // entries in the chain
-	Legacy  int   // older entries without a hash (before the chain existed)
-	BadID   int64 // first entry where the chain breaks
-	Problem string
-}
+type AuditIntegrity = auditchain.Integrity
 
 // VerifyAudit checks the whole chain and the head kept outside the
-// database.
+// database. Reading the entries (and the legacy/stray counts) stays
+// here; the chain check itself is auditchain.Verify.
 func (s *Store) VerifyAudit(ctx context.Context) AuditIntegrity {
-	res := AuditIntegrity{Checked: time.Now(), OK: true}
+	res := auditchain.Integrity{Checked: time.Now(), OK: true}
 	fail := func(id int64, format string, args ...any) AuditIntegrity {
 		res.OK, res.BadID, res.Problem = false, id, fmt.Sprintf(format, args...)
 		return res
@@ -117,36 +102,24 @@ func (s *Store) VerifyAudit(ctx context.Context) AuditIntegrity {
 	if err != nil {
 		return fail(0, "cannot read the audit log: %v", err)
 	}
-	if stray != 0 {
-		return fail(stray, "entry #%d has no hash: it was added or changed outside BackupZit", stray)
-	}
 	rows, err := s.db.Query(ctx, `SELECT id, at, username, action, detail, remote, prev_hash, hash FROM audit_log WHERE hash <> '' ORDER BY id`)
 	if err != nil {
 		return fail(0, "cannot read the audit log: %v", err)
 	}
 	defer rows.Close()
-	prev, last := "", int64(0)
+	var entries []auditchain.Entry
 	for rows.Next() {
-		var e AuditEntry
+		var e auditchain.Entry
 		if err := rows.Scan(&e.ID, &e.At, &e.Username, &e.Action, &e.Detail, &e.Remote, &e.PrevHash, &e.Hash); err != nil {
 			return fail(0, "cannot read the audit log: %v", err)
 		}
-		if e.PrevHash != prev {
-			return fail(e.ID, "entries before #%d were deleted or changed", e.ID)
-		}
-		if auditHash(s.auditKey, e.ID, e.At, e.Username, e.Action, e.Detail, e.Remote, e.PrevHash) != e.Hash {
-			return fail(e.ID, "entry #%d was changed", e.ID)
-		}
-		prev, last = e.Hash, e.ID
-		res.Entries++
+		entries = append(entries, e)
 	}
 	if err := rows.Err(); err != nil {
 		return fail(0, "cannot read the audit log: %v", err)
 	}
-	if h, ok := s.readAuditHead(); ok && (h.ID > last || (h.ID == last && h.Hash != prev)) {
-		return fail(h.ID, "the newest entries (up to #%d) were deleted", h.ID)
-	}
-	return res
+	head, headOK := s.readAuditHead()
+	return auditchain.Verify(s.auditKey, entries, head, headOK, res.Legacy, stray, res.Checked)
 }
 
 // writeAuditHead records h as the newest entry unless the file already
