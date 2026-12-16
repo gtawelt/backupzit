@@ -6,18 +6,18 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/max-zit/backupzit/internal/agent"
 	"github.com/max-zit/backupzit/internal/repo"
-	"github.com/max-zit/backupzit/internal/restorer"
 )
 
 // cmdRecover finds the finished folders of an interrupted file backup that
 // wrote no snapshot (#151) and shows them (default), restores their
 // complete files into a folder (--restore, writes nothing to the
-// repository) or adds them as one snapshot (--save).
+// repository) or adds them as one snapshot (--save). The flow lives in
+// internal/agent (RecoverFlow); this file parses, prints and locks.
 func cmdRecover(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("recover", flag.ExitOnError)
 	rf := addRepoFlags(fs)
@@ -53,38 +53,28 @@ func cmdRecover(ctx context.Context, args []string) error {
 		return err
 	}
 	defer unlock()
-
-	res, err := r.RecoverPartial(ctx, repo.RecoverOptions{Verify: *save})
+	if *save && *host == "" {
+		*host, _ = os.Hostname()
+	}
+	out, err := agent.RecoverFlow(ctx, r, agent.RecoverFlowOptions{
+		Verify: *save, Roots: roots, RestoreTo: *restoreTo, Save: *save,
+		Hostname: *host, Paths: paths, Version: version,
+	})
+	if out != nil && out.Result != nil {
+		printRecovered(out.Result)
+	}
+	if out != nil && out.Restored != nil {
+		st := out.Restored
+		fmt.Printf("restored %d files, %d dirs, %s into %s in %s\n", st.Files, st.Dirs, humanBytes(st.Bytes), *restoreTo, st.Duration.Round(time.Millisecond))
+		for _, e := range st.Errors {
+			fmt.Println("  ", e)
+		}
+	}
 	if err != nil {
 		return err
 	}
-	if len(roots) > 0 {
-		var keep []repo.RecoveredRoot
-		for _, root := range res.Roots {
-			for _, want := range roots {
-				want = strings.TrimPrefix(strings.ToLower(want), "recovered-")
-				if want != "" && strings.HasPrefix(root.Tree.String(), want) {
-					keep = append(keep, root)
-					break
-				}
-			}
-		}
-		res.Roots = keep
-	}
-	printRecovered(res)
-	switch {
-	case len(res.Roots) == 0:
-		return errors.New("no finished folders of an interrupted backup were found")
-	case *restoreTo != "":
-		return restoreRecovered(ctx, r, res, *restoreTo)
-	case *save:
-		if *host == "" {
-			*host, _ = os.Hostname()
-		}
-		sn, err := r.SaveRecovered(ctx, res, repo.SaveRecoveredOptions{Hostname: *host, Paths: paths, Version: version})
-		if err != nil {
-			return err
-		}
+	if out.Saved != nil {
+		sn := out.Saved
 		fmt.Printf("saved snapshot %s (tags %s): %d files, %s\n", sn.ID.Short(), strings.Join(sn.Tags, ", "), sn.Stats.Files, humanBytes(sn.Stats.Bytes))
 		return nil
 	}
@@ -136,42 +126,4 @@ func printRecovered(res *repo.RecoverResult) {
 			fmt.Printf("      and %d more incomplete files\n", root.IncompleteFiles-uint64(len(root.Incomplete)))
 		}
 	}
-}
-
-// restoreRecovered restores each root into dir below its real path, else
-// into dir/recovered-<id>, with the ordinary restore, leaving out the
-// incomplete files.
-func restoreRecovered(ctx context.Context, r *repo.Repository, res *repo.RecoverResult, dir string) error {
-	start := time.Now()
-	var files, dirs, bytes uint64
-	var errs []string
-	for i := range res.Roots {
-		root := &res.Roots[i]
-		target := filepath.Join(dir, root.Name)
-		if repo.PlainComps(root.Comps) {
-			// Below dir by its real path (C\Users\… or home/…).
-			target = filepath.Join(append([]string{dir}, root.Comps...)...)
-		}
-		if err := os.MkdirAll(target, 0o700); err != nil {
-			return err
-		}
-		st, err := restorer.RunDir(ctx, r, root.RootNode(), target, restorer.Options{Leave: res.Leave})
-		if st != nil {
-			files += st.Files
-			dirs += st.Dirs
-			bytes += st.Bytes
-			errs = append(errs, st.Errors...)
-		}
-		if err != nil {
-			return fmt.Errorf("%s: %w", root.Name, err)
-		}
-	}
-	fmt.Printf("restored %d files, %d dirs, %s into %s in %s\n", files, dirs, humanBytes(bytes), dir, time.Since(start).Round(time.Millisecond))
-	if len(errs) > 0 {
-		for _, e := range errs {
-			fmt.Println("  ", e)
-		}
-		return fmt.Errorf("restore finished with %d errors", len(errs))
-	}
-	return nil
 }
