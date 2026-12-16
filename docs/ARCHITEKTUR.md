@@ -25,7 +25,7 @@ Ein Paket darf nur Pakete der eigenen oder einer tieferen Schicht importieren.
 | 2 | Engine | `archiver`, `restorer`, `imaging`, `diskimg`, `checker`, `runinfo`, `apfssnap`, `instantnfs`, `vmspec` (neutrale VM-Beschreibung, nutzt `repo`) |
 | 3 | Workloads | `hyperv`, `vmware`, `vmfs`, `pve`, `m365`, `mssql`, `mysqldb`, `pgsql`, `sysbackup`, `recovery`, `update` |
 | 4 | Protokoll | `api` (Drahtformat Agent ↔ Server), `anomaly` |
-| 5 | Dienste | `agent`, `server` |
+| 5 | Dienste | `agent`, `server`, `server/scheduler` (reine Scheduler-Zeitlogik: `NextRun`, Beschreibung; Tick/Verdrahtung bleibt in `server`) |
 | 6 | Frontends | `cmd/*` |
 
 Zusätzliche Regeln:
@@ -66,6 +66,10 @@ Schritten:
 2. Logik ohne HTTP-Bezug aus `internal/server` in eigene Pakete unter der
    Dienste-Schicht herausziehen (Kandidaten: Scheduler/Kalender, Retention-Planung,
    Auditkette, Freigaben, Berichte), jeweils mit eigenen Tests.
+   Stand: Scheduler-Zeitlogik erledigt (`internal/server/scheduler`, reine
+   Funktionen zuerst, dünne Wrapper in `server`, Tick bleibt dort); die
+   `cmdAllowed`-Ratsche und der Größenbericht schrumpfen mit jeder
+   weiteren Extraktion schrittweise nach.
 3. Web-Konsole und REST-API in Unterpakete trennen, die nur noch den Dienst-Kern
    aufrufen; Web-Handler dürfen keine Store-/Repo-Logik enthalten.
 4. CLI-Befehle: Ablauflogik aus `cmd/backupzit-agent` in `internal/agent` bzw. die
