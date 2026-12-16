@@ -83,8 +83,10 @@ Schritten:
    Entscheidungsschritte, `ListRunsBetween`/`BuildReport` und die
    PDF-Erzeugung unverändert im Kern) — alle isolierten Pakete aus
    diesem Schritt sind damit erledigt; die Web/REST-Trennung folgt
-   in Schritt 3; die `cmdAllowed`-Ratsche und der Größenbericht
-   schrumpfen mit jeder weiteren Extraktion schrittweise nach.
+   in Schritt 3. Die `cmdAllowed`-Ratsche (Schritt 4) und der
+   Größenbericht bleiben als Regeln bestehen; gemessen schrumpft
+   die Ratsche erst, wenn auch die Rest-Befehle aus `cmd` wandern
+   (Stand nach Schritt 4 unten).
 3. Web-Konsole und REST-API in Unterpakete trennen, die nur noch den Dienst-Kern
    aufrufen; Web-Handler dürfen keine Store-/Repo-Logik enthalten.
    Stand: Dienst-Kern (`internal/server/core`), REST-API
@@ -101,8 +103,34 @@ Schritten:
    Server-Paket (D-04-Offenpunkt in der Inventur).
 4. CLI-Befehle: Ablauflogik aus `cmd/backupzit-agent` in `internal/agent` bzw. die
    Engine verschieben, `cmd` bleibt Argumente-Parsing und Ausgabe.
+   Stand (05-09/05-10 erledigt): Prune/Recover (`internal/agent`
+   als PruneFlow/RecoverFlow) und Image-Restore/Recovery
+   (ImageRestoreFlow, ImageIndex/OpenImageVolume, RecoveryFlow)
+   liegen in `internal/agent`; das Cmd parst, promptet und druckt
+   nur noch. Die gemessene `cmd/backupzit-agent`-Importmenge bleibt
+   27 Pakete, weil die Rest-Befehle (u. a. boot-repair, disk-clone,
+   image-backup, image-layout, partition-restore, prepare-hardware
+   sowie die generischen Befehle wie backup/check/restore/
+   system-restore) die Pakete weiter nutzen — diese Reste sind
+   D-04-Offenpunkte für eine Folgephase (Inventur O-2/O-4). Die
+   Ratsche schrumpft erst mit ihnen; kein Eintrag wächst.
 5. Recovery: gemeinsame Wiederherstellungslogik von CLI (`recovery`-Befehl) und
    GUI liegt ausschließlich in `internal/recovery`.
+   Stand (05-11 geprüft, bestätigender Abschluss ohne Umbau): Die
+   Image-Wiederherstellung läuft ausschließlich über `internal/recovery`
+   (`Source`/`Open`/`Job.Check`/`Run`/`RunClone`, Sentinel-Fehler
+   unverändert) — der Agent-Aufrufer ist `ImageRestoreFlow`, die
+   GUI nutzt dieselbe API über `cmd/backupzit-recovery` (Phase 2,
+   tabu). Ein zwischen Agent-Flows und `internal/recovery`
+   duplizierter Ablauf ist nicht belegt: `restore` ist der
+   Datei-Restore über die Engine (`restorer`), `system-restore`
+   der Linux-System-Restore über `sysbackup` (beide keine
+   Image-Logik; `internal/recovery` importiert `sysbackup` per
+   Archtest ausdrücklich nicht), und clone/partition-restore sind
+   Aufrufer von `recovery.Run`/`RunClone` mit Ablauf im Cmd.
+   Diese drei Zeilen sind D-04-Offenpunkte (Folgephase, Inventur
+   O-4); ein Umbau nach `internal/recovery` wäre verhaltens- und
+   schichtenwidrig, also unterblieben (D-04).
 
 Jeder Schritt ändert weder Repository-Format noch Verhalten und bringt seine
 Tests grün durch.
