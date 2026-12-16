@@ -26,7 +26,7 @@ func coreAgent(a Agent) core.Agent {
 		LastSeen: a.LastSeen, Recovery: a.Recovery, MaxRuns: a.MaxRuns,
 		LocalIPs: a.LocalIPs, RemoteAddr: a.RemoteAddr,
 		DisplayName: a.DisplayName, Tags: a.Tags,
-		MissingAfter: a.MissingAfter, OSFamily: a.OSFamily, UserMode: a.UserMode,
+		MissingAfter: a.MissingAfter, OSFamily: a.OSFamily, UserMode: a.UserMode, RemovedAt: a.RemovedAt,
 	}
 }
 
