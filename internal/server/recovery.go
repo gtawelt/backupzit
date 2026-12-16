@@ -83,7 +83,7 @@ func (s *Server) recoveryPageWith(w http.ResponseWriter, r *http.Request, user s
 		"ISOs": isos, "Token": token, "Expires": exp, "ServerURL": s.publicURL(r),
 		"Fingerprint": s.CertFingerprint, "Agents": rec, "OnlineISO": online,
 		"Kit": kit, "OnlineKit": onlineKit,
-		"Repos": repos, "AccessPackages": records, "StaleAccess": staleAccessPackages(records, targets),
+		"Repos": repos, "AccessPackages": records, "StaleAccess": staleAccessPackages(requestLanguage(r), records, targets),
 		"MinPassphrase": recovery.MinPassphraseLength, "MinPassphraseTwoKinds": recovery.MinPassphraseLengthTwoKinds,
 		"MinPassphraseOneKind": recovery.MinPassphraseLengthOneKind, "SuggestedPassphrase": suggested,
 	}})
