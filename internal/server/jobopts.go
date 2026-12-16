@@ -18,6 +18,7 @@ import (
 	"github.com/max-zit/backupzit/internal/hypinv"
 	"github.com/max-zit/backupzit/internal/imaging"
 	"github.com/max-zit/backupzit/internal/repo"
+	"github.com/max-zit/backupzit/internal/server/retention"
 )
 
 // JobOptions are optional settings of a job.
@@ -598,14 +599,10 @@ func sameNASServer(a, b string) bool {
 	return err1 == nil && err2 == nil && ua.Scheme == ub.Scheme && ua.Host != "" && strings.EqualFold(ua.Host, ub.Host)
 }
 
+// retentionFromForm delegates to retention.RetentionFromForm (the pure
+// policy logic lives there since the extraction in 05-05).
 func retentionFromForm(r *http.Request) repo.RetentionPolicy {
-	return repo.RetentionPolicy{
-		KeepLast:    atoiDefault(r.FormValue("keep_last")),
-		KeepDaily:   atoiDefault(r.FormValue("keep_daily")),
-		KeepWeekly:  atoiDefault(r.FormValue("keep_weekly")),
-		KeepMonthly: atoiDefault(r.FormValue("keep_monthly")),
-		KeepYearly:  atoiDefault(r.FormValue("keep_yearly")),
-	}
+	return retention.RetentionFromForm(r.FormValue)
 }
 
 func canCommands(r *http.Request) bool { return currentUser(r).Can(string(PermSettings)) }
