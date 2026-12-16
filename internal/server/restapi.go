@@ -6,12 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/max-zit/backupzit/internal/server/restapi"
 )
 
 // REST API for scripts, RMM and monitoring tools:
@@ -208,56 +208,6 @@ func (s *Server) api(perm Perm, h apiHandler) http.HandlerFunc {
 
 // JSON shapes (stable field names, independent of internal structs).
 
-type apiAgent struct {
-	ID       int64  `json:"id"`
-	Hostname string `json:"hostname"`
-	// Name is the name shown in the console (display name, else hostname).
-	Name        string     `json:"name"`
-	DisplayName string     `json:"display_name"`
-	Tags        []string   `json:"tags"`
-	OS          string     `json:"os"`
-	Version     string     `json:"version"`
-	Online      bool       `json:"online"`
-	LastSeen    *time.Time `json:"last_seen"`
-	Recovery    bool       `json:"recovery"`
-	LocalIPs    []string   `json:"local_ips"`
-	SeenFrom    string     `json:"seen_from"`
-	Enrolled    time.Time  `json:"enrolled"`
-	MaxRuns     int        `json:"max_runs"`
-	// Missing: not seen for longer than MissingAfterMinutes, the agent's
-	// own threshold (15 by default, 0 never; #84). Status.ok counts these.
-	Missing             bool `json:"missing"`
-	MissingAfterMinutes int  `json:"missing_after_minutes"`
-	// UserMode: a Linux agent run without root (#161).
-	UserMode bool `json:"user_mode"`
-}
-
-type apiJob struct {
-	ID           int64      `json:"id"`
-	Name         string     `json:"name"`
-	Kind         string     `json:"kind"`
-	AgentID      int64      `json:"agent_id"`
-	Agent        string     `json:"agent"`
-	TargetID     int64      `json:"target_id"`
-	Target       string     `json:"target"`
-	Enabled      bool       `json:"enabled"`
-	Schedule     string     `json:"schedule"`
-	NextRun      *time.Time `json:"next_run"`
-	LastStatus   string     `json:"last_status"`
-	LastFinished *time.Time `json:"last_finished"`
-	Paths        []string   `json:"paths,omitempty"`
-	SourceJobID  *int64     `json:"source_job_id,omitempty"`
-	// RetentionPaused: retention is paused after a suspicious backup (of a
-	// copy job: also while its source job's is); the job's backups remove
-	// nothing until someone reviews it in the console.
-	RetentionPaused bool `json:"retention_paused"`
-	// RPO: the objective in hours, whether it is met and the newest good
-	// backup.
-	RPOHours       int        `json:"rpo_hours,omitempty"`
-	RPOMet         *bool      `json:"rpo_met,omitempty"`
-	LastGoodBackup *time.Time `json:"last_good_backup,omitempty"`
-}
-
 type apiRun struct {
 	ID         int64           `json:"id"`
 	Kind       string          `json:"kind"`
@@ -342,28 +292,6 @@ func (s *Server) apiProgressOf(ctx context.Context, r Run) *apiProgress {
 	return p
 }
 
-func toAPIAgent(a Agent) apiAgent {
-	tags := a.Tags
-	if tags == nil {
-		tags = []string{}
-	}
-	return apiAgent{ID: a.ID, Hostname: a.Hostname, Name: a.Name(), DisplayName: a.DisplayName, Tags: tags, OS: a.OS + "/" + a.Arch, Version: a.Version, Online: a.Online(),
-		LastSeen: a.LastSeen, Recovery: a.Recovery, LocalIPs: a.LocalIPs, SeenFrom: a.RemoteAddr, Enrolled: a.EnrolledAt, MaxRuns: max(a.MaxRuns, 1),
-		Missing: a.Missing(time.Now()), MissingAfterMinutes: int(a.MissingThreshold() / time.Minute), UserMode: a.UserMode}
-}
-
-func toAPIJob(j Job) apiJob {
-	x := apiJob{ID: j.ID, Name: j.Name, Kind: j.Kind, AgentID: j.AgentID, Agent: j.Hostname, TargetID: j.TargetID, Target: j.TargetName,
-		Enabled: j.Enabled, Schedule: DescribeSchedule(j.Schedule), LastStatus: deref(j.LastStatus), LastFinished: j.LastFinished,
-		Paths: j.Paths, SourceJobID: j.SourceJobID, RetentionPaused: j.RetentionHold}
-	if j.Enabled {
-		if n := NextRun(j.Schedule, time.Now()); !n.IsZero() {
-			x.NextRun = &n
-		}
-	}
-	return x
-}
-
 // toAPIRunJSON is a run for the REST API; without withCommands (a token
 // whose role may not see the commands) without their output (S22).
 func toAPIRunJSON(r Run, withCommands bool) apiRun {
@@ -376,211 +304,11 @@ func toAPIRunJSON(r Run, withCommands bool) apiRun {
 		Stats: r.Stats, Suspicious: r.Anomaly, Expired: r.Expired, Commands: r.Commands}
 }
 
-func pathInt(r *http.Request, name string) (int64, error) {
-	id, err := strconv.ParseInt(r.PathValue(name), 10, 64)
-	if err != nil {
-		return 0, apiErr(http.StatusBadRequest, "invalid %s", name)
-	}
-	return id, nil
-}
-
+// registerAPI wires the REST routes: the handlers live in
+// internal/server/restapi and work only through the service core
+// (see restapi_adapter.go); this stays the central registration.
 func (s *Server) registerAPI(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v1/status", s.api(PermView, func(w http.ResponseWriter, r *http.Request) (any, error) {
-		sum, err := s.store.Summary(r.Context())
-		if err != nil {
-			return nil, err
-		}
-		// agents_online stays the factual count; ok depends on the agents
-		// that count as missing, each by its own threshold (#84).
-		agents, err := s.store.ListAgents(r.Context())
-		missing := missingAgents(agents, s.clock())
-		return map[string]any{"version": s.Version, "source_url": SourceURLFor(s.Version), "agents": sum.Agents, "agents_online": sum.AgentsOnline, "agents_missing": missing, "jobs": sum.Jobs,
-			"storage_targets": sum.Targets, "runs_24h": sum.Runs24h, "failed_24h": sum.Failed24h, "warnings_24h": sum.Warning24h,
-			"active_runs": sum.Running, "suspicious_unreviewed": sum.Suspicious,
-			"ok": sum.Failed24h == 0 && sum.Suspicious == 0 && missing == 0}, err
-	}))
-	mux.HandleFunc("GET /api/v1/agents", s.api(PermView, func(w http.ResponseWriter, r *http.Request) (any, error) {
-		list, err := s.store.ListAgents(r.Context())
-		out := []apiAgent{}
-		for _, a := range list {
-			out = append(out, toAPIAgent(a))
-		}
-		return out, err
-	}))
-	mux.HandleFunc("GET /api/v1/jobs", s.api(PermView, func(w http.ResponseWriter, r *http.Request) (any, error) {
-		list, err := s.store.ListJobs(r.Context())
-		cov := s.coverageMap(r.Context())
-		held := map[int64]bool{}
-		for _, j := range list {
-			held[j.ID] = j.RetentionHold
-		}
-		out := []apiJob{}
-		for _, j := range list {
-			x := toAPIJob(j)
-			x.RetentionPaused = x.RetentionPaused || j.Kind == JobCopy && j.SourceJobID != nil && held[*j.SourceJobID]
-			out = append(out, withRPO(x, j, cov[j.ID]))
-		}
-		return out, err
-	}))
-	mux.HandleFunc("GET /api/v1/jobs/{id}", s.api(PermView, func(w http.ResponseWriter, r *http.Request) (any, error) {
-		id, err := pathInt(r, "id")
-		if err != nil {
-			return nil, err
-		}
-		j, err := s.store.GetJob(r.Context(), id)
-		if err != nil {
-			return nil, err
-		}
-		x := toAPIJob(j)
-		if j.Kind == JobCopy && j.SourceJobID != nil {
-			if src, err := s.store.GetJob(r.Context(), *j.SourceJobID); err == nil && src.RetentionHold {
-				x.RetentionPaused = true
-			}
-		}
-		return withRPO(x, j, s.coverageMap(r.Context())[j.ID]), nil
-	}))
-	mux.HandleFunc("POST /api/v1/jobs/{id}/run", s.api(PermRun, func(w http.ResponseWriter, r *http.Request) (any, error) {
-		id, err := pathInt(r, "id")
-		if err != nil {
-			return nil, err
-		}
-		if _, err := s.store.GetJob(r.Context(), id); err != nil {
-			return nil, err
-		}
-		// chain=false runs the job only: the jobs chained after it do not
-		// follow this backup (#165).
-		queue, note := s.store.QueueBackup, ""
-		if v := r.URL.Query().Get("chain"); v != "" {
-			chain, err := strconv.ParseBool(v)
-			if err != nil {
-				return nil, apiErr(http.StatusBadRequest, "chain must be true or false")
-			}
-			if !chain {
-				queue, note = s.store.QueueBackupOnly, ", without the chained jobs"
-			}
-		}
-		rid, err := queue(r.Context(), id, "api")
-		if err != nil {
-			return nil, err
-		}
-		s.audit(r, "api.job_run", "job %d, run %d%s", id, rid, note)
-		return map[string]int64{"run_id": rid}, nil
-	}))
-	mux.HandleFunc("POST /api/v1/jobs/{id}/test", s.api(PermRun, func(w http.ResponseWriter, r *http.Request) (any, error) {
-		id, err := pathInt(r, "id")
-		if err != nil {
-			return nil, err
-		}
-		rid, err := s.store.QueueRestoreTest(r.Context(), id, "api")
-		if err != nil && !errors.Is(err, ErrRunActive) && !errors.Is(err, ErrNotFound) {
-			return nil, apiErr(http.StatusConflict, "%s", err.Error())
-		}
-		if err != nil {
-			return nil, err
-		}
-		s.audit(r, "api.job_test", "job %d, run %d", id, rid)
-		return map[string]int64{"run_id": rid}, nil
-	}))
-	// A data check of the storage with the job's backups, as "Check data"
-	// on the job page.
-	mux.HandleFunc("POST /api/v1/jobs/{id}/check", s.api(PermRun, func(w http.ResponseWriter, r *http.Request) (any, error) {
-		id, err := pathInt(r, "id")
-		if err != nil {
-			return nil, err
-		}
-		if _, err := s.store.GetJob(r.Context(), id); err != nil {
-			return nil, err
-		}
-		rid, err := s.store.QueueRepoCheck(r.Context(), id, "api")
-		if err != nil {
-			return nil, apiErr(http.StatusConflict, "%s", err.Error())
-		}
-		s.audit(r, "api.job_check", "job %d, run %d", id, rid)
-		return map[string]int64{"run_id": rid}, nil
-	}))
-	mux.HandleFunc("GET /api/v1/runs", s.api(PermView, func(w http.ResponseWriter, r *http.Request) (any, error) {
-		q := r.URL.Query()
-		job, _ := strconv.ParseInt(q.Get("job"), 10, 64)
-		agent, _ := strconv.ParseInt(q.Get("agent"), 10, 64)
-		limit := 100
-		if v := q.Get("limit"); v != "" {
-			n, err := strconv.Atoi(v)
-			if err != nil || n < 1 {
-				return nil, apiErr(http.StatusBadRequest, "limit must be a number from 1 to 1000")
-			}
-			limit = min(n, 1000)
-		}
-		st := q.Get("status")
-		if st != "" && !slices.Contains(runStatuses, st) {
-			return nil, apiErr(http.StatusBadRequest, "unknown status %q", st)
-		}
-		list, err := s.store.ListRuns(r.Context(), RunFilter{JobID: job, AgentID: agent, Status: st, Limit: limit})
-		out := []apiRun{}
-		for _, x := range list {
-			a := toAPIRunJSON(x, canCommands(r))
-			a.Progress = s.apiProgressOf(r.Context(), x)
-			out = append(out, a)
-		}
-		return out, err
-	}))
-	mux.HandleFunc("GET /api/v1/runs/{id}", s.api(PermView, func(w http.ResponseWriter, r *http.Request) (any, error) {
-		id, err := pathInt(r, "id")
-		if err != nil {
-			return nil, err
-		}
-		x, err := s.store.GetRun(r.Context(), id)
-		if err != nil {
-			return nil, err
-		}
-		a := toAPIRunJSON(x, canCommands(r))
-		a.Progress = s.apiProgressOf(r.Context(), x)
-		return a, nil
-	}))
-	mux.HandleFunc("POST /api/v1/runs/{id}/cancel", s.api(PermRun, func(w http.ResponseWriter, r *http.Request) (any, error) {
-		id, err := pathInt(r, "id")
-		if err != nil {
-			return nil, err
-		}
-		queued, err := s.cancelRun(r, id)
-		if errors.Is(err, errNotCancellable) {
-			return nil, apiErr(http.StatusConflict, "%s", err.Error())
-		} else if err != nil {
-			return nil, err
-		}
-		state := "stopping"
-		if queued {
-			state = "cancelled"
-		}
-		return map[string]any{"run_id": id, "state": state}, nil
-	}))
-	mux.HandleFunc("GET /api/v1/report", s.api(PermView, func(w http.ResponseWriter, r *http.Request) (any, error) {
-		rep, err := s.reportFromRequest(r)
-		if err != nil {
-			return nil, apiErr(http.StatusBadRequest, "%s", err.Error())
-		}
-		jobs := []map[string]any{}
-		for _, j := range rep.Jobs {
-			jobs = append(jobs, map[string]any{"job_id": j.JobID, "job": j.Name, "agent": j.Hostname, "runs": j.Runs,
-				"success": j.Success, "warning": j.Warning, "failed": j.Failed, "success_rate": j.SuccessRate,
-				"last_status": j.LastStatus, "last_good_backup": j.LastSuccess, "uploaded_bytes": j.BytesStored,
-				"restore_test": j.LastTest, "restore_test_at": j.LastTestAt})
-		}
-		return map[string]any{"from": rep.Period.From, "to": rep.Period.To, "label": rep.Period.Label, "scope": rep.Scope(),
-			"backups": rep.Backups, "success": rep.Success, "warning": rep.Warning, "failed": rep.Failed,
-			"success_rate": rep.SuccessRate, "read_bytes": rep.BytesRead, "uploaded_bytes": rep.BytesStored,
-			"restores": rep.Restores, "restore_tests": rep.Tests, "restore_tests_failed": rep.TestsFailed,
-			"suspicious": rep.Suspicious, "jobs": jobs}, nil
-	}))
-	mux.HandleFunc("GET /api/v1/targets", s.api(PermView, func(w http.ResponseWriter, r *http.Request) (any, error) {
-		list, err := s.store.ListTargets(r.Context())
-		out := []map[string]any{}
-		for _, t := range list { // no credentials
-			out = append(out, map[string]any{"id": t.ID, "name": t.Name, "kind": t.Kind, "location": t.URL,
-				"encrypted": t.Encrypted, "immutable_days": t.S3LockDays, "agents_only": t.AgentsOnly, "uploads": t.UploadCount()})
-		}
-		return out, err
-	}))
-	s.registerAPIMore(mux)
+	restapi.Register(mux, s.restapiDeps())
 }
 
 // ---- token management pages (My account)
@@ -631,17 +359,6 @@ func (s *Server) handleTokenDelete(w http.ResponseWriter, r *http.Request, _ str
 		back = "/users"
 	}
 	redirectMsg(w, r, back, "API token revoked.")
-}
-
-// withRPO adds the RPO standing of a job.
-func withRPO(x apiJob, j Job, c *JobCoverage) apiJob {
-	st := rpoState(j, c, time.Now())
-	x.LastGoodBackup = st.LastGood
-	if st.Hours > 0 {
-		met := !st.Missed
-		x.RPOHours, x.RPOMet = st.Hours, &met
-	}
-	return x
 }
 
 // tokenNeeds2FA reports a token of an account that must use two-factor

@@ -26,6 +26,7 @@ import (
 	"github.com/max-zit/backupzit/internal/fsutil"
 	"github.com/max-zit/backupzit/internal/imaging"
 	"github.com/max-zit/backupzit/internal/repo"
+	"github.com/max-zit/backupzit/internal/server/core"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -46,14 +47,11 @@ type Store struct {
 
 func NewStore(db *pgxpool.Pool) *Store { return &Store{db: db} }
 
-var ErrNotFound = errors.New("not found")
+// ErrNotFound is the service core's not-found error (internal/server/core);
+// the alias keeps every existing server caller and errors.Is check working.
+var ErrNotFound = core.ErrNotFound
 
-func notFound(err error) error {
-	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrNotFound
-	}
-	return err
-}
+func notFound(err error) error { return core.NotFound(err) }
 
 // randomToken returns a URL-safe random string with n bytes of entropy.
 func randomToken(n int) string {
@@ -977,8 +975,8 @@ func repoURL(t Target, a Agent) string {
 	return t.URL + "/" + path.Clean(a.RepoDir)
 }
 
-// ErrRunActive is returned when a job already has a queued or running run.
-var ErrRunActive = errors.New("job already has a queued or running backup")
+// ErrRunActive is the service core's run-active error (internal/server/core).
+var ErrRunActive = core.ErrRunActive
 
 // QueueBackup creates a queued backup run for a job.
 func (s *Store) QueueBackup(ctx context.Context, jobID int64, trigger string) (int64, error) {

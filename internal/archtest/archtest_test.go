@@ -53,7 +53,7 @@ var layerOf = map[string]int{
 
 	"api": lProtocol, "anomaly": lProtocol,
 
-	"agent": lService, "server": lService, "server/scheduler": lService, "server/retention": lService, "server/auditchain": lService, "server/approvals": lService, "server/report": lService,
+	"agent": lService, "server": lService, "server/scheduler": lService, "server/retention": lService, "server/auditchain": lService, "server/approvals": lService, "server/report": lService, "server/core": lService, "server/restapi": lService,
 
 	// Test helpers and end-to-end tests may reach across layers.
 	"testutil": -1, "e2e": -1,
@@ -66,6 +66,11 @@ var forbidden = map[string][]string{
 	// The two services never know each other: they talk through internal/api.
 	"internal/agent":  {"internal/server"},
 	"internal/server": {"internal/agent"},
+	// The REST handlers reach the data only through the service core
+	// (D-11): no server (except the core itself), repo or backend imports.
+	// The core itself never imports the server package.
+	"internal/server/restapi": {"internal/server", "internal/repo", "internal/backend", "internal/agent"},
+	"internal/server/core":    {"internal/server", "internal/repo", "internal/backend", "internal/agent"},
 	// The recovery system runs from a minimal Windows PE image: it only
 	// gets the engine, never the services, the wire protocol or connectors.
 	"internal/recovery": {"internal/agent", "internal/server", "internal/api",
@@ -208,6 +213,11 @@ func TestLayering(t *testing.T) {
 					continue
 				}
 				for _, b := range bad {
+					// The one allowed server import of a handler package is
+					// the service core itself (D-11).
+					if pkg == "internal/server/restapi" && b == "internal/server" && dep == "internal/server/core" {
+						continue
+					}
 					if matches(b, dep) {
 						t.Errorf("%s must not import %s (see docs/ARCHITEKTUR.md)", pkg, dep)
 					}

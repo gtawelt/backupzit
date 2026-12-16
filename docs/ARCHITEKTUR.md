@@ -11,7 +11,7 @@ scheitern.
 |---|---|---|
 | **CLI** | `cmd/backupzit-agent`, `cmd/backupzit-repo` | Befehle für Admins und Skripte; arbeitet lokal auf Repository und Agent |
 | **GUI** | Web-Konsole in `internal/server` (`templates/`, `static/`, `i18n/`, `web_*.go`), `cmd/backupzit-tray`, GUI von `cmd/backupzit-recovery` | Bedienoberflächen, ohne eigene Backup-Logik |
-| **API** | `internal/api` (Protokoll Agent ↔ Server), REST `/api/v1` in `internal/server/restapi*.go` (`openapi.json`) | Die definierte Schnittstelle, über die Dienste und Oberflächen sprechen |
+| **API** | `internal/api` (Protokoll Agent ↔ Server), REST `/api/v1` in `internal/server/restapi` (`openapi.json` im Server-Paket) | Die definierte Schnittstelle, über die Dienste und Oberflächen sprechen |
 | **Recovery** | `internal/recovery`, `cmd/backupzit-recovery` | Wiederherstellung von nacktem Blech aus WinPE/Live-Medium; bewusst schlank |
 
 ## Schichten (von unten nach oben)
@@ -25,7 +25,7 @@ Ein Paket darf nur Pakete der eigenen oder einer tieferen Schicht importieren.
 | 2 | Engine | `archiver`, `restorer`, `imaging`, `diskimg`, `checker`, `runinfo`, `apfssnap`, `instantnfs`, `vmspec` (neutrale VM-Beschreibung, nutzt `repo`) |
 | 3 | Workloads | `hyperv`, `vmware`, `vmfs`, `pve`, `m365`, `mssql`, `mysqldb`, `pgsql`, `sysbackup`, `recovery`, `update` |
 | 4 | Protokoll | `api` (Drahtformat Agent ↔ Server), `anomaly` |
-| 5 | Dienste | `agent`, `server`, `server/scheduler` (reine Scheduler-Zeitlogik), `server/retention` (reine Retention-Politik: Form->`repo.RetentionPolicy`, Vergleiche; Plan-Kern bleibt in `repo`/`agent`), `server/auditchain` (reine Audit-Hash-/Kettenlogik; `AppendAudit` mit Lock/Head bleibt in `server`), `server/approvals` (reine Freigaben-Politik: `Policy`/`Expires`, Titel, `ChangeKey`, fail-closed-Lesen der fourEyes-Einstellung; Aufzeichnen/Entscheiden/Ausführen bleibt in `server`), `server/report` (reine Berichts-Periodenlogik: `ResolvePeriod`, Presets, `WeekStart`; Datenzugriff, PDF und Mail bleiben in `server`) |
+| 5 | Dienste | `agent`, `server`, `server/scheduler` (reine Scheduler-Zeitlogik), `server/retention` (reine Retention-Politik: Form->`repo.RetentionPolicy`, Vergleiche; Plan-Kern bleibt in `repo`/`agent`), `server/auditchain` (reine Audit-Hash-/Kettenlogik; `AppendAudit` mit Lock/Head bleibt in `server`), `server/approvals` (reine Freigaben-Politik: `Policy`/`Expires`, Titel, `ChangeKey`, fail-closed-Lesen der fourEyes-Einstellung; Aufzeichnen/Entscheiden/Ausführen bleibt in `server`), `server/report` (reine Berichts-Periodenlogik: `ResolvePeriod`, Presets, `WeekStart`; Datenzugriff, PDF und Mail bleiben in `server`), `server/core` (Dienst-Kern: REST-DTOs, gemeinsame Fehler/Perms und reine Helfer; einziger Import der Handler, Vertrag `Store`/`Backend` — die Implementierung ist der bestehende Server-`Store` hinter einem Adapter, weil seine Typen und Methoden in 77 Server-Dateien leben), `server/restapi` (REST-Handler nur über `server/core`; das `s.api(Perm...)`-Gate bleibt im Server-Paket) |
 | 6 | Frontends | `cmd/*` |
 
 Zusätzliche Regeln:
@@ -39,6 +39,11 @@ Zusätzliche Regeln:
   nie direkt mit Repository oder Backend.
 - Neue Pakete müssen in `internal/archtest/archtest_test.go` (`layerOf`) einer
   Schicht zugeordnet werden.
+- Handler-Unterpakete importieren nur den Dienst-Kern: `internal/server/restapi`
+  darf `internal/server` (ausser `internal/server/core`), `internal/repo`,
+  `internal/backend` und `internal/agent` nicht importieren (D-11, nur
+  Imports, keine Quelltext-Prüfung); `internal/server/core` importiert weder
+  `server` noch `repo`/`backend`/`agent`. Die Web-Konsole folgt in Schritt 3.
 - `cmd/*` ist nur Wiring (Ratsche `cmdAllowed` im Archtest): Ein `cmd`-Paket darf
   nur die dort gelisteten internen Pakete importieren. Startwert ist die
   gemessene Ist-Importmenge je `cmd`-Paket; ein neuer Import außerhalb der
@@ -76,12 +81,18 @@ Schritten:
    Tests mit gepinnten Erwartungen, Wrapper/Aliase in `server`;
    Entscheidungsschritte, `ListRunsBetween`/`BuildReport` und die
    PDF-Erzeugung unverändert im Kern) — alle isolierten Pakete aus
-   diesem Schritt sind damit erledigt; die Web/REST-Trennung ist der
-   nächste Schritt; die
-   `cmdAllowed`-Ratsche und der Größenbericht schrumpfen mit jeder
-   weiteren Extraktion schrittweise nach.
+   diesem Schritt sind damit erledigt; die Web/REST-Trennung folgt
+   in Schritt 3; die `cmdAllowed`-Ratsche und der Größenbericht
+   schrumpfen mit jeder weiteren Extraktion schrittweise nach.
 3. Web-Konsole und REST-API in Unterpakete trennen, die nur noch den Dienst-Kern
    aufrufen; Web-Handler dürfen keine Store-/Repo-Logik enthalten.
+   Stand: Dienst-Kern (`internal/server/core`) und REST-API
+   (`internal/server/restapi`, nur über den Kern, Gates unverändert)
+   erledigt; der Server-`Store` selbst bleibt mit seinen Methoden im
+   Server-Paket und wird vom Kern per Adapter genutzt (D-04: ein
+   Typ-Umzug aller 77 Methoden-Dateien wäre der Big-Bang). Die
+   Web-Konsole ist der nächste Schritt; die Agent-API bleibt vorerst
+   im Server-Paket (D-04-Offenpunkt in der Inventur).
 4. CLI-Befehle: Ablauflogik aus `cmd/backupzit-agent` in `internal/agent` bzw. die
    Engine verschieben, `cmd` bleibt Argumente-Parsing und Ausgabe.
 5. Recovery: gemeinsame Wiederherstellungslogik von CLI (`recovery`-Befehl) und
