@@ -34,7 +34,7 @@
     <div class="actions"><button>{{T "Save changes"}}</button> <a class="btn secondary-link" href="/jobs/{{.ID}}">{{T "Cancel"}}</a></div>
   </form>
 </div>
-{{with .Data.PVE}}<script type="application/json" id="pve-inventory">{{.}}</script>{{end}}
+{{with $.Data.PVE}}<script type="application/json" id="pve-inventory">{{.}}</script>{{end}}
 {{if eq .Kind "m365"}}{{$job := .ID}}
 <div class="panel" id="m365-ignored">
   <h2>{{T "Ignored items"}} ({{len $.Data.M365Ignored}})</h2>

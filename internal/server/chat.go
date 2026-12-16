@@ -313,7 +313,10 @@ func (n *Notifier) sendChatText(ctx context.Context, l *language, c ChatChannel,
 func (c ChatChannel) legacyPlain() bool {
 	switch c.Kind {
 	case "telegram":
-		return c.Token == "" && strings.Contains(c.URL, "api.telegram.org")
+		// Native channels carry the token in Token and no URL; a stored
+		// URL-form channel has only the bot URL (api.telegram.org, or a
+		// self-hosted/test endpoint that stood in for it).
+		return c.Token == "" && strings.TrimSpace(c.URL) != ""
 	case "ntfy":
 		if c.Topic != "" {
 			return false
@@ -413,7 +416,15 @@ func postChatTo(ctx context.Context, c ChatChannel, target string, body []byte, 
 	for k, v := range header {
 		req.Header.Set(k, v)
 	}
-	if c.Secret != "" {
+	// A legacy ntfy channel kept its access token in Secret: it goes
+	// out as a Bearer token and is never an HMAC signature (that is the
+	// generic webhook's Secret). Native ntfy sends its token in Token
+	// through the header map instead.
+	if c.Kind == "ntfy" && c.legacyPlain() {
+		if c.Secret != "" {
+			req.Header.Set("Authorization", "Bearer "+c.Secret)
+		}
+	} else if c.Secret != "" {
 		m := hmac.New(sha256.New, []byte(c.Secret))
 		m.Write(body)
 		req.Header.Set("X-BackupZit-Signature", "sha256="+hex.EncodeToString(m.Sum(nil)))
@@ -481,14 +492,23 @@ func (s *Server) handleSettingsChat(w http.ResponseWriter, r *http.Request, _ st
 		c := ChatChannel{Name: r.FormValue("name"), Kind: r.FormValue("kind"), URL: r.FormValue("url"), Secret: strings.TrimSpace(r.FormValue("secret")),
 			OnFailure: r.FormValue("on_failure") == "on", OnWarning: r.FormValue("on_warning") == "on", OnSuccess: r.FormValue("on_success") == "on"}
 		// The form keeps the fields of every type (hidden ones are sent
-		// too), each under its own name.
+		// too), each under its own name. The native fields only replace
+		// the URL form when one was actually sent: a channel added in
+		// the legacy URL form (ntfy server/topic URL with the token in
+		// Secret, Telegram bot URL with chat_id) keeps url/secret.
 		switch c.Kind {
 		case "ntfy":
-			c.URL, c.Topic, c.Token = r.FormValue("server_url"), r.FormValue("topic"), r.FormValue("ntfy_token")
+			if r.FormValue("server_url") != "" || r.FormValue("topic") != "" || r.FormValue("ntfy_token") != "" {
+				c.URL, c.Topic, c.Token = r.FormValue("server_url"), r.FormValue("topic"), r.FormValue("ntfy_token")
+				c.Secret = ""
+			}
 		case "gotify":
 			c.URL, c.Token = r.FormValue("server_url"), r.FormValue("gotify_token")
 		case "telegram":
-			c.Token, c.ChatID = r.FormValue("bot_token"), r.FormValue("chat_id")
+			if r.FormValue("bot_token") != "" || r.FormValue("chat_id") != "" {
+				c.Token, c.ChatID = r.FormValue("bot_token"), r.FormValue("chat_id")
+				c.URL = ""
+			}
 		}
 		if err := c.Validate(); err != nil {
 			redirectErr(w, r, back, err)
