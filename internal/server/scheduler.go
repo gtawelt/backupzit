@@ -6,27 +6,23 @@ import (
 	"fmt"
 	"log/slog"
 	"time"
+
+	sched "github.com/max-zit/backupzit/internal/server/scheduler"
 )
+
+// The pure scheduling time logic (next run, description) lives in
+// internal/server/scheduler; these names keep the server callers and tests
+// working, as with the totp wrappers in totp.go.
 
 // NextRun returns the next scheduled time after t for a stored schedule,
 // or zero for manual jobs.
-func NextRun(stored string, t time.Time) time.Time {
-	s, err := ParseSchedule(stored)
-	if err != nil {
-		return time.Time{}
-	}
-	return s.Next(t)
-}
+func NextRun(stored string, t time.Time) time.Time { return sched.NextRun(stored, t) }
 
 // DescribeSchedule renders a stored schedule for humans.
 func DescribeSchedule(stored string) string { return describeSchedule(languages[0], stored) }
 
 func describeSchedule(l *language, stored string) string {
-	s, err := ParseSchedule(stored)
-	if err != nil {
-		return l.T("invalid schedule")
-	}
-	return describeSched(l, s)
+	return sched.DescribeSchedule(stored, l.T)
 }
 
 // nextRunText is the next scheduled run in the language's format, e.g.
