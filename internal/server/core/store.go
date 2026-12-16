@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -71,6 +72,7 @@ type Agent struct {
 	MissingAfter int
 	OSFamily     string
 	UserMode     bool
+	RemovedAt    *time.Time
 }
 
 // Name is the name shown for the agent: the display name, else the host
@@ -332,6 +334,40 @@ type JobReport struct {
 	BytesStored uint64
 	LastTest    string
 	LastTestAt  *time.Time
+}
+
+// VMwareHost is the web handlers' view of an ESXi host or vCenter (plan
+// 05-08): the fields the handlers read and write; inventory decoding
+// stays server-side.
+type VMwareHost struct {
+	ID           int64
+	Name         string
+	Address      string
+	Username     string
+	Password     string
+	Thumbprint   string
+	SSHHostKey   string
+	Method       string
+	ProxyAgentID *int64
+	HotAdd       bool
+	ViaProxy     bool
+	RepoDir      string
+	Inventory    json.RawMessage
+	Version      string
+	APIWrites    bool
+	SSHOK        bool
+	LastError    string
+}
+
+var certChangedRe = regexp.MustCompile(`certificate changed \((SHA256:[A-Za-z0-9+/=]{43,44}), expected`)
+
+// NewCertificate is the fingerprint of a changed certificate the host
+// presented at the last check ("" if the pinned one still matches).
+func (h VMwareHost) NewCertificate() string {
+	if m := certChangedRe.FindStringSubmatch(h.LastError); m != nil {
+		return m[1]
+	}
+	return ""
 }
 
 // Backend is what the service core needs from the server: the existing

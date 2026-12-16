@@ -11,10 +11,12 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/max-zit/backupzit/internal/netcfg"
 	"github.com/max-zit/backupzit/internal/server/core"
@@ -39,6 +41,75 @@ type Deps struct {
 
 	// Network and SSH/time zone settings: handed to the root helper.
 	RequestHelper func(req update.Request) error
+
+	// VMware hosts (handlers_vmware.go): store operations and the
+	// server-side probe/confirm machinery behind callbacks; the core
+	// DTO is core.VMwareHost.
+	ValidAddress   func(a string) bool
+	UserModeJobErr func(a core.Agent) error // for VM jobs (server JobVM)
+	FourEyes       func(ctx context.Context) bool
+
+	GetVMwareHost          func(ctx context.Context, id int64) (core.VMwareHost, error)
+	CreateVMwareHost       func(ctx context.Context, h core.VMwareHost) (int64, error)
+	SaveVMwareInventory    func(ctx context.Context, id int64, apiWrites, sshOK bool, lastErr string) error
+	RefreshVMwareHost      func(ctx context.Context, h core.VMwareHost) error
+	UpdateVMwareMethod     func(ctx context.Context, id int64, method string, apiWrites, sshOK bool) error
+	UpdateVMwareThumbprint func(ctx context.Context, id int64, thumbprint string) error
+	ClearVMwareLastError   func(ctx context.Context, id int64)
+	UpdateVMwareProxy      func(ctx context.Context, id, agentID int64) error
+	UpdateVMwareHotAdd     func(ctx context.Context, id int64, on bool) error
+	DeleteVMwareHost       func(ctx context.Context, id int64) error
+	QueueVMwareProbe       func(ctx context.Context, h core.VMwareHost, trigger string) (int64, error)
+	WaitProbe              func(ctx context.Context, runID int64, d time.Duration) (status, message string, done bool)
+	ProbeVMware            func(ctx context.Context, h core.VMwareHost) (ProbeResult, error)
+
+	// ConfirmVMware shows and stores the pending confirmation;
+	// CreateVMwareViaProxy/AddVMwareViaProxy run the proxy flows.
+	ConfirmVMware        func(w http.ResponseWriter, r *http.Request, user string, h core.VMwareHost, fp, sfp string)
+	CreateVMwareViaProxy func(w http.ResponseWriter, r *http.Request, h core.VMwareHost)
+	AddVMwareViaProxy    func(w http.ResponseWriter, r *http.Request, h core.VMwareHost)
+	TakePendingVMware    func(id, user string) (h core.VMwareHost, prints []string, via, ok bool)
+	NeedsApproval        func(w http.ResponseWriter, r *http.Request, back, action string, id int64, name string) bool
+	AgentRepoDir         func(name, uuid string) string
+
+	// Console self-update (handlers_update.go).
+	Version            string
+	MaxKeep            int // keep-limit ceiling of the settings form (0 = 100)
+	UpdateSettings     func(ctx context.Context) UpdateSettings
+	SaveUpdateSettings func(ctx context.Context, u UpdateSettings) error
+	CheckUpdates       func(ctx context.Context) error
+	HasUpdater         func() bool
+	AvailableUpdate    func() (version string, ok bool)
+	AvailableManifest  func() (m *update.Manifest, raw []byte, sig string)
+	StageUpdate        func(ctx context.Context, m *update.Manifest, raw []byte, sig string, fetch func(f update.File, dst string) error, user string) error
+	CleanupDist        func(ctx context.Context) (removed []string, freed int64, err error)
+	PrunePreUpgrade    func(kept int) int64
+	RequestOS          func(ctx context.Context, action string, enable bool, user string) error
+}
+
+// ErrProbeQueued is returned by QueueVMwareProbe when a check of the
+// host is queued or running already (the server's errProbeQueued).
+var ErrProbeQueued = errors.New("the proxy agent checks the host already")
+
+// ProbeResult is what a direct host probe learned (server probeVMware).
+type ProbeResult struct {
+	Inventory  []byte
+	Thumbprint string
+	SSHHostKey string
+	Version    string
+	Method     string
+	APIWrites  bool
+	VCenter    bool
+	SSHError   error // SSH unreachable (nil on the API method)
+}
+
+func webPathID(r *http.Request) (int64, error) {
+	return strconv.ParseInt(r.PathValue("id"), 10, 64)
+}
+
+func webFormID(r *http.Request, name string) int64 {
+	id, _ := strconv.ParseInt(r.FormValue(name), 10, 64)
+	return id
 }
 
 // --- Settings → Network (moved from internal/server/web_network.go) ---

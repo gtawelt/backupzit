@@ -4,13 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -365,93 +363,19 @@ func (s *Server) updatePageData(ctx context.Context) updatePage {
 	return p
 }
 
-func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request, _ string) {
-	const back = "/settings/updates"
-	src := strings.TrimSpace(r.FormValue("source"))
-	if src != "" && !strings.HasPrefix(src, "https://") && !strings.HasPrefix(src, "file://") && !filepath.IsAbs(src) {
-		redirectErr(w, r, back, errors.New("the update source is an https:// address or a folder on the server (/path or file:///path)"))
-		return
-	}
-	cfg := UpdateSettings{Source: src, AutoAgents: r.FormValue("auto_agents") == "on", Notify: r.FormValue("notify") == "on"}
-	// Old agent versions and copies before updates (#112); a form without
-	// the fields keeps the saved values.
-	old := s.updateSettings(r.Context())
-	cfg.KeepAgentVersions, cfg.KeepPreUpgrade = old.KeepAgentVersions, old.KeepPreUpgrade
-	for _, f := range []struct {
-		name     string
-		min      int
-		dst      **int
-		errorMsg string
-	}{
-		{"keep_agent_versions", 0, &cfg.KeepAgentVersions, "keep 0 (all) to 100 agent versions"},
-		{"keep_pre_upgrade", 1, &cfg.KeepPreUpgrade, "keep 1 to 100 copies of the console made before updates"},
-	} {
-		v := strings.TrimSpace(r.FormValue(f.name))
-		if v == "" {
-			continue
-		}
-		n, err := strconv.Atoi(v)
-		if err != nil || n < f.min || n > maxKeep {
-			redirectErr(w, r, back, errors.New(f.errorMsg))
-			return
-		}
-		*f.dst = &n
-	}
-	if err := s.store.SetSetting(r.Context(), settingUpdates, cfg); err != nil {
-		s.serverError(w, err)
-		return
-	}
-	s.audit(r, "settings.updates", "source %q, agents automatically %v, agent versions kept %d, copies before updates kept %d", cfg.Source, cfg.AutoAgents, cfg.AgentVersionsKept(), cfg.PreUpgradeKept())
-	if cfg.Source != "" && s.upd != nil {
-		if err := s.checkUpdates(r.Context()); err != nil {
-			redirectErr(w, r, back, fmt.Errorf("saved, but the source cannot be read: %v", err))
-			return
-		}
-	}
-	redirectMsg(w, r, back, "Update settings saved.")
+func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request, user string) {
+	s.webDeps().UpdateSettingsPost(w, r, user)
 }
 
 // handleUpdateCleanup serves POST /settings/updates/cleanup: removes the
 // agent packages of old versions and the oldest copies made before updates
 // now, as the settings say (#112).
-func (s *Server) handleUpdateCleanup(w http.ResponseWriter, r *http.Request, _ string) {
-	const back = "/settings/updates"
-	cfg := s.updateSettings(r.Context())
-	if cfg.AgentVersionsKept() == 0 {
-		redirectErr(w, r, back, errors.New("all agent versions are kept (setting 0); set how many to keep first"))
-		return
-	}
-	removed, freed, err := s.cleanDist(r.Context())
-	if s.DistDir != "" {
-		pre := filepath.Join(filepath.Dir(s.DistDir), PreUpgradeDir)
-		before := dirSize(pre)
-		pruneDirs(pre, max(cfg.PreUpgradeKept(), 1))
-		freed += before - dirSize(pre)
-	}
-	s.audit(r, "update.cleanup", "agent packages of %s removed, %s freed", strings.Join(append([]string{}, removed...), ", "), humanBytes(uint64(max(freed, 0)))) // #nosec G115 -- a size, not negative
-	if err != nil {
-		redirectErr(w, r, back, fmt.Errorf("some old agent packages could not be removed: %v", err))
-		return
-	}
-	redirectMsg(w, r, back, fmt.Sprintf("Old versions removed: %s freed.", humanBytes(uint64(max(freed, 0))))) // #nosec G115 -- not negative
+func (s *Server) handleUpdateCleanup(w http.ResponseWriter, r *http.Request, user string) {
+	s.webDeps().UpdateCleanup(w, r, user)
 }
 
-func (s *Server) handleUpdateCheck(w http.ResponseWriter, r *http.Request, _ string) {
-	const back = "/settings/updates"
-	if s.upd == nil || s.updateSettings(r.Context()).Source == "" {
-		redirectErr(w, r, back, errors.New("set an update source first"))
-		return
-	}
-	if err := s.checkUpdates(r.Context()); err != nil {
-		redirectErr(w, r, back, err)
-		return
-	}
-	p := s.updatePageData(r.Context())
-	if p.Available == nil {
-		redirectMsg(w, r, back, "BackupZit "+s.Version+" is up to date.")
-		return
-	}
-	redirectMsg(w, r, back, "Version "+p.Available.Version+" is available.")
+func (s *Server) handleUpdateCheck(w http.ResponseWriter, r *http.Request, user string) {
+	s.webDeps().UpdateCheck(w, r, user)
 }
 
 // stageUpdate checks a release and hands its server package to the root helper.
@@ -483,100 +407,12 @@ func (s *Server) stageUpdate(ctx context.Context, m *update.Manifest, raw []byte
 }
 
 func (s *Server) handleUpdateInstall(w http.ResponseWriter, r *http.Request, user string) {
-	const back = "/settings/updates"
-	if s.upd == nil {
-		redirectErr(w, r, back, errors.New("updates are not available in this mode"))
-		return
-	}
-	// Ask the source again first: it may offer another version by now (the
-	// testing channel keeps only the newest candidate, so the files of the
-	// version seen hours ago are gone and their download fails with 404).
-	src := update.Source{Base: s.updateSettings(r.Context()).Source}
-	if src.Base != "" {
-		if err := s.checkUpdates(r.Context()); err != nil {
-			redirectErr(w, r, back, err)
-			return
-		}
-	}
-	s.upd.mu.Lock()
-	m, raw, sig := s.upd.available, s.upd.raw, s.upd.sig
-	s.upd.mu.Unlock()
-	if m == nil {
-		redirectErr(w, r, back, errors.New("no newer version is known; check for updates first"))
-		return
-	}
-	// Never install another version than the one whose notes were shown.
-	if seen := r.FormValue("version"); seen != "" && seen != m.Version {
-		redirectMsg(w, r, back, "The update source now offers "+m.Version+" instead of "+seen+": read its notes below, then install it.")
-		return
-	}
-	fetch := func(f update.File, dst string) error { return src.Download(r.Context(), f, dst) }
-	if err := s.stageUpdate(r.Context(), m, raw, sig, fetch, user); err != nil {
-		redirectErr(w, r, back, err)
-		return
-	}
-	s.audit(r, "update.install", "%s → %s", s.Version, m.Version)
-	redirectMsg(w, r, back, "Installing BackupZit "+m.Version+". The console restarts within a few minutes; reload this page then.")
+	s.webDeps().UpdateInstall(w, r, user)
 }
 
 // handleUpdateUpload installs a release uploaded as files (no internet access).
 func (s *Server) handleUpdateUpload(w http.ResponseWriter, r *http.Request, user string) {
-	const back = "/settings/updates"
-	if s.upd == nil {
-		redirectErr(w, r, back, errors.New("updates are not available in this mode"))
-		return
-	}
-	if err := r.ParseMultipartForm(64 << 20); err != nil {
-		redirectErr(w, r, back, errors.New("upload manifest.json, manifest.json.sig and the server package"))
-		return
-	}
-	read := func(name string, max int64) ([]byte, error) {
-		f, _, err := r.FormFile(name)
-		if err != nil {
-			return nil, fmt.Errorf("%s is missing", name)
-		}
-		defer f.Close()
-		return io.ReadAll(io.LimitReader(f, max))
-	}
-	raw, err1 := read("manifest", 1<<20)
-	sigB, err2 := read("signature", 4096)
-	if err := errors.Join(err1, err2); err != nil {
-		redirectErr(w, r, back, err)
-		return
-	}
-	sig := strings.TrimSpace(string(sigB))
-	m, err := update.Verify(raw, sig, nil)
-	if err != nil {
-		redirectErr(w, r, back, err)
-		return
-	}
-	fetch := func(f update.File, dst string) error {
-		in, _, err := r.FormFile("package")
-		if err != nil {
-			return errors.New("the server package is missing")
-		}
-		defer in.Close()
-		out, err := os.OpenFile(dst+".part", os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o640) // #nosec G302 G304 -- package file, readable by the service group
-		if err != nil {
-			return err
-		}
-		if _, err := io.Copy(out, in); err != nil {
-			_ = out.Close()
-			return err
-		}
-		_ = out.Close()
-		if err := update.CheckFile(dst+".part", f); err != nil {
-			_ = os.Remove(dst + ".part")
-			return err
-		}
-		return os.Rename(dst+".part", dst)
-	}
-	if err := s.stageUpdate(r.Context(), m, raw, sig, fetch, user); err != nil {
-		redirectErr(w, r, back, err)
-		return
-	}
-	s.audit(r, "update.install", "%s → %s (uploaded)", s.Version, m.Version)
-	redirectMsg(w, r, back, "Installing BackupZit "+m.Version+". The console restarts within a few minutes; reload this page then.")
+	s.webDeps().UpdateUpload(w, r, user)
 }
 
 // osPage is the operating system part of the Updates tab.
@@ -625,28 +461,8 @@ func (s *Server) requestOS(ctx context.Context, action string, enable bool, user
 }
 
 func (s *Server) handleOSAction(w http.ResponseWriter, r *http.Request, user string) {
-	const back = "/settings/updates#os"
-	var action, msg string
-	enable := false
-	switch r.FormValue("action") {
-	case "status":
-		action, msg = update.ActionOSStatus, "Checking for operating system updates; reload the page in a minute."
-	case "auto-on":
-		action, enable, msg = update.ActionOSAuto, true, "Switching on automatic security updates."
-	case "auto-off":
-		action, msg = update.ActionOSAuto, "Switching off automatic security updates."
-	case "upgrade":
-		action, msg = update.ActionOSUpgrade, "Installing all operating system updates; this can take a few minutes."
-	case "reboot":
-		action, msg = update.ActionReboot, "The server restarts now; the console is back in a few minutes."
-	default:
-		redirectErr(w, r, back, errors.New("unknown action"))
-		return
-	}
-	if err := s.requestOS(r.Context(), action, enable, user); err != nil {
-		redirectErr(w, r, back, err)
-		return
-	}
-	s.audit(r, "os."+r.FormValue("action"), "")
-	redirectMsg(w, r, back, msg)
+	s.webDeps().OSAction(w, r, user)
 }
+
+// The POST handlers above live in internal/server/web (plan 05-08);
+// the updater state, its loops and staging stay in this package.
