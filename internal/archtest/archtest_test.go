@@ -70,6 +70,7 @@ var forbidden = map[string][]string{
 	// (D-11): no server (except the core itself), repo or backend imports.
 	// The core itself never imports the server package.
 	"internal/server/restapi": {"internal/server", "internal/repo", "internal/backend", "internal/agent"},
+	"internal/server/web":     {"internal/server", "internal/repo", "internal/backend", "internal/agent"},
 	"internal/server/core":    {"internal/server", "internal/repo", "internal/backend", "internal/agent"},
 	// The recovery system runs from a minimal Windows PE image: it only
 	// gets the engine, never the services, the wire protocol or connectors.
@@ -215,7 +216,7 @@ func TestLayering(t *testing.T) {
 				for _, b := range bad {
 					// The one allowed server import of a handler package is
 					// the service core itself (D-11).
-					if pkg == "internal/server/restapi" && b == "internal/server" && dep == "internal/server/core" {
+					if (pkg == "internal/server/restapi" || pkg == "internal/server/web") && b == "internal/server" && dep == "internal/server/core" {
 						continue
 					}
 					if matches(b, dep) {
