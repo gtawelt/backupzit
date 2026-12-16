@@ -8,12 +8,10 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
-	"time"
 
 	"github.com/max-zit/backupzit/internal/agent"
 	"github.com/max-zit/backupzit/internal/imaging"
@@ -149,48 +147,37 @@ func cmdRecovery(ctx context.Context, args []string) error {
 		c.Fingerprint = fp
 	}
 
-	var cfg *agent.Config
-	var err error
-	for attempt := 1; ; attempt++ {
-		cfg, err = agent.EnrollRecovery(ctx, c.Server, c.Token, c.Fingerprint, version)
-		if err == nil {
-			break
-		}
-		fmt.Println(tf("Verbindung zu %s fehlgeschlagen: %v", "connecting to %s failed: %v", c.Server, err))
-		if attempt >= 30 || strings.Contains(err.Error(), "token") || strings.Contains(err.Error(), "fingerprint") {
-			return err
-		}
-		time.Sleep(5 * time.Second) // network may still be starting
-	}
-	host, _ := os.Hostname()
-	fmt.Println(tf("verbunden mit %s als %s", "connected to %s as %s", c.Server, host))
-	fmt.Println()
-	if disks, err := imaging.ListDisks(); err == nil {
-		fmt.Println(t("Lokale Disks:", "Local disks:"))
-		for _, d := range disks {
-			fmt.Println(tf("  Disk %d: %s, %s, %d Partitionen", "  Disk %d: %s, %s, %d partitions", d.Number, d.Model, humanBytes(d.Size), len(d.Partitions)))
-		}
-	}
-	// Linux: the disks the console offers as targets of a system restore,
-	// again whenever one is connected or removed.
-	if disks, err := sysbackup.ListDisks(ctx); err == nil {
-		fmt.Println(t("Lokale Disks:", "Local disks:"))
-		printLinuxDisks(os.Stdout, disks)
-	}
-	fmt.Println()
-	fmt.Println(waitingText())
-
-	a := agent.New(cfg, slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo})), version)
-	a.OnDisksChanged = func(disks []sysbackup.BlockDisk) {
-		fmt.Println()
-		fmt.Println(t("Disks geändert:", "Disks changed:"))
-		printLinuxDisks(os.Stdout, disks)
-		fmt.Println()
-	}
-	a.VSS = false
-	a.InventoryInterval = time.Minute
-	a.Run(ctx)
-	return nil
+	return agent.RecoveryFlow(ctx, agent.RecoveryFlowOptions{
+		Server: c.Server, Token: c.Token, Fingerprint: c.Fingerprint, Version: version,
+		Failed: func(err error) {
+			fmt.Println(tf("Verbindung zu %s fehlgeschlagen: %v", "connecting to %s failed: %v", c.Server, err))
+		},
+		Connected: func(server, host string) {
+			fmt.Println(tf("verbunden mit %s als %s", "connected to %s as %s", server, host))
+			fmt.Println()
+			if disks, err := imaging.ListDisks(); err == nil {
+				fmt.Println(t("Lokale Disks:", "Local disks:"))
+				for _, d := range disks {
+					fmt.Println(tf("  Disk %d: %s, %s, %d Partitionen", "  Disk %d: %s, %s, %d partitions", d.Number, d.Model, humanBytes(d.Size), len(d.Partitions)))
+				}
+			}
+			// Linux: the disks the console offers as targets of a system restore,
+			// again whenever one is connected or removed.
+			if disks, err := sysbackup.ListDisks(ctx); err == nil {
+				fmt.Println(t("Lokale Disks:", "Local disks:"))
+				printLinuxDisks(os.Stdout, disks)
+			}
+			fmt.Println()
+			fmt.Println(waitingText())
+		},
+		LogOut: os.Stdout,
+		OnDisksChanged: func(disks []sysbackup.BlockDisk) {
+			fmt.Println()
+			fmt.Println(t("Disks geändert:", "Disks changed:"))
+			printLinuxDisks(os.Stdout, disks)
+			fmt.Println()
+		},
+	})
 }
 
 // printLinuxDisks lists the disks of a Linux machine for the recovery

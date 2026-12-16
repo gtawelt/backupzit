@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/max-zit/backupzit/internal/agent"
 	"github.com/max-zit/backupzit/internal/imaging"
 	"github.com/max-zit/backupzit/internal/recovery"
 )
@@ -172,116 +173,44 @@ func cmdImageRestore(ctx context.Context, args []string) error {
 		return err
 	}
 	defer r.Close()
-	sn, err := r.LoadSnapshot(ctx, fs.Arg(0))
-	if err != nil {
-		return err
-	}
-	if len(sn.Images) == 0 {
-		return fmt.Errorf("snapshot %s is not an image backup", sn.ID.Short())
-	}
-	idx, err := imageIndex(sn, *srcDisk)
-	if err != nil {
-		return err
-	}
-	job := recovery.Job{Snapshot: sn, Image: idx, Partitions: sel, TargetDisk: *target, KeepOffline: *keepOffline, Verify: *verify}
-	if dm, err := imaging.ParseDeltaMode(*delta); err != nil {
-		return err
-	} else {
-		job.Delta = dm
-	}
-	disks, err := imaging.ListDisks()
-	if err != nil {
-		return err
-	}
-	if *fit || *resize != "" || *style != "" {
-		var size uint64
-		for _, d := range disks {
-			if d.Number == *target {
-				size = d.Size
-			}
-		}
-		if size == 0 {
-			return fmt.Errorf("target disk %d not found", *target)
-		}
-		sizes, err := parseResizes(*resize)
-		if err != nil {
-			return err
-		}
-		img := &sn.Images[idx]
-		limits := imaging.ImageLimits(ctx, r, img)
-		lo := imaging.LayoutOptions{Restore: sel, DropOthers: *drop, Style: strings.ToLower(*style)}
-		if lo.Style != "" {
-			for i := range img.Partitions {
-				if imaging.HasWindows(ctx, r, &img.Partitions[i]) {
-					lo.WindowsPartition = img.Partitions[i].Number
-				}
-			}
-		}
-		l, err := imaging.SuggestLayout(img, size, limits, lo)
-		if err != nil {
-			return err
-		}
-		for n, s := range sizes {
-			if err := l.Resize(n, s); err != nil {
-				return err
-			}
-		}
-		if err := l.Validate(img, limits); err != nil {
-			return err
-		}
-		needed, _ := imaging.NeededDiskSize(img, limits, lo)
-		printImageLayout(os.Stdout, img, limits, l, size, needed)
-		job.Layout, job.Partitions = l, nil
-	}
-	job.Protect = append([]string{rf.location}, recovery.BootMediumPaths()...)
-	for _, d := range disks {
-		if d.Number == *target {
-			id := d.Identity()
-			job.TargetID = &id
-		}
-	}
-	if err := job.Check(disks, recovery.ProtectedDisks(disks, job.Protect)); err != nil {
-		return err
-	}
-	if n, ok := job.SourceDiskPresent(disks); ok && !job.KeepOffline {
-		fmt.Println(sourceDiskWarning(n))
-	}
-	fmt.Printf("restoring disk %d of image %s from %s to disk %d\n", sn.Images[idx].Number, sn.ID.Short(), sn.Time.Local().Format("2006-01-02 15:04:05"), *target)
 	verified, written, scanned := progressPrinter("verified"), progressPrinter("written"), progressPrinter("scanned")
-	progress := func(phase string, done, total uint64) {
-		switch phase {
-		case "verify":
-			verified(done, total)
-		case "scan":
-			scanned(done, total)
-		case "write":
-			written(done, total)
-		}
-	}
-	log := recovery.NewLogger(nil, func(s string) { fmt.Println(" ", s) })
-	res, err := recovery.Run(ctx, &recovery.Session{Repo: r}, job, progress, log)
+	res, err := agent.ImageRestoreFlow(ctx, r, agent.ImageRestoreOptions{
+		Ref: fs.Arg(0), SourceDisk: *srcDisk, Partitions: sel, TargetDisk: *target,
+		KeepOffline: *keepOffline, Verify: *verify, Fit: *fit, DropOthers: *drop,
+		Style: *style, Resize: *resize, Delta: *delta,
+		Protect:      append([]string{rf.location}, recovery.BootMediumPaths()...),
+		ParseResizes: parseResizes,
+		ShowLayout: func(img *repo.DiskImage, limits map[int]imaging.PartitionLimits, l *imaging.Layout, size, needed uint64) {
+			printImageLayout(os.Stdout, img, limits, l, size, needed)
+		},
+		Announce: func(s string) { fmt.Println(s) },
+		Log:      func(s string) { fmt.Println(" ", s) },
+		Progress: func(phase string, done, total uint64) {
+			switch phase {
+			case "verify":
+				verified(done, total)
+			case "scan":
+				scanned(done, total)
+			case "write":
+				written(done, total)
+			}
+		},
+	})
 	if err != nil {
 		return err
 	}
-	st := res.Restore
+	st := res.Result.Restore
 	fmt.Printf("restored %d partitions, %s written in %s\n", st.Partitions, humanBytes(st.BytesWritten), st.Duration.Round(time.Second))
 	if st.Delta {
 		fmt.Printf("  delta: %s of %s read on the target were already identical\n", humanBytes(st.BytesEqual), humanBytes(st.BytesScanned))
 	}
-	for _, w := range res.Warnings {
+	for _, w := range res.Result.Warnings {
 		fmt.Println("  warning:", w)
 	}
-	if res.Incomplete {
+	if res.Result.Incomplete {
 		return exitCodeError{code: recovery.ExitIncomplete, msg: "the data was written, but finishing the disk failed (see the warnings above): it may not start yet"}
 	}
 	return nil
-}
-
-// sourceDiskWarning is printed before a whole-disk restore while disk n,
-// which has the disk ID the restored disk gets (usually the backed up disk),
-// is in this computer: Windows keeps the copy offline then (#61).
-func sourceDiskWarning(n int) string {
-	return fmt.Sprintf("warning: disk %d has the same disk ID as the backed up disk (it probably is that disk). While both disks are in this computer, Windows keeps the restored disk offline: larger partitions are not extended, and boot files and drivers for new hardware are not written. Use --keep-offline, remove the old disk after the restore, then extend the file system in Disk Management or run boot-repair.", n)
 }
 
 // diskStyleText is the partition table of a listed disk; a disk without one
@@ -291,29 +220,6 @@ func diskStyleText(style string) string {
 		return "not initialized"
 	}
 	return strings.ToUpper(style)
-}
-
-// openImageVolume loads snapshot ref and opens the NTFS volume of partition part.
-func openImageVolume(ctx context.Context, r *repo.Repository, ref string, disk, part int) (*repo.Snapshot, *repo.PartitionImage, *imaging.Volume, error) {
-	sn, err := r.LoadSnapshot(ctx, ref)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	idx, err := imageIndex(sn, disk)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	for i := range sn.Images[idx].Partitions {
-		p := &sn.Images[idx].Partitions[i]
-		if p.Number == part {
-			if p.UnreadableBytes > 0 {
-				fmt.Fprintf(os.Stderr, "warning: partition %d has %s the disk could not read when it was backed up (stored as zeros): files there may be damaged\n", p.Number, humanBytes(p.UnreadableBytes))
-			}
-			v, err := imaging.OpenVolume(ctx, r, p)
-			return sn, p, v, err
-		}
-	}
-	return nil, nil, nil, fmt.Errorf("image has no partition %d", part)
 }
 
 func cmdImageLs(ctx context.Context, args []string) error {
@@ -335,7 +241,7 @@ func cmdImageLs(ctx context.Context, args []string) error {
 		return err
 	}
 	defer r.Close()
-	_, _, v, err := openImageVolume(ctx, r, fs.Arg(0), *disk, *part)
+	_, _, v, err := agent.OpenImageVolume(ctx, r, fs.Arg(0), *disk, *part, func(s string) { fmt.Fprint(os.Stderr, s) })
 	if err != nil {
 		return err
 	}
@@ -378,7 +284,7 @@ func cmdImageExtract(ctx context.Context, args []string) error {
 		return err
 	}
 	defer r.Close()
-	_, _, v, err := openImageVolume(ctx, r, fs.Arg(0), *disk, *part)
+	_, _, v, err := agent.OpenImageVolume(ctx, r, fs.Arg(0), *disk, *part, func(s string) { fmt.Fprint(os.Stderr, s) })
 	if err != nil {
 		return err
 	}
@@ -429,28 +335,4 @@ func cmdPrepareHardware(ctx context.Context, args []string) error {
 		fmt.Println("  warning:", w)
 	}
 	return nil
-}
-
-// imageIndex finds the backed up disk number disk in sn (-1: the only disk
-// of a single-disk backup).
-func imageIndex(sn *repo.Snapshot, disk int) (int, error) {
-	if len(sn.Images) == 0 {
-		return 0, fmt.Errorf("snapshot %s is not an image backup", sn.ID.Short())
-	}
-	if disk < 0 {
-		if len(sn.Images) > 1 {
-			nums := make([]string, len(sn.Images))
-			for i, img := range sn.Images {
-				nums[i] = fmt.Sprint(img.Number)
-			}
-			return 0, fmt.Errorf("snapshot %s holds disks %s; choose one with --source-disk (restore) or --disk (ls, extract)", sn.ID.Short(), strings.Join(nums, ", "))
-		}
-		return 0, nil
-	}
-	for i, img := range sn.Images {
-		if img.Number == disk {
-			return i, nil
-		}
-	}
-	return 0, fmt.Errorf("snapshot %s has no disk %d", sn.ID.Short(), disk)
 }

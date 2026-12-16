@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/max-zit/backupzit/internal/agent"
 	"github.com/max-zit/backupzit/internal/imaging"
 	"github.com/max-zit/backupzit/internal/repo"
 )
@@ -50,7 +51,7 @@ func TestPrintImageLayoutShowsTheReason(t *testing.T) {
 // the backed up disk names it and the way out; a disk without a partition
 // table is not listed as RAW or MBR.
 func TestImageRestoreTexts(t *testing.T) {
-	w := sourceDiskWarning(2)
+	w := agent.SourceDiskWarning(2)
 	for _, s := range []string{"warning: disk 2 ", "same disk ID", "offline", "--keep-offline", "remove the old disk", "Disk Management"} {
 		if !strings.Contains(w, s) {
 			t.Errorf("warning %q does not say %q", w, s)
