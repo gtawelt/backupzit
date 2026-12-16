@@ -8,6 +8,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/max-zit/backupzit/internal/agent"
 	"github.com/max-zit/backupzit/internal/hardened"
 	"github.com/max-zit/backupzit/internal/imaging"
 	"github.com/max-zit/backupzit/internal/recovery"
@@ -61,7 +62,7 @@ func cmdPartitionRestore(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	idx, err := imageIndex(sn, *srcDisk)
+	idx, err := agent.ImageIndex(sn, *srcDisk)
 	if err != nil {
 		return err
 	}
