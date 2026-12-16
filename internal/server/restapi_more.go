@@ -3,17 +3,14 @@ package server
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"sort"
 	"strings"
 	"time"
-
-	"github.com/max-zit/backupzit/internal/agentcap"
-	"github.com/max-zit/backupzit/internal/api"
 )
 
-// More REST API endpoints: one agent, its log, enabling and disabling jobs,
-// storage usage and metrics in the Prometheus text format.
+// lastGoodBackups and metricsText stay server-side: the metricsText
+// assembly reads the store directly and is fed to the REST handlers
+// through the adapter (restapi_adapter.go).
 
 // lastGoodBackups is when each job last finished a backup or copy with
 // success or warnings.
@@ -36,156 +33,6 @@ func (s *Store) lastGoodBackups(ctx context.Context) (map[int64]time.Time, error
 		}
 	}
 	return out, rows.Err()
-}
-
-func (s *Server) registerAPIMore(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v1/agents/{id}", s.api(PermView, func(w http.ResponseWriter, r *http.Request) (any, error) {
-		id, err := pathInt(r, "id")
-		if err != nil {
-			return nil, err
-		}
-		a, err := s.store.GetAgent(r.Context(), id)
-		if err != nil {
-			return nil, err
-		}
-		return toAPIAgent(a), nil
-	}))
-	mux.HandleFunc("POST /api/v1/agents/{id}/log", s.api(PermAgents, func(w http.ResponseWriter, r *http.Request) (any, error) {
-		id, err := pathInt(r, "id")
-		if err != nil {
-			return nil, err
-		}
-		a, err := s.store.GetAgent(r.Context(), id)
-		if err != nil {
-			return nil, err
-		}
-		if agentOlder(a, agentcap.AgentLog) {
-			return nil, apiErr(http.StatusConflict, "the agent (%s) cannot send its log yet; update it to %s or newer", a.Version, agentcap.AgentLog)
-		}
-		rid, err := s.store.QueueAgentLog(r.Context(), a.ID)
-		if err != nil {
-			return nil, apiErr(http.StatusConflict, "%s", err.Error())
-		}
-		s.audit(r, "agent.log", "requested the log of %s", a.Hostname)
-		return map[string]int64{"run_id": rid}, nil
-	}))
-	mux.HandleFunc("GET /api/v1/runs/{id}/log", s.api(PermAgents, func(w http.ResponseWriter, r *http.Request) (any, error) {
-		id, err := pathInt(r, "id")
-		if err != nil {
-			return nil, err
-		}
-		run, err := s.store.GetRun(r.Context(), id)
-		if err != nil {
-			return nil, err
-		}
-		if run.Kind != api.KindAgentLog {
-			return nil, apiErr(http.StatusNotFound, "run %d is not an agent log", id)
-		}
-		text, err := s.store.AgentLog(r.Context(), id)
-		if err != nil {
-			return nil, err
-		}
-		if text == "" {
-			return nil, apiErr(http.StatusNotFound, "the agent has not sent its log yet (status %s)", run.Status)
-		}
-		return map[string]any{"run_id": id, "agent": run.Hostname, "log": text}, nil
-	}))
-	for _, x := range []struct {
-		path    string
-		enabled bool
-	}{{"enable", true}, {"disable", false}} {
-		mux.HandleFunc("POST /api/v1/jobs/{id}/"+x.path, s.api(PermJobs, func(w http.ResponseWriter, r *http.Request) (any, error) {
-			id, err := pathInt(r, "id")
-			if err != nil {
-				return nil, err
-			}
-			j, err := s.store.GetJob(r.Context(), id)
-			if err != nil {
-				return nil, err
-			}
-			// With four-eyes approval a disabled job needs a second user,
-			// which only the console can ask for.
-			if !x.enabled && s.store.fourEyes(r.Context()) {
-				return nil, apiErr(http.StatusConflict, "four-eyes approval is on: disable the job in the console, where a second user approves it")
-			}
-			if err := s.store.SetJobEnabled(r.Context(), id, x.enabled); err != nil {
-				return nil, err
-			}
-			s.audit(r, "api.job_"+x.path, "job %d %s", id, j.Name)
-			return map[string]any{"id": id, "enabled": x.enabled}, nil
-		}))
-	}
-	mux.HandleFunc("GET /api/v1/storage", s.api(PermView, func(w http.ResponseWriter, r *http.Request) (any, error) {
-		targets, err := s.store.ListTargets(r.Context())
-		if err != nil {
-			return nil, err
-		}
-		usage, err := s.store.storageUsage(r.Context(), time.Now())
-		if err != nil {
-			return nil, err
-		}
-		out := []map[string]any{}
-		for _, t := range targets {
-			x := map[string]any{"target_id": t.ID, "name": t.Name, "kind": t.Kind}
-			if u := usage[t.ID]; u != nil {
-				x["used_bytes"], x["repositories"] = u.Used, u.Repos
-				if u.Total > 0 {
-					x["total_bytes"], x["free_bytes"], x["used_percent"] = u.Total, u.Free, u.UsedPercent()
-				}
-				if u.Trend {
-					x["growth_bytes_per_day"] = int64(u.GrowthPerDay)
-				}
-				if u.FullInDays >= 0 {
-					x["full_in_days"] = u.FullInDays
-				}
-			}
-			out = append(out, x)
-		}
-		return out, nil
-	}))
-	mux.HandleFunc("GET /api/v1/metrics", s.metrics)
-	s.registerAPIRestore(mux)
-	mux.HandleFunc("GET /api/v1/openapi.json", s.handleOpenAPI)
-}
-
-// metrics serves GET /api/v1/metrics in the Prometheus text format (with
-// an API token like the other endpoints).
-func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
-	var text string
-	h := s.api(PermView, func(w http.ResponseWriter, r *http.Request) (any, error) {
-		t, err := s.metricsText(r.Context(), time.Now())
-		text = t
-		return nil, err
-	})
-	rec := &metricsWriter{ResponseWriter: w}
-	h(rec, r)
-	if rec.status != 0 && rec.status >= 300 {
-		return // the error was written as JSON
-	}
-	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write([]byte(text))
-}
-
-// metricsWriter holds back the JSON body of a successful api() call, so
-// metrics can write text instead; errors pass through.
-type metricsWriter struct {
-	http.ResponseWriter
-	status int
-}
-
-func (m *metricsWriter) WriteHeader(code int) {
-	m.status = code
-	if code >= 300 {
-		m.ResponseWriter.WriteHeader(code)
-	}
-}
-
-func (m *metricsWriter) Write(b []byte) (int, error) {
-	if m.status >= 300 {
-		return m.ResponseWriter.Write(b)
-	}
-	return len(b), nil
 }
 
 func (s *Server) metricsText(ctx context.Context, now time.Time) (string, error) {
