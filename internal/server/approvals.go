@@ -2,8 +2,6 @@ package server
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/max-zit/backupzit/internal/repo"
+	"github.com/max-zit/backupzit/internal/server/approvals"
 	"github.com/max-zit/backupzit/internal/server/retention"
 )
 
@@ -26,58 +25,22 @@ import (
 
 const settingFourEyes = "four_eyes"
 
-// approvalTTL is how long a request waits for a decision.
-const approvalTTL = 7 * 24 * time.Hour
+// approvalTTL is how long a request waits for a decision; the pure
+// policy logic (Policy/Expires unpacking, the action titles, the
+// change key, the fail-closed setting read) lives in
+// internal/server/approvals (05-06 extraction) and the Approval
+// methods below delegate to it.
+const approvalTTL = approvals.TTL
 
 // approvalAction describes a change that needs approval.
-type approvalAction struct {
-	Title string // English, translated in the console
-	Perm  Perm   // the approver needs it too
-}
+type approvalAction = approvals.ActionInfo
 
-var approvalActions = map[string]approvalAction{
-	"job.delete":            {"Delete backup job", PermJobs},
-	"job.retention":         {"Shorten retention", PermJobs},
-	"job.update":            {"Change backup job so that it protects less", PermJobs},
-	"job.release_hold":      {"Resume retention after a suspicious backup", PermJobs},
-	"agent.delete":          {"Remove agent", PermAgents},
-	"vmware.delete":         {"Remove ESXi host", PermAgents},
-	"storage.delete":        {"Remove storage target", PermStorage},
-	"user.delete":           {"Delete user", PermUsers},
-	"four_eyes.off":         {"Turn off four-eyes approval", PermSettings},
-	"user.create":           {"Create a user who can approve", PermUsers},
-	"user.role":             {"Give a user more rights", PermUsers},
-	"user.password":         {"Reset the password of a user who can approve", PermUsers},
-	"user.2fa_reset":        {"Reset the two-factor sign-in of a user who can approve", PermUsers},
-	"settings.ldap":         {"Change LDAP sign-in", PermSettings},
-	"settings.sso":          {"Change single sign-on", PermSettings},
-	"job.disable":           {"Disable backup job", PermJobs},
-	"group.delete":          {"Delete backup job for several agents", PermJobs},
-	"group.disable":         {"Disable backup job for several agents", PermJobs},
-	"group.update":          {"Change backup job for several agents so that it protects less", PermJobs},
-	"repair.forget":         {"Repair and remove the backups that need the lost data", PermJobs},
-	"storage.vm_delete":     {"Delete restore points of a VM", PermStorage},
-	"storage.backup_delete": {"Delete restore points of a backup job", PermStorage},
-	"storage.free_versions": {"Free hidden versions", PermStorage},
-	"storage.repo_delete":   {"Delete a repository without restore points", PermStorage},
-	"missing.forget":        {"Remove backups missing from immutable storage from the console", PermJobs},
-	"job.m365_ignore":       {"Ignore a Microsoft 365 item on later runs", PermJobs},
-}
+var approvalActions = approvals.Actions
 
 // Approval is a change waiting for (or decided by) a second user.
 // DeletesBackups reports whether carrying out the request deletes backups
 // (the approver then confirms their identity, like the requester).
-func (a Approval) DeletesBackups() bool {
-	if a.Action == "repair.forget" || a.Action == "storage.vm_delete" || a.Action == "storage.backup_delete" || a.Action == "missing.forget" ||
-		a.Action == "storage.free_versions" || a.Action == "storage.repo_delete" {
-		return true
-	}
-	if a.Action != "agent.delete" {
-		return false
-	}
-	var o removalOpts
-	return json.Unmarshal(a.Payload, &o) == nil && o.Backups != "" && o.Backups != removeKeepBackups
-}
+func (a Approval) DeletesBackups() bool { return approvals.DeletesBackups(a.Action, a.Payload) }
 
 type Approval struct {
 	ID          int64
@@ -94,27 +57,21 @@ type Approval struct {
 }
 
 // Title is the action's English title.
-func (a Approval) Title() string { return approvalActions[a.Action].Title }
+func (a Approval) Title() string { return approvals.Title(a.Action) }
 
 // Expires is when a pending request lapses.
-func (a Approval) Expires() time.Time { return a.RequestedAt.Add(approvalTTL) }
+func (a Approval) Expires() time.Time { return approvals.Expires(a.RequestedAt) }
 
 // Policy is the requested retention of a job.retention request.
-func (a Approval) Policy() repo.RetentionPolicy {
-	var p repo.RetentionPolicy
-	_ = json.Unmarshal(a.Payload, &p)
-	return p
-}
+func (a Approval) Policy() repo.RetentionPolicy { return approvals.Policy(a.Payload) }
 
 // fourEyes reports whether four-eyes approval is on. When the setting
 // cannot be read, it counts as on: a change that needs approval must not go
 // through because the database or the stored value failed.
 func (s *Store) fourEyes(ctx context.Context) bool {
 	var on bool
-	if err := s.GetSetting(ctx, settingFourEyes, &on); err != nil {
-		return true
-	}
-	return on
+	err := s.GetSetting(ctx, settingFourEyes, &on)
+	return approvals.Enabled(on, err)
 }
 
 const approvalCols = `id, action, object_id, object_name, payload, requested_by, requested_at, status, decided_by, decided_at, note`
@@ -186,20 +143,9 @@ func (s *Store) requestApproval(ctx context.Context, a Approval) error {
 	return nil
 }
 
-// approvalChangeKey tells requests of one action and object apart when the
-// object does not name the change (0.72 review R2-3): restore points or an
-// empty repository of a storage target (named by the payload: the runs or
-// the repository) and new users (object 0, named by user and role). Every
-// other action keeps one pending request per object.
+// approvalChangeKey delegates to approvals.ChangeKey (05-06 extraction).
 func approvalChangeKey(a Approval) string {
-	switch a.Action {
-	case "storage.backup_delete", "storage.vm_delete", "storage.repo_delete":
-		h := sha256.Sum256(a.Payload)
-		return hex.EncodeToString(h[:])
-	case "user.create":
-		return strings.ToLower(a.ObjectName)
-	}
-	return ""
+	return approvals.ChangeKey(a.Action, a.ObjectName, a.Payload)
 }
 
 // approvalPending tells whether a request of action for the object waits.
