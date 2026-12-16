@@ -53,7 +53,7 @@ var layerOf = map[string]int{
 
 	"api": lProtocol, "anomaly": lProtocol,
 
-	"agent": lService, "server": lService, "server/scheduler": lService, "server/retention": lService, "server/auditchain": lService, "server/approvals": lService,
+	"agent": lService, "server": lService, "server/scheduler": lService, "server/retention": lService, "server/auditchain": lService, "server/approvals": lService, "server/report": lService,
 
 	// Test helpers and end-to-end tests may reach across layers.
 	"testutil": -1, "e2e": -1,
