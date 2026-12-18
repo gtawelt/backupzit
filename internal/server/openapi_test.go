@@ -31,6 +31,8 @@ func TestOpenAPIMatchesRoutes(t *testing.T) {
 		}
 	}
 	files, _ := filepath.Glob("*.go")
+	rest, _ := filepath.Glob("restapi/*.go")
+	files = append(files, rest...)
 	re := regexp.MustCompile(`HandleFunc\("((?:GET|POST|PUT|DELETE) /api/v1/[^"]*)"`)
 	loop := regexp.MustCompile(`"(POST /api/v1/jobs/\{id\}/)"\+x\.path`)
 	seen := map[string]bool{}

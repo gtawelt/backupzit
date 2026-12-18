@@ -32,9 +32,6 @@ const settingFourEyes = "four_eyes"
 // methods below delegate to it.
 const approvalTTL = approvals.TTL
 
-// approvalAction describes a change that needs approval.
-type approvalAction = approvals.ActionInfo
-
 var approvalActions = approvals.Actions
 
 // Approval is a change waiting for (or decided by) a second user.

@@ -139,17 +139,6 @@ func (s *Store) SetAgentMissingAfter(ctx context.Context, id int64, minutes int)
 	return nil
 }
 
-// missingAgents counts the agents that count as missing at now.
-func missingAgents(agents []Agent, now time.Time) int {
-	n := 0
-	for _, a := range agents {
-		if a.Missing(now) {
-			n++
-		}
-	}
-	return n
-}
-
 func (s *Server) handleAgentMissing(w http.ResponseWriter, r *http.Request, _ string) {
 	id, err := pathID(r)
 	if err != nil {

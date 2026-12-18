@@ -182,7 +182,7 @@ func (d Deps) UpdateUpload(w http.ResponseWriter, r *http.Request, user string) 
 		d.RedirectErr(w, r, back, errors.New("updates are not available in this mode"))
 		return
 	}
-	if err := r.ParseMultipartForm(64 << 20); err != nil {
+	if err := r.ParseMultipartForm(64 << 20); err != nil { // #nosec G120 -- bounded to 64 MiB; admin-only update upload
 		d.RedirectErr(w, r, back, errors.New("upload manifest.json, manifest.json.sig and the server package"))
 		return
 	}
