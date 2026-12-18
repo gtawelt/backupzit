@@ -170,6 +170,39 @@ func TestVerifyRefusesTamperedPackage(t *testing.T) {
 	}
 }
 
+// REL-02: verify refuses a release without a manifest signature, one signed
+// with a key that is not trusted, and a file missing from the manifest.
+func TestVerifyRefusesUnsignedRelease(t *testing.T) {
+	key, _ := testKey(t)
+	dir := signedRelease(t, key)
+	if err := os.Remove(filepath.Join(dir, "manifest.json.sig")); err != nil {
+		t.Fatal(err)
+	}
+	err := run([]string{"verify", "-dir", dir, "-file", "backupzit-server_0.56.0_amd64.deb"})
+	if err == nil || !strings.Contains(err.Error(), "manifest.json.sig") {
+		t.Fatalf("verify unsigned release: %v", err)
+	}
+}
+
+func TestVerifyRefusesForeignKey(t *testing.T) {
+	key, _ := testKey(t)
+	dir := signedRelease(t, key)
+	update.TrustedKeys = []string{base64.StdEncoding.EncodeToString(make([]byte, ed25519.PublicKeySize))}
+	err := run([]string{"verify", "-dir", dir, "-file", "backupzit-server_0.56.0_amd64.deb"})
+	if err == nil || !strings.Contains(err.Error(), "not signed with a BackupZit release key") {
+		t.Fatalf("verify with a foreign key: %v", err)
+	}
+}
+
+func TestVerifyRefusesFileNotInManifest(t *testing.T) {
+	key, _ := testKey(t)
+	dir := signedRelease(t, key)
+	err := run([]string{"verify", "-dir", dir, "-file", "backupzit-agent_0.56.0_x64.msi"})
+	if err == nil || !strings.Contains(err.Error(), "is not in the signed manifest of 0.56.0") {
+		t.Fatalf("verify unknown file: %v", err)
+	}
+}
+
 // The macOS package is an agent installer of the release: it is
 // in the signed lists the console and the agents check.
 func TestPackagesListsMacPackage(t *testing.T) {
