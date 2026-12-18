@@ -98,7 +98,7 @@ type wizard struct {
 	newHW      *walk.CheckBox
 	driverDir  *walk.LineEdit
 	verify     *walk.CheckBox
-	delta      *walk.CheckBox
+	delta      *walk.ComboBox
 	keepOff    *walk.CheckBox
 	modeLabel  *walk.Label
 	partLabel  *walk.Label
@@ -341,8 +341,10 @@ func runWizard(owner walk.Form, clone *imaging.CloneSource) {
 								}},
 							}},
 							dcl.CheckBox{Alignment: dcl.AlignHNearVCenter, AssignTo: &w.verify, Text: t("Backup vorher vollständig lesen und prüfen (dauert etwa so lang wie die Wiederherstellung)", "Read and check the whole backup first (takes about as long as the restore)")},
-							dcl.CheckBox{Alignment: dcl.AlignHNearVCenter, AssignTo: &w.delta, Checked: true,
-								Text: t("Nur abweichende Blöcke schreiben (Zieldisk vorher lesen und abgleichen)", "Write only blocks that differ (read and compare the target disk first)")},
+							dcl.Composite{Layout: dcl.HBox{MarginsZero: true}, Children: []dcl.Widget{
+								dcl.Label{Text: deltaChoiceLabel()},
+								dcl.ComboBox{AssignTo: &w.delta, Model: deltaChoiceLabels(), CurrentIndex: 0},
+							}},
 							dcl.TextLabel{AssignTo: &w.sameDiskHt, TextColor: colWarn, Visible: false, MinSize: dcl.Size{Width: wrapWidth},
 								Text: t("Die Zieldisk sieht aus wie die gesicherte Disk. Prüfen Sie das Backup vorher: ist es beschädigt, wäre sonst beides verloren.",
 									"The target disk looks like the backed up disk. Check the backup first: if it is damaged, both would be lost.")},
@@ -1323,9 +1325,7 @@ func (w *wizard) job() recovery.Job {
 	id := td.Identity()
 	j := recovery.Job{Snapshot: sn, Image: w.imageList.CurrentIndex(), TargetDisk: td.Number, TargetID: &id, Protect: w.protectPaths,
 		NewHardware: w.newHW.Checked(), KeepOffline: w.keepOff.Checked(), Verify: w.verify.Checked()}
-	if w.delta.Checked() {
-		j.Delta = imaging.DeltaAuto
-	}
+	j.Delta = deltaChoiceMode(w.delta.CurrentIndex())
 	if d := strings.TrimSpace(w.driverDir.Text()); d != "" {
 		j.DriverDirs = []string{d}
 	}
@@ -1344,9 +1344,7 @@ func (w *wizard) cloneJob() recovery.CloneJob {
 	srcID := w.clone.Disk.Identity() // as read when the wizard opened (R1-10)
 	j := recovery.CloneJob{SourceDisk: w.clone.Disk.Number, TargetDisk: td.Number, TargetID: &id, SourceID: &srcID, Protect: w.protectPaths,
 		NewHardware: w.newHW.Checked(), KeepOffline: w.keepOff.Checked()}
-	if w.delta.Checked() {
-		j.Delta = imaging.DeltaAuto
-	}
+	j.Delta = deltaChoiceMode(w.delta.CurrentIndex())
 	if d := strings.TrimSpace(w.driverDir.Text()); d != "" {
 		j.DriverDirs = []string{d}
 	}
@@ -1440,16 +1438,13 @@ func (w *wizard) checkOptions() error {
 	}
 	b.WriteString("\r\n")
 	newHW, keepOff := w.newHW.Checked(), w.keepOff.Checked()
-	delta := w.delta.Checked()
 	if newHW {
 		b.WriteString(t("Für neue Hardware vorbereiten: ja\r\n", "Prepare for new hardware: yes\r\n"))
 	}
 	if w.clone == nil && w.verify.Checked() {
 		b.WriteString(t("Backup vorher prüfen: ja\r\n", "Check the backup first: yes\r\n"))
 	}
-	if delta {
-		b.WriteString(t("Nur abweichende Blöcke schreiben: ja\r\n", "Write only blocks that differ: yes\r\n"))
-	}
+	b.WriteString(deltaChoiceSummary(w.delta.CurrentIndex()))
 	if w.sourceDisk >= 0 && !keepOff {
 		b.WriteString("\r\n")
 		if w.clone != nil {
