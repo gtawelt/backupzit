@@ -140,6 +140,36 @@ func TestSignFile(t *testing.T) {
 	}
 }
 
+// REL-01/REL-02: verify accepts a package the signed manifest lists with
+// this size and checksum, and refuses one whose bytes changed.
+func TestVerifyAcceptsSignedPackage(t *testing.T) {
+	key, _ := testKey(t)
+	dir := signedRelease(t, key)
+	const name = "backupzit-server_0.56.0_amd64.deb"
+	if err := run([]string{"verify", "-dir", dir, "-file", name}); err != nil {
+		t.Fatalf("verify signed package: %v", err)
+	}
+}
+
+func TestVerifyRefusesTamperedPackage(t *testing.T) {
+	key, _ := testKey(t)
+	dir := signedRelease(t, key)
+	const name = "backupzit-server_0.56.0_amd64.deb"
+	p := filepath.Join(dir, name)
+	data, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data[0] ^= 0x01
+	if err := os.WriteFile(p, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err = run([]string{"verify", "-dir", dir, "-file", name})
+	if err == nil || !strings.Contains(err.Error(), "does not match the signed manifest of 0.56.0") {
+		t.Fatalf("verify tampered package: %v", err)
+	}
+}
+
 // The macOS package is an agent installer of the release: it is
 // in the signed lists the console and the agents check.
 func TestPackagesListsMacPackage(t *testing.T) {
