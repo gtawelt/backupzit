@@ -10,6 +10,13 @@ import (
 	"github.com/max-zit/backupzit/internal/repo"
 )
 
+// The probe limit is pinned: 256 MiB before any test shrinks it.
+func TestDeltaProbeSmallBoundDefault(t *testing.T) {
+	if got, want := deltaProbeSmallBound, uint64(256<<20); got != want {
+		t.Errorf("deltaProbeSmallBound = %d, want %d", got, want)
+	}
+}
+
 func TestParseDeltaMode(t *testing.T) {
 	for _, x := range []struct {
 		in   string
@@ -234,6 +241,64 @@ func TestDeltaProbeShare(t *testing.T) {
 	// A target that cannot be read at all: the probe reports it.
 	if _, err := deltaProbe(errReaderAt{}, w, ids, cand); err == nil {
 		t.Error("unreadable target: no error")
+	}
+}
+
+// The 30 % threshold is pinned at the boundary on a preallocated target:
+// every probed block is readable and counts as a sample, and the matching
+// share decides at 3/10 = 0.3 and 20/64 = 0.3125 versus 2/10 = 0.2 and
+// 19/64 = 0.296875.
+func TestDeltaProbeBoundary(t *testing.T) {
+	const bs = 4096
+	probe := func(n, k int) float64 {
+		t.Helper()
+		content := func(i int) []byte { return bytes.Repeat([]byte{byte(1 + i%255)}, bs) }
+		ids := make([]repo.ID, n)
+		for i := range ids {
+			ids[i] = repo.Hash(content(i))
+		}
+		var cand []deltaCandidate
+		for i := range n {
+			cand = append(cand, deltaCandidate{b: i, rel: uint64(i) * bs, n: bs, full: true})
+		}
+		w := partitionWrite{Src: &repo.PartitionImage{Number: 1, BlockSize: bs, Length: uint64(n) * bs}, Length: uint64(n) * bs, Restore: true}
+		f := filepath.Join(t.TempDir(), "disk")
+		d, err := os.OpenFile(f, os.O_CREATE|os.O_RDWR, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer d.Close()
+		if err := d.Truncate(int64(n) * bs); err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i < k; i++ {
+			if _, err := d.WriteAt(content(i), int64(i*bs)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		share, err := deltaProbe(d, w, ids, cand)
+		if err != nil {
+			t.Fatalf("n=%d, k=%d: %v", n, k, err)
+		}
+		return share
+	}
+	for _, x := range []struct {
+		n, k int
+		scan bool
+	}{
+		{10, 3, true},    // 3/10 = 0.3
+		{10, 2, false},   // 2/10 = 0.2
+		{100, 30, true},  // 20/64 = 0.3125
+		{100, 29, false}, // 19/64 = 0.296875
+	} {
+		share := probe(x.n, x.k)
+		if x.scan {
+			if share < deltaProbeMinShare {
+				t.Errorf("n=%d, k=%d: share %v, want >= %v (scan)", x.n, x.k, share, deltaProbeMinShare)
+			}
+		} else if share >= deltaProbeMinShare {
+			t.Errorf("n=%d, k=%d: share %v, want < %v (no scan)", x.n, x.k, share, deltaProbeMinShare)
+		}
 	}
 }
 
