@@ -5,6 +5,7 @@ package imaging
 import (
 	"bytes"
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -93,6 +94,195 @@ func TestWriteClonedPartitionDeltaSkipsIdenticalBlocks(t *testing.T) {
 	}
 	if !cloneHasImage(t, f, want) {
 		t.Error("the auto run left the target different from the source")
+	}
+}
+
+// cloneDeltaOn decides as specified: DeltaOn always compares, DeltaOff and
+// the empty mode never, DeltaAuto always below the small bound and
+// otherwise by the probe share (>= 0.3 scans).
+func TestCloneDeltaOn(t *testing.T) {
+	const bs = 4096
+	writeBlocks := func(name string, same bool) *os.File {
+		t.Helper()
+		f, err := os.OpenFile(filepath.Join(t.TempDir(), name), os.O_CREATE|os.O_RDWR, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { f.Close() })
+		for i := range 10 {
+			c := byte('A' + i)
+			if !same {
+				c = byte('a' + i)
+			}
+			if _, err := f.WriteAt(bytes.Repeat([]byte{c}, bs), int64(i*bs)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return f
+	}
+	var cand []deltaCandidate
+	for i := range 10 {
+		cand = append(cand, deltaCandidate{b: i, rel: uint64(i) * bs, n: bs, full: true})
+	}
+	w := partitionWrite{Src: &repo.PartitionImage{Number: 1, BlockSize: bs, Length: 10 * bs, Blocks: 10}, Offset: 0, Length: 10 * bs, Restore: true}
+
+	old := deltaProbeSmallBound
+	defer func() { deltaProbeSmallBound = old }()
+
+	srcSame := writeBlocks("src-same.img", true)
+	tgtSame := writeBlocks("tgt-same.img", true)
+	tgtDiff := writeBlocks("tgt-diff.img", false)
+
+	for _, x := range []struct {
+		mode DeltaMode
+		want bool
+	}{
+		{DeltaOn, true},
+		{DeltaOff, false},
+		{DeltaMode(""), false},
+		{DeltaAuto, true}, // small copy (40960 <= 256 MiB): always compared
+	} {
+		if got := cloneDeltaOn(srcSame, tgtDiff, w, cand, x.mode); got != x.want {
+			t.Errorf("mode %q: delta %v, want %v", x.mode, got, x.want)
+		}
+	}
+
+	// Above the small bound the probe decides: identical bytes scan,
+	// differing bytes do not.
+	deltaProbeSmallBound = 0
+	if !cloneDeltaOn(srcSame, tgtSame, w, cand, DeltaAuto) {
+		t.Error("auto above bound, identical target: delta false, want true")
+	}
+	if cloneDeltaOn(srcSame, tgtDiff, w, cand, DeltaAuto) {
+		t.Error("auto above bound, differing target: delta true, want false")
+	}
+}
+
+// countingReaderAt counts the reads that go through it.
+type countingReaderAt struct {
+	r io.ReaderAt
+	n int
+}
+
+func (c *countingReaderAt) ReadAt(p []byte, off int64) (int, error) {
+	c.n++
+	return c.r.ReadAt(p, off)
+}
+
+// The clone probe compares bytes in one pass, reports the matching share
+// and reads at most deltaProbeBlocks (64) blocks from the source.
+func TestCloneProbeShare(t *testing.T) {
+	const bs = 4096
+	const blocks = 300
+	content := func(i int) []byte { return bytes.Repeat([]byte{byte('A' + i%26)}, bs) }
+	write := func(name string, different bool) *os.File {
+		t.Helper()
+		f, err := os.OpenFile(filepath.Join(t.TempDir(), name), os.O_CREATE|os.O_RDWR, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { f.Close() })
+		for i := range blocks {
+			c := content(i)
+			if different {
+				c = bytes.Repeat([]byte{0x00}, bs)
+			}
+			if _, err := f.WriteAt(c, int64(i*bs)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return f
+	}
+	var cand []deltaCandidate
+	for i := range blocks {
+		cand = append(cand, deltaCandidate{b: i, rel: uint64(i) * bs, n: bs, full: true})
+	}
+	w := partitionWrite{Src: &repo.PartitionImage{Number: 1, BlockSize: bs, Length: blocks * bs, Blocks: blocks}, Offset: 0, Length: blocks * bs, Restore: true}
+
+	src := write("src.img", false)
+	tgtSame := write("tgt-same.img", false)
+	tgtDiff := write("tgt-diff.img", true)
+
+	counter := &countingReaderAt{r: src}
+	if share := cloneProbeShare(counter, tgtSame, w, cand); share < 0.9 {
+		t.Errorf("identical target: share %v, want >= 0.9", share)
+	}
+	if counter.n > deltaProbeBlocks {
+		t.Errorf("probe read %d blocks from the source, want at most %d", counter.n, deltaProbeBlocks)
+	}
+	if share := cloneProbeShare(src, tgtDiff, w, cand); share != 0 {
+		t.Errorf("differing target: share %v, want 0", share)
+	}
+}
+
+// Above the small bound DeltaAuto probes and still produces a target byte
+// identical to the source: nothing written when the target already holds
+// the source, only the changed block written otherwise.
+func TestCloneDeltaAutoLarge(t *testing.T) {
+	const bs = 4096
+	const length = 10*bs + bs/4
+	content := func(i int) []byte { return bytes.Repeat([]byte{byte('A' + i)}, bs) }
+	s, err := os.OpenFile(filepath.Join(t.TempDir(), "src.img"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	for i := 0; i <= 10; i++ {
+		if _, err := s.WriteAt(content(i), int64(i*bs)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	used := UsedBlocks{true, true, true, true, true, true, true, false, true, true, true}
+	f, err := os.OpenFile(filepath.Join(t.TempDir(), "dst.img"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := f.WriteAt(bytes.Repeat([]byte{0x5a}, 3*bs+length+3*bs), 0); err != nil {
+		t.Fatal(err)
+	}
+	w := partitionWrite{Src: &repo.PartitionImage{Number: 3, Offset: 0, Length: length, BlockSize: bs, Blocks: 11},
+		Offset: 3 * bs, Length: length, Restore: true}
+	want := cloneImageContent(content, 3*bs, length, used)
+
+	// Bring the target in line with the source first (no delta).
+	var st RestoreStats
+	if err := writeClonedPartition(context.Background(), s, f, w, used, nil, 512, &st, func(uint64) {}, DeltaOff); err != nil {
+		t.Fatal(err)
+	}
+	if !cloneHasImage(t, f, want) {
+		t.Fatal("the full run left the target different from the source")
+	}
+
+	old := deltaProbeSmallBound
+	defer func() { deltaProbeSmallBound = old }()
+	deltaProbeSmallBound = 0
+
+	// Auto mode above the small bound: probe finds the target identical.
+	st = RestoreStats{}
+	if err := writeClonedPartition(context.Background(), s, f, w, used, nil, 512, &st, func(uint64) {}, DeltaAuto); err != nil {
+		t.Fatal(err)
+	}
+	if !st.Delta || st.BytesWritten != 0 {
+		t.Errorf("auto run on identical target: delta %v, wrote %d; want true, 0", st.Delta, st.BytesWritten)
+	}
+	if !cloneHasImage(t, f, want) {
+		t.Error("the auto run on an identical target changed the target")
+	}
+
+	// One used block now differs on the target; auto mode writes just it.
+	if _, err := f.WriteAt(bytes.Repeat([]byte{0x5a}, bs), int64(3*bs+5*bs)); err != nil {
+		t.Fatal(err)
+	}
+	st = RestoreStats{}
+	if err := writeClonedPartition(context.Background(), s, f, w, used, nil, 512, &st, func(uint64) {}, DeltaAuto); err != nil {
+		t.Fatal(err)
+	}
+	if !st.Delta || st.BytesWritten != bs {
+		t.Errorf("auto run with one changed block: delta %v, wrote %d; want true, %d", st.Delta, st.BytesWritten, bs)
+	}
+	if !cloneHasImage(t, f, want) {
+		t.Error("the auto run with one changed block left the target different from the source")
 	}
 }
 
