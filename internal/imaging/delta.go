@@ -188,6 +188,21 @@ func deltaStart(f io.ReaderAt, w partitionWrite, ids []repo.ID, d *deltaRun, st 
 	return s
 }
 
+// deltaProbeIndices picks up to deltaProbeBlocks indices out of n, evenly
+// spread and strictly increasing, shared by the delta probe and the clone
+// probe: at most 64 blocks are read whatever n is.
+func deltaProbeIndices(n int) []int {
+	if n <= 0 {
+		return nil
+	}
+	samples := min(n, deltaProbeBlocks)
+	out := make([]int, 0, samples)
+	for i := 0; i < samples; i++ {
+		out = append(out, i*n/samples)
+	}
+	return out
+}
+
 // deltaProbe samples up to deltaProbeBlocks candidate blocks, evenly
 // spread, and returns the share whose content the target already holds.
 func deltaProbe(f io.ReaderAt, w partitionWrite, ids []repo.ID, cand []deltaCandidate) (float64, error) {
@@ -200,10 +215,9 @@ func deltaProbe(f io.ReaderAt, w partitionWrite, ids []repo.ID, cand []deltaCand
 	if len(full) == 0 {
 		return 0, nil
 	}
-	step := max(1, len(full)/deltaProbeBlocks)
 	buf := make([]byte, BlockSize)
 	matches, samples := 0, 0
-	for i := 0; i < len(full); i += step {
+	for _, i := range deltaProbeIndices(len(full)) {
 		c := full[i]
 		if _, err := f.ReadAt(buf[:c.n], int64(w.Offset+c.rel)); err != nil { // #nosec G115 -- disk offsets are within range
 			continue

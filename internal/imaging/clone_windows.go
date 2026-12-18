@@ -243,11 +243,10 @@ func cloneProbeShare(src, tgt io.ReaderAt, w partitionWrite, cand []deltaCandida
 	if len(full) == 0 {
 		return 0
 	}
-	step := max(1, len(full)/deltaProbeBlocks)
 	bs := make([]byte, BlockSize)
 	bt := make([]byte, BlockSize)
 	matches, samples := 0, 0
-	for i := 0; i < len(full); i += step {
+	for _, i := range deltaProbeIndices(len(full)) {
 		c := full[i]
 		if _, err := src.ReadAt(bs[:c.n], int64(w.Src.Offset+c.rel)); err != nil { // #nosec G115 -- disk offsets and sizes fit int64
 			continue

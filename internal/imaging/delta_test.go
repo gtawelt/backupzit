@@ -159,6 +159,33 @@ type errReaderAt struct{}
 
 func (errReaderAt) ReadAt([]byte, int64) (int, error) { return 0, errors.New("unreadable") }
 
+// The shared index choice never yields more than deltaProbeBlocks indices
+// and spreads min(n, deltaProbeBlocks) of them over [0, n), strictly rising.
+func TestDeltaProbeIndices(t *testing.T) {
+	for _, n := range []int{1, 2, 63, 64, 65, 127, 128, 300, 1000} {
+		idx := deltaProbeIndices(n)
+		if len(idx) > deltaProbeBlocks {
+			t.Errorf("n=%d: %d indices, want at most %d", n, len(idx), deltaProbeBlocks)
+		}
+		if want := min(n, deltaProbeBlocks); len(idx) != want {
+			t.Errorf("n=%d: %d indices, want %d", n, len(idx), want)
+		}
+		for k, v := range idx {
+			if v < 0 || v >= n {
+				t.Errorf("n=%d: index %d = %d out of [0,%d)", n, k, v, n)
+			}
+			if k > 0 && v <= idx[k-1] {
+				t.Errorf("n=%d: index %d = %d not greater than %d", n, k, v, idx[k-1])
+			}
+		}
+	}
+	for _, n := range []int{0, -1} {
+		if idx := deltaProbeIndices(n); idx != nil {
+			t.Errorf("n=%d: got %v, want nil", n, idx)
+		}
+	}
+}
+
 // The probe reads a spread sample and reports the matching share.
 func TestDeltaProbeShare(t *testing.T) {
 	const bs = 4096
@@ -180,8 +207,7 @@ func TestDeltaProbeShare(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	step := max(1, len(cand)/deltaProbeBlocks)
-	for i := 0; i < len(cand); i += step {
+	for i := 0; i < len(cand); i++ {
 		if _, err := d.WriteAt(content(i), int64(i*bs)); err != nil {
 			t.Fatal(err)
 		}
