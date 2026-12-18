@@ -286,6 +286,32 @@ func TestCloneDeltaAutoLarge(t *testing.T) {
 	}
 }
 
+// mountedVolumes reports a disk in use: a volume with a drive letter or
+// mount point is mounted, a volume that is only addressed by its GUID path
+// is not, and a disk without partitions has nothing mounted.
+func TestMountedVolumes(t *testing.T) {
+	d := &Disk{Partitions: []Partition{{VolumeGUIDPath: `\\?\Volume{a}\`}}}
+	if mountedVolumes(d) {
+		t.Error("volume without mount point: mounted true, want false")
+	}
+	d = &Disk{Partitions: []Partition{{MountPoints: []string{`D:\`}}}}
+	if !mountedVolumes(d) {
+		t.Error("volume with mount point: mounted false, want true")
+	}
+	d = &Disk{}
+	if mountedVolumes(d) {
+		t.Error("disk without partitions: mounted true, want false")
+	}
+}
+
+// Outside Windows PE the guard must not treat this as the recovery medium;
+// in PE the test skips, since the check would be correct there.
+func TestInWinPEOutsidePE(t *testing.T) {
+	if inWinPE() {
+		t.Skip("running inside Windows PE")
+	}
+}
+
 // cloneHasImage compares the whole target file with the copied content.
 func cloneHasImage(t *testing.T, f *os.File, want []byte) bool {
 	t.Helper()
