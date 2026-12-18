@@ -41,6 +41,117 @@ func TestCloneDiskImage(t *testing.T) {
 	}
 }
 
+// A clone is a restore with the disk as its source: the image from
+// cloneDiskImage goes through restorePlan like a backup image. Converting
+// MBR to GPT on a 3 GiB target shrinks the data partition, moves it behind
+// the new EFI and MSR partitions, and creates those two.
+func TestCloneUsesRestorePlan(t *testing.T) {
+	d := Disk{Number: 2, Size: 8 << 30, SectorSize: 512, Style: StyleMBR, MBRSignature: 0x12345678,
+		Partitions: []Partition{{Number: 1, Offset: 1 << 20, Length: 3 << 30, MBRType: 0x07, FileSystem: "NTFS"}}}
+	img := cloneDiskImage(&d, nil)
+	lim := map[int]PartitionLimits{1: {Resizable: true, MinSize: 1 << 30}}
+	l, err := SuggestLayout(img, 3<<30, lim, LayoutOptions{Style: StyleGPT})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := restorePlan(img, RestoreOptions{Layout: l})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan) != 3 {
+		t.Fatalf("got %d entries, want 3", len(plan))
+	}
+	if plan[0].Create != SourceNewEFI || plan[0].Restore {
+		t.Errorf("EFI entry: %+v", plan[0])
+	}
+	if plan[1].Create != SourceNewMSR || plan[1].Restore {
+		t.Errorf("MSR entry: %+v", plan[1])
+	}
+	data := plan[2]
+	if !data.Restore || data.Create != 0 {
+		t.Fatalf("data entry: %+v", data)
+	}
+	if !data.Converted {
+		t.Error("converted: false, want true")
+	}
+	if !data.Shrink {
+		t.Error("shrink: false, want true")
+	}
+	if !data.Moved() {
+		t.Error("moved: false, want true")
+	}
+	if data.Grown() {
+		t.Errorf("grown: true (length %d > source %d), want false", data.Length, data.Src.Length)
+	}
+}
+
+// The same source and disk size with the source's style keeps the layout:
+// the partition stays in place and size.
+func TestCloneRestorePlanFit(t *testing.T) {
+	d := Disk{Number: 2, Size: 8 << 30, SectorSize: 512, Style: StyleMBR, MBRSignature: 0x12345678,
+		Partitions: []Partition{{Number: 1, Offset: 1 << 20, Length: 3 << 30, MBRType: 0x07, FileSystem: "NTFS"}}}
+	img := cloneDiskImage(&d, nil)
+	l, err := SuggestLayout(img, 8<<30, nil, LayoutOptions{Style: StyleMBR})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := restorePlan(img, RestoreOptions{Layout: l})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found bool
+	for _, w := range plan {
+		if !w.Restore {
+			continue
+		}
+		found = true
+		if w.Create != 0 {
+			t.Errorf("create: %d, want 0", w.Create)
+		}
+		if w.Shrink {
+			t.Error("shrink: true, want false")
+		}
+		if w.Moved() {
+			t.Errorf("moved: true (offset %d, length %d), want false", w.Offset, w.Length)
+		}
+		if w.Converted {
+			t.Error("converted: true, want false")
+		}
+	}
+	if !found {
+		t.Fatal("no restored entry in plan")
+	}
+}
+
+// Without a readable volume the clone copies every block; with a bitmap it
+// copies the used blocks, a full bitmap included.
+func TestCloneWithoutBitmapAllBlocks(t *testing.T) {
+	d := Disk{Number: 2, Size: 8 << 30, SectorSize: 512, Style: StyleMBR, MBRSignature: 0x12345678,
+		Partitions: []Partition{{Number: 1, Offset: 1 << 20, Length: 3 << 30, MBRType: 0x07, FileSystem: "NTFS"}}}
+
+	img := cloneDiskImage(&d, nil)
+	p := img.Partitions[0]
+	if p.Method != "full" || p.StoredBytes != p.Blocks*BlockSize {
+		t.Errorf("without bitmap: method %q, stored %d; want full, %d", p.Method, p.StoredBytes, p.Blocks*BlockSize)
+	}
+
+	img = cloneDiskImage(&d, map[int]UsedBlocks{1: {true, false}})
+	p = img.Partitions[0]
+	if p.Method != "used-blocks" || p.StoredBytes != 1*BlockSize {
+		t.Errorf("partial bitmap: method %q, stored %d; want used-blocks, %d", p.Method, p.StoredBytes, BlockSize)
+	}
+
+	all := make(UsedBlocks, p.Blocks)
+	for i := range all {
+		all[i] = true
+	}
+	img = cloneDiskImage(&d, map[int]UsedBlocks{1: all})
+	p = img.Partitions[0]
+	if p.Method != "used-blocks" || p.StoredBytes != p.Blocks*BlockSize {
+		t.Errorf("full bitmap: method %q, stored %d; want used-blocks, %d", p.Method, p.StoredBytes, p.Blocks*BlockSize)
+	}
+}
+
 // cloneCandidates mirrors the copy loop: free blocks are neither read nor
 // written, blocks past the target partition are not written, and a block
 // cut by a shrink cannot be compared.
