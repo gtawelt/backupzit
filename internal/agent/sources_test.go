@@ -57,8 +57,9 @@ func TestMissingSourceSkippedAndRetentionKept(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(sn.Paths, []string{l.src}) || sn.Stats.Files != 2 {
-		t.Errorf("snapshot paths %v, files %d", sn.Paths, sn.Stats.Files)
+	// Windows records the long names of the sources (longPaths).
+	if want := longPaths([]string{l.src}); !slices.Equal(sn.Paths, want) || sn.Stats.Files != 2 {
+		t.Errorf("snapshot paths %v, want %v, files %d", sn.Paths, want, sn.Stats.Files)
 	}
 	// Still gone: the backup that holds it stays.
 	if res = l.a.backup(ctx, run); len(res.Forgotten) > 0 || !strings.Contains(res.Message, "Older backups were kept") {

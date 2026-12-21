@@ -117,6 +117,7 @@ func TestTransientS3(t *testing.T) {
 		{errors.New(`Put "https://x/y": net/http: timeout awaiting response headers`), true},
 		{fmt.Errorf("read: %w", io.ErrUnexpectedEOF), true},
 		{errors.New("read tcp 1.2.3.4:443: connection reset by peer"), true},
+		{errors.New("write tcp 1.2.3.4:443->5.6.7.8:443: use of closed network connection"), true},
 		{minio.ErrorResponse{Code: "SlowDown", StatusCode: 503}, true},
 		{minio.ErrorResponse{Code: "InternalError", StatusCode: 500}, true},
 		{minio.ErrorResponse{StatusCode: 429}, true},
