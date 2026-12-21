@@ -77,7 +77,6 @@ func (p *packBuilder) add(t BlobType, id ID, stored []byte, rawLen int, guest ui
 
 func (p *packBuilder) len() int { return len(p.buf) }
 
-
 // finish appends the (sealed) header and returns the complete pack. Its ID
 // is the Hash of it (v1) or, in format 2, bodyHash: the hash of everything
 // before the header, which is also the name the header binds as associated
