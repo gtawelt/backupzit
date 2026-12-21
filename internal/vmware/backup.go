@@ -122,6 +122,7 @@ func (c *Client) Backup(ctx context.Context, r *repo.Repository, opts BackupOpti
 	start := time.Now()
 	before := r.Stats()
 	sn := &repo.Snapshot{Time: start.UTC(), Hostname: opts.Hostname, Tags: append([]string{"vmware"}, opts.Tags...), ProgramVersion: opts.Version}
+	labelOfEpoch := map[uint64]string{}
 	ha, haErr := c.hotAddProxy(ctx, opts.Log)
 	if haErr != nil {
 		addErr("hot-add", fmt.Errorf("%w; the disks of running VMs were copied on the datastore instead", haErr))
@@ -164,7 +165,11 @@ func (c *Client) Backup(ctx context.Context, r *repo.Repository, opts BackupOpti
 			// failed): the VM's own calls tell what is wrong.
 			opts.Log("checking the vSphere session failed", "error", err)
 		}
+		labelOfEpoch[r.BeginGuest()] = v.Name
 		g, warns, err := c.backupVM(ctx, r, v, sn, prev, progress, ha, opts.NoQuiesce, opts.ExcludeDisks, opts.Log)
+		if gerr := r.GuestDone(ctx); gerr != nil && err == nil {
+			err = gerr
+		}
 		if c.Relogins > n {
 			opts.Log("the vSphere session had ended; signed in again", "host", c.conn.Host, "times", c.Relogins-n)
 		}
@@ -193,19 +198,38 @@ func (c *Client) Backup(ctx context.Context, r *repo.Repository, opts BackupOpti
 	}
 	// What earlier runs left on other VMs of the connection (S-2).
 	c.cleanAfterBackup(ctx, opts.Log)
+	sn.DropUnreferencedImages()
 	if len(sn.Guests) == 0 {
 		return nil, fmt.Errorf("no VM could be backed up: %s", strings.Join(stats.Errors, "; "))
-	}
-	for _, img := range sn.Images {
-		stats.Bytes += img.Partitions[0].StoredBytes
 	}
 	stats.BytesRead = done
 	treeID, err := r.SaveTree(ctx, &repo.Tree{})
 	if err != nil {
 		return nil, err
 	}
+	var incomplete error
 	if err := r.Flush(ctx); err != nil {
-		return nil, err
+		if !errors.Is(err, repo.ErrIncomplete) {
+			return nil, err
+		}
+		incomplete = err
+		affected := map[string]bool{}
+		for _, epoch := range r.IncompleteGuests() {
+			label, ok := labelOfEpoch[epoch]
+			if !ok || epoch == 0 {
+				return nil, incomplete // a pack that belongs to no guest: no snapshot (D-21)
+			}
+			affected[label] = true
+		}
+		removed := sn.DropGuests(func(g repo.Guest) bool { return affected[g.Name] })
+		stats.Failed = append(stats.Failed, removed...)
+		if len(removed) > 0 {
+			stats.Errors = append(stats.Errors, incomplete.Error())
+		}
+	}
+	sn.DropUnreferencedImages()
+	for _, img := range sn.Images {
+		stats.Bytes += img.Partitions[0].StoredBytes
 	}
 	after := r.Stats()
 	stats.BytesAdded = after.RawBytes - before.RawBytes
@@ -214,6 +238,9 @@ func (c *Client) Backup(ctx context.Context, r *repo.Repository, opts BackupOpti
 	sn.Tree, sn.Stats = treeID, stats
 	if _, err := r.SaveSnapshot(ctx, sn); err != nil {
 		return nil, fmt.Errorf("save snapshot: %w", err)
+	}
+	if incomplete != nil {
+		return sn, incomplete
 	}
 	return sn, nil
 }

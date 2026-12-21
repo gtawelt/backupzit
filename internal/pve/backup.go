@@ -131,6 +131,7 @@ func Backup(ctx context.Context, r *repo.Repository, opts BackupOptions) (*repo.
 		Tags:           append([]string{"proxmox"}, opts.Tags...),
 		ProgramVersion: opts.Version,
 	}
+	labelOfEpoch := map[uint64]string{}
 	for i, g := range guests {
 		if r.UploadErr() != nil {
 			// A pack upload failed (a full storage): nothing more can be
@@ -150,7 +151,11 @@ func Backup(ctx context.Context, r *repo.Repository, opts BackupOptions) (*repo.
 		if opts.VMStarted != nil {
 			opts.VMStarted(guestLabel(g), len(guests))
 		}
+		labelOfEpoch[r.BeginGuest()] = guestLabel(g)
 		gi, trk, warns, err := backupGuest(ctx, r, stores, g, sn, guestRun{prev: prev, prevVolumes: prevVolumes, volumes: volumes, progress: progress, read: &bytesRead, log: opts.Log})
+		if gerr := r.GuestDone(ctx); gerr != nil && err == nil {
+			err = gerr
+		}
 		for _, w := range warns {
 			addErr(guestLabel(g), errors.New(w))
 		}
@@ -179,16 +184,9 @@ func Backup(ctx context.Context, r *repo.Repository, opts BackupOptions) (*repo.
 			opts.VMFinished(guestLabel(g), false)
 		}
 	}
+	sn.DropUnreferencedImages()
 	if len(sn.Guests) == 0 {
 		return nil, fmt.Errorf("no guest could be backed up: %s", strings.Join(stats.Errors, "; "))
-	}
-	for _, img := range sn.Images {
-		stats.Bytes += img.Partitions[0].StoredBytes
-	}
-	for _, g := range sn.Guests {
-		for _, d := range g.Disks {
-			stats.Bytes += d.Bytes
-		}
 	}
 	stats.BytesRead = bytesRead
 
@@ -197,8 +195,36 @@ func Backup(ctx context.Context, r *repo.Repository, opts BackupOptions) (*repo.
 	if err != nil {
 		return nil, err
 	}
+	var incomplete error
 	if err := r.Flush(ctx); err != nil {
-		return nil, err
+		if !errors.Is(err, repo.ErrIncomplete) {
+			return nil, err
+		}
+		incomplete = err
+		affected := map[string]bool{}
+		for _, epoch := range r.IncompleteGuests() {
+			label, ok := labelOfEpoch[epoch]
+			if !ok || epoch == 0 {
+				return nil, incomplete // a pack that belongs to no guest: no snapshot (D-21)
+			}
+			affected[label] = true
+		}
+		removed := sn.DropGuests(func(rg repo.Guest) bool {
+			return affected[guestLabel(Guest{Type: rg.Type, VMID: rg.VMID, Name: rg.Name})]
+		})
+		stats.Failed = append(stats.Failed, removed...)
+		if len(removed) > 0 {
+			stats.Errors = append(stats.Errors, incomplete.Error())
+		}
+	}
+	sn.DropUnreferencedImages()
+	for _, img := range sn.Images {
+		stats.Bytes += img.Partitions[0].StoredBytes
+	}
+	for _, g := range sn.Guests {
+		for _, d := range g.Disks {
+			stats.Bytes += d.Bytes
+		}
 	}
 	after := r.Stats()
 	stats.BytesAdded = after.RawBytes - before.RawBytes
@@ -210,6 +236,9 @@ func Backup(ctx context.Context, r *repo.Repository, opts BackupOptions) (*repo.
 		return nil, fmt.Errorf("save snapshot: %w", err)
 	}
 	saved = true
+	if incomplete != nil {
+		return sn, incomplete
+	}
 	return sn, nil
 }
 

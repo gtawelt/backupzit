@@ -300,7 +300,7 @@ func vmBackupResult(sn *repo.Snapshot, err error) (res api.RunResult, retention 
 		// the older restore points of that guest stay.
 		stats, _ := json.Marshal(sn.Stats)
 		msg := fmt.Sprintf("No backup of %s in this run; the other %d guests were backed up", strings.Join(sn.Stats.Failed, ", "), len(sn.Guests))
-		if errors.Is(err, hyperv.ErrNotAppConsistent) {
+		if errors.Is(err, hyperv.ErrNotAppConsistent) || errors.Is(err, repo.ErrIncomplete) {
 			msg = fmt.Sprintf("%v. %s", err, msg)
 		}
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {

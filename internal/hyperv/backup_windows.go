@@ -134,6 +134,7 @@ func Backup(ctx context.Context, r *repo.Repository, opts BackupOptions) (*repo.
 	before := r.Stats()
 	sn := &repo.Snapshot{Time: start.UTC(), Hostname: opts.Hostname, Tags: append([]string{"hyperv"}, opts.Tags...), ProgramVersion: opts.Version}
 	notApp := 0
+	labelOfEpoch := map[uint64]string{}
 	for i, vm := range sel {
 		if ctx.Err() != nil { // cancelled between two VMs
 			return keepFinished(ctx, r, sn, vmNames(sel[i:]), stats, start, before, done, opts.Log)
@@ -156,7 +157,11 @@ func Backup(ctx context.Context, r *repo.Repository, opts BackupOptions) (*repo.
 		if opts.VMStarted != nil {
 			opts.VMStarted(vm.Name, len(sel))
 		}
+		labelOfEpoch[r.BeginGuest()] = vm.Name
 		g, warns, err := backupVM(ctx, r, vm, sn, prev, rs, progress, opts.RequireAppConsistent, CrashConsistentExpected(vm.Name, opts.CrashConsistentOK), opts.ExcludeDisks, opts.Log)
+		if gerr := r.GuestDone(ctx); gerr != nil && err == nil {
+			err = gerr
+		}
 		for _, d := range vm.Disks { // disks left out or not reached no longer count
 			rs.total.drop(diskimg.PreviousKey(vm.ID, d.key()))
 		}
@@ -187,6 +192,7 @@ func Backup(ctx context.Context, r *repo.Repository, opts BackupOptions) (*repo.
 			opts.VMFinished(vm.Name, false)
 		}
 	}
+	sn.DropUnreferencedImages()
 	if len(sn.Guests) == 0 {
 		err := fmt.Errorf("no VM could be backed up: %s", strings.Join(stats.Errors, "; "))
 		if notApp > 0 {
@@ -194,16 +200,34 @@ func Backup(ctx context.Context, r *repo.Repository, opts BackupOptions) (*repo.
 		}
 		return nil, err
 	}
-	for _, img := range sn.Images {
-		stats.Bytes += img.Partitions[0].StoredBytes
-	}
 	stats.BytesRead = done
 	treeID, err := r.SaveTree(ctx, &repo.Tree{})
 	if err != nil {
 		return nil, err
 	}
+	var incomplete error
 	if err := r.Flush(ctx); err != nil {
-		return nil, err
+		if !errors.Is(err, repo.ErrIncomplete) {
+			return nil, err
+		}
+		incomplete = err
+		affected := map[string]bool{}
+		for _, epoch := range r.IncompleteGuests() {
+			label, ok := labelOfEpoch[epoch]
+			if !ok || epoch == 0 {
+				return nil, incomplete // a pack that belongs to no guest: no snapshot (D-21)
+			}
+			affected[label] = true
+		}
+		removed := sn.DropGuests(func(g repo.Guest) bool { return affected[g.Name] })
+		stats.Failed = append(stats.Failed, removed...)
+		if len(removed) > 0 {
+			stats.Errors = append(stats.Errors, incomplete.Error())
+		}
+	}
+	sn.DropUnreferencedImages()
+	for _, img := range sn.Images {
+		stats.Bytes += img.Partitions[0].StoredBytes
 	}
 	after := r.Stats()
 	stats.BytesAdded = after.RawBytes - before.RawBytes
@@ -221,7 +245,13 @@ func Backup(ctx context.Context, r *repo.Repository, opts BackupOptions) (*repo.
 		return nil, fmt.Errorf("save snapshot: %w", err)
 	}
 	if notApp > 0 {
+		if incomplete != nil {
+			return sn, fmt.Errorf("%w for %d of %d VMs; they were not backed up. %w", ErrNotAppConsistent, notApp, len(sel), incomplete)
+		}
 		return sn, fmt.Errorf("%w for %d of %d VMs; they were not backed up", ErrNotAppConsistent, notApp, len(sel))
+	}
+	if incomplete != nil {
+		return sn, incomplete
 	}
 	return sn, nil
 }
