@@ -994,6 +994,7 @@ const dashboardQueries = 3
 func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request, user string) {
 	// Attention, protection and RPO each read the jobs' coverage: once.
 	ctx := withCoverageCache(r.Context())
+	ctx, checks := withDashboardChecks(ctx)
 	// The parts below do not depend on each other (they only read), so the
 	// page waits for its slowest part instead of the sum of all.
 	now, lang := time.Now(), requestLanguage(r)
@@ -1037,7 +1038,7 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request, user st
 	spawn(func() { runs, runErr = s.store.ListRuns(ctx, runFilter) })
 	spawn(func() { instant, _ = s.store.RunningInstantVMs(ctx) })
 	spawn(func() { att = s.attention(ctx, now, lang) })
-	spawn(func() { prot = s.protection(ctx) })
+	spawn(func() { prot = s.protection(ctx, now) })
 	spawn(func() { rpo = s.rpoSummary(ctx, now) })
 	wg.Wait()
 	if panicErr != nil {
@@ -1055,7 +1056,8 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request, user st
 	prog := s.withProgress(ctx, runs)
 	s.render(w, r, "dashboard", pageData{Title: "Dashboard", Nav: "dashboard", User: user,
 		Data: map[string]any{"Summary": sum, "Runs": prog, "Instant": instant, "Attention": att, "Protection": prot, "RPO": rpo,
-			"RunType": runType, "ShowUpdates": showUpdates, "RunTypes": runTypes, "AttentionFailed": attentionFailed(att)}})
+			"RunType": runType, "ShowUpdates": showUpdates, "RunTypes": runTypes, "AttentionFailed": attentionFailed(att),
+			"HealthIncomplete": checks.areas(), "AttentionGroups": groupAttention(att)}})
 }
 
 // ---- agents
@@ -1075,15 +1077,14 @@ func (s *Server) agentsPage(w http.ResponseWriter, r *http.Request, user string,
 		return
 	}
 	allAgents, allTags := agents, agentTags(agents)
-	tag := strings.TrimSpace(r.URL.Query().Get("tag"))
-	if tag != "" {
-		var sel []Agent
-		for _, a := range agents {
-			if a.HasTag(tag) {
-				sel = append(sel, a)
-			}
-		}
-		agents = sel
+	listQuery := parseAgentListQuery(r.URL.Query())
+	agents = filterAgents(allAgents, listQuery)
+	older, newer := "", ""
+	if len(agents) > agentsPageSize {
+		agents, older = agents[:agentsPageSize], listQuery.URL(listQuery.Page+1)
+	}
+	if listQuery.Page > 1 {
+		newer = listQuery.URL(listQuery.Page - 1)
 	}
 	removed, _ := s.store.listRemovedAgents(r.Context())
 	// A computer enrolled again while its old agent is offline (#110): the
@@ -1107,13 +1108,13 @@ func (s *Server) agentsPage(w http.ResponseWriter, r *http.Request, user string,
 	}
 	unprotected := map[int64]bool{}
 	if jobs, err := s.store.ListJobs(r.Context()); err == nil {
-		for _, a := range unprotectedAgents(agents, jobs, s.clock()) {
+		for _, a := range unprotectedAgents(allAgents, jobs, s.clock()) {
 			unprotected[a.ID] = true
 		}
 	}
 	s.render(w, r, "agents", pageData{Title: "Agents", Nav: "agents", User: user, Data: map[string]any{
-		"Agents": agents, "Enroll": enroll, "Downloads": s.downloads(), "Updates": s.availableUpdates(allAgents), "ManualUpdates": s.manualUpdates(allAgents), "VMwareHosts": hosts, "Duplicates": s.dups.current(s.clock()), "ClockSkew": s.clocks.skewed(s.clock()), "Removed": removed, "EnrolledBefore": enrolledBefore,
-		"Unprotected": unprotected, "AllTags": allTags, "Tag": tag, "ProxyChoices": s.store.proxyChoices(r.Context(), hosts, allAgents),
+		"Agents": agents, "AllAgents": allAgents, "Enroll": enroll, "Downloads": s.downloads(), "Updates": s.availableUpdates(allAgents), "ManualUpdates": s.manualUpdates(allAgents), "VMwareHosts": hosts, "Duplicates": s.dups.current(s.clock()), "ClockSkew": s.clocks.skewed(s.clock()), "Removed": removed, "EnrolledBefore": enrolledBefore,
+		"Unprotected": unprotected, "AllTags": allTags, "Filter": listQuery, "Older": older, "Newer": newer, "ProxyChoices": s.store.proxyChoices(r.Context(), hosts, allAgents),
 		"NewAgentsHideTray": s.store.newAgentsHideTray(r.Context()),
 	}})
 }
@@ -1404,11 +1405,21 @@ func (s *Server) handleJobs(w http.ResponseWriter, r *http.Request, user string)
 		}
 		vmInv["vmware:"+strconv.FormatInt(h.ID, 10)] = gs
 	}
+	filter := parseJobsQuery(r.URL.Query())
+	visible := filterJobs(jobs, filter)
+	older, newer := "", ""
+	if len(visible) > jobsPageSize {
+		visible, older = visible[:jobsPageSize], filter.URL(filter.Page+1)
+	}
+	if filter.Page > 1 {
+		newer = filter.URL(filter.Page - 1)
+	}
 	s.render(w, r, "jobs", pageData{Title: "Backup jobs", Nav: "jobs", User: user,
 		Data: map[string]any{"Jobs": jobs, "Agents": agents, "Targets": targets, "Inventory": inventories(agents), "SourceJobs": sourceJobs(jobs),
 			"PVE": vmInv, "VMwareHosts": usable, "HVClusters": clusters, "Form": s.jobForm(r, Job{}, false, agents),
 			"Coverage": s.coverageMap(ctx), "JobKinds": jobKindCounts(jobs), "FailedJobs": failedJobs(jobs),
-			"Groups": groups, "GroupCounts": groupCounts(jobs)}})
+			"Groups": groups, "GroupCounts": groupCounts(jobs), "VisibleJobs": visible,
+			"Filter": filter, "Older": older, "Newer": newer}})
 }
 
 func (s *Server) handleJobCreate(w http.ResponseWriter, r *http.Request, _ string) {
@@ -1739,7 +1750,8 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request, user string) 
 		"CopyOfFiles": s.store.copyOfFiles(r.Context(), run), "CopyOfSystem": s.store.copyOfSystem(r.Context(), run), "Image": imageDetails(run),
 		"VMRestore": vmRestoreOptions(run), "CrossSource": s.store.crossSource(r.Context(), run), "SystemRestore": systemRestoreOptions(run),
 		"Instant": runInstant(run), "InstantStorage": s.instantStorage(r.Context(), run), "BootTests": bootTests(run),
-		"DeletePoint": deletablePoint(run), "Recover": s.recoverOffer(r.Context(), run), "RecoverRun": s.recoverRunData(r.Context(), run), "M365Errors": s.m365ErrorLines(r.Context(), run)} {
+		"DeletePoint": deletablePoint(run), "Recover": s.recoverOffer(r.Context(), run), "RecoverRun": s.recoverRunData(r.Context(), run),
+		"M365Errors": s.m365ErrorLines(r.Context(), run), "Diagnosis": runDiagnosis(run)} {
 		data[k] = v
 	}
 	// Deleted on immutable storage: hidden there until its lock ends (B2).

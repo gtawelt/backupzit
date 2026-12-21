@@ -287,6 +287,8 @@ func (s *Server) attention(ctx context.Context, now time.Time, l *language) []At
 	var out []Attention
 	jobs, err := s.store.ListJobs(ctx)
 	if err != nil {
+		s.log.Error("dashboard: read the jobs", "err", err)
+		noteDashboardCheck(ctx, checkBackupJobs)
 		return nil
 	}
 	// Without the jobs' newest backups nothing can be said about RPOs or
@@ -295,6 +297,7 @@ func (s *Server) attention(ctx context.Context, now time.Time, l *language) []At
 	cov, covErr := s.store.jobCoverage(ctx)
 	if covErr != nil {
 		s.log.Error("dashboard: read the jobs' newest backups", "err", covErr)
+		noteDashboardCheck(ctx, checkBackupJobs)
 	}
 	exists := map[int64]bool{}
 	for _, j := range jobs {
@@ -345,7 +348,11 @@ func (s *Server) attention(ctx context.Context, now time.Time, l *language) []At
 	if s.InitialPasswordInUse() {
 		out = append(out, Attention{"warning", "admin", l.T("still has the generated initial password — change it under Account"), "/account", "", "", "", ""})
 	}
-	agents, _ := s.store.ListAgents(ctx)
+	agents, err := s.store.ListAgents(ctx)
+	if err != nil {
+		s.log.Error("dashboard: read the agents", "err", err)
+		noteDashboardCheck(ctx, checkAgents)
+	}
 	out = append(out, s.missingBackupAttention(ctx, l)...)
 	out = append(out, s.missingGuestAttention(ctx, l)...)
 	out = append(out, s.clusterVMAttention(ctx, l, agents, now)...)
@@ -388,8 +395,16 @@ func (s *Server) attention(ctx context.Context, now time.Time, l *language) []At
 			out = append(out, Attention{"warning", a.Name(), seen, fmt.Sprintf("/agents/%d#missing", a.ID), "", "", "", ""}) // where its threshold is set
 		}
 	}
-	if usage, err := s.store.storageUsage(ctx, now); err == nil && len(usage) > 0 {
-		targets, _ := s.store.ListTargets(ctx)
+	usage, usageErr := s.store.storageUsage(ctx, now)
+	if usageErr != nil {
+		s.log.Error("dashboard: read the storage usage", "err", usageErr)
+		noteDashboardCheck(ctx, checkStorage)
+	} else if len(usage) > 0 {
+		targets, err := s.store.ListTargets(ctx)
+		if err != nil {
+			s.log.Error("dashboard: read the storage targets", "err", err)
+			noteDashboardCheck(ctx, checkStorage)
+		}
 		for _, t := range targets {
 			u := usage[t.ID]
 			if u == nil || u.Total == 0 {
@@ -421,21 +436,57 @@ func humanAge(l *language, d time.Duration) string {
 	return l.T("%d days", int(d.Hours()/24))
 }
 
-// Protection counts what the backups protect, for the dashboard.
+// Protection is the dashboard's evidence about backups. The object counts
+// include targets with at least one successful backup, even an old one;
+// freshness and restore tests are reported separately.
 type Protection struct {
 	Machines, VMs, Databases, Shares int
+	AgentsCovered                    int
+	RestoreTestsEnabled              bool
+	RestoreTested                    int
 }
 
-func (s *Server) protection(ctx context.Context) Protection {
-	var p Protection
+func (s *Server) protection(ctx context.Context, now time.Time) Protection {
 	cov, err := s.store.jobCoverage(ctx)
 	if err != nil {
-		return p
+		noteDashboardCheck(ctx, checkBackupJobs)
+		return Protection{}
 	}
-	jobs, _ := s.store.ListJobs(ctx)
+	jobs, err := s.store.ListJobs(ctx)
+	if err != nil {
+		s.log.Error("dashboard: read the jobs for the backup evidence", "err", err)
+		noteDashboardCheck(ctx, checkBackupJobs)
+		return Protection{}
+	}
+	agents, err := s.store.ListAgents(ctx)
+	if err != nil {
+		s.log.Error("dashboard: read the agents for backup coverage", "err", err)
+		noteDashboardCheck(ctx, checkAgents)
+	}
+	var tests map[int64]*RestoreTestInfo
+	x := s.store.restoreTestSettings(ctx)
+	if x.Enabled {
+		tests, err = s.store.latestRestoreTests(ctx)
+		if err != nil {
+			s.log.Error("dashboard: read the restore tests for the backup evidence", "err", err)
+			noteDashboardCheck(ctx, checkRestoreTests)
+			tests = nil
+		}
+	}
+	return protectionFrom(jobs, cov, agents, tests, x, now)
+}
+
+// protectionFrom derives the dashboard evidence only from the values it is
+// given, so the meaning of every count can be tested without a database.
+func protectionFrom(jobs []Job, cov map[int64]*JobCoverage, agents []Agent, tests map[int64]*RestoreTestInfo, x RestoreTestSettings, now time.Time) Protection {
+	var p Protection
 	machines := map[int64]bool{}
+	covered := map[int64]bool{}
 	vms, dbs, shares := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, j := range jobs {
+		if j.Enabled && j.Kind != JobCopy {
+			covered[j.AgentID] = true
+		}
 		c := cov[j.ID]
 		if c == nil || c.LastOK == nil || j.Kind == JobCopy {
 			continue
@@ -461,6 +512,21 @@ func (s *Server) protection(ctx context.Context) Protection {
 		}
 	}
 	p.Machines, p.VMs, p.Databases, p.Shares = len(machines), len(vms), len(dbs), len(shares)
+	for _, a := range agents {
+		if !a.Recovery && covered[a.ID] {
+			p.AgentsCovered++
+		}
+	}
+	if x.Enabled {
+		p.RestoreTestsEnabled = true
+		recent := now.Add(-2 * x.interval())
+		for _, j := range jobs {
+			t := tests[j.ID]
+			if j.Enabled && t != nil && t.LastOKAt != nil && !t.LastOKAt.Before(recent) {
+				p.RestoreTested++
+			}
+		}
+	}
 	return p
 }
 
@@ -576,6 +642,7 @@ func (s *Server) restoreTestAttention(ctx context.Context, l *language, now time
 	tests, err := s.store.latestRestoreTests(ctx)
 	if err != nil {
 		s.log.Error("dashboard: read the restore tests", "err", err)
+		noteDashboardCheck(ctx, checkRestoreTests)
 		return nil
 	}
 	listed := map[string]bool{}

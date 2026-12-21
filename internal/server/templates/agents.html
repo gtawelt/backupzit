@@ -46,8 +46,13 @@ echo "{{.Code}}" | sudo sh -c 'umask 077; mkdir -p "/Library/Application Support
 {{end}}
 
 <div class="panel">
-  {{with .Data.AllTags}}<p class="small">{{T "Tags:"}} {{range .}}<a class="badge{{if eq . $.Data.Tag}} info-badge{{end}}" href="/agents?tag={{.}}">{{.}}</a> {{end}}{{if $.Data.Tag}}<a href="/agents">{{T "show all agents"}}</a>{{end}}</p>{{end}}
+  {{with .Data.AllTags}}<p class="small">{{T "Tags:"}} {{range .}}<a class="badge{{if eq . $.Data.Filter.Tag}} info-badge{{end}}" href="/agents?tag={{.}}{{if $.Data.Filter.Q}}&amp;q={{urlquery $.Data.Filter.Q}}{{end}}">{{.}}</a> {{end}}{{if $.Data.Filter.Tag}}<a href="/agents{{if $.Data.Filter.Q}}?q={{urlquery $.Data.Filter.Q}}{{end}}">{{T "show all agents"}}</a>{{end}}</p>{{end}}
   {{if .Data.Agents}}
+  <form method="get" action="/agents" class="filters noprint">
+    {{with .Data.Filter.Tag}}<input type="hidden" name="tag" value="{{.}}">{{end}}
+    <label>{{T "Search"}} <input type="search" name="q" value="{{.Data.Filter.Q}}"></label>
+    <div><button>{{T "Filter"}}</button>{{if .Data.Filter.Filtered}} <a class="btn secondary-link" href="/agents">{{T "Show all"}}</a>{{end}}</div>
+  </form>
   <div class="table-wrap"><table class="agents-table">
     <tr><th>{{T "Agent"}}</th><th>{{T "OS"}}</th><th>{{T "IP addresses"}}</th><th>{{T "Version"}}</th><th title="{{T "How many backups and restores the agent runs at the same time"}}">{{T "Jobs at once"}}</th><th>{{T "Status"}}</th><th>{{T "Last seen"}}</th><th><span class="sr-only">{{T "Actions"}}</span></th></tr>
     {{range .Data.Agents}}
@@ -74,7 +79,14 @@ echo "{{.Code}}" | sudo sh -c 'umask 077; mkdir -p "/Library/Application Support
     {{end}}
   </table></div>
   {{if and .Data.Updates ($.Me.Can "agents")}}<form method="post" action="/agents/update-all" class="mt" data-confirm="{{T "Install the newest agent version on all %v agents that run an older one?" (len .Data.Updates)}}"><button class="secondary">{{T "Update all agents ("}}{{len .Data.Updates}})</button> <span class="muted small">{{T "Each agent installs the update when it is idle and restarts; backups in progress are not interrupted."}}</span></form>{{end}}
-  {{else}}<p class="muted">{{T "No agents enrolled yet."}}</p>{{end}}
+  {{if or .Data.Newer .Data.Older}}
+  <nav class="pager noprint" aria-label="{{T "Pages"}}">
+    {{with .Data.Newer}}<a class="btn secondary-link" href="{{.}}">{{template "icon" "chevl"}}{{T "Newer"}}</a>{{else}}<span></span>{{end}}
+    <span class="muted small">{{T "Page %d" .Data.Filter.Page}}</span>
+    {{with .Data.Older}}<a class="btn secondary-link" href="{{.}}">{{T "Older"}}{{template "icon" "chevr"}}</a>{{else}}<span></span>{{end}}
+  </nav>
+  {{end}}
+  {{else}}<p class="muted">{{if .Data.AllAgents}}{{T "No agents match."}}{{else}}{{T "No agents enrolled yet."}}{{end}}</p>{{end}}
 </div>
 
 <div class="row">
@@ -162,7 +174,7 @@ echo "{{.Code}}" | sudo sh -c 'umask 077; mkdir -p "/Library/Application Support
           <option value="" {{if eq .Method ""}}selected{{end}}>{{T "Automatic"}}</option><option value="ssh" {{if eq .Method "ssh"}}selected{{end}}>{{T "Always SSH"}}</option><option value="api" {{if eq .Method "api"}}selected{{end}}>{{T "Always vSphere API"}}</option></select>
           <button class="link small">{{T "Save"}}</button></form>{{end}}</td>
       <td>{{if $.Me.Can "storage"}}<form method="post" action="/vmware/{{.ID}}/proxy" class="inline">
-          <select name="proxy_agent_id" data-autosubmit>{{if not .ProxyAgentID}}<option value="">{{T "— choose —"}}</option>{{end}}{{$p := .ProxyAgentID}}{{range $.Data.Agents}}{{if or (not .UserMode) (and $p (eq .ID (deref64 $p)))}}<option value="{{.ID}}" {{if and $p (eq .ID (deref64 $p))}}selected{{end}}>{{.Label}}</option>{{end}}{{end}}</select>
+      <select name="proxy_agent_id" data-autosubmit>{{if not .ProxyAgentID}}<option value="">{{T "— choose —"}}</option>{{end}}{{$p := .ProxyAgentID}}{{range $.Data.AllAgents}}{{if or (not .UserMode) (and $p (eq .ID (deref64 $p)))}}<option value="{{.ID}}" {{if and $p (eq .ID (deref64 $p))}}selected{{end}}>{{.Label}}</option>{{end}}{{end}}</select>
           <button class="link small">{{T "Save"}}</button></form>
           <form method="post" action="/vmware/{{.ID}}/hotadd" class="hotadd"><label class="check small"><input type="checkbox" name="hot_add" data-autosubmit {{if .HotAdd}}checked{{end}}> {{T "Hot-add"}}</label> <a class="small" href="/docs/vmware#hot-add">{{T "what is this?"}}</a> <button class="link small">{{T "Save"}}</button></form>
           <form method="post" action="/vmware/{{.ID}}/connection" class="hotadd"><label class="check small"><input type="checkbox" name="via_proxy" data-autosubmit {{if .ViaProxy}}checked{{end}}> {{T "Connect through the proxy"}}</label> <a class="small" href="/docs/vmware#via-proxy">{{T "what is this?"}}</a> <button class="link small">{{T "Save"}}</button></form>
@@ -194,7 +206,7 @@ echo "{{.Code}}" | sudo sh -c 'umask 077; mkdir -p "/Library/Application Support
         <label>{{T "User"}} <small>{{T "root on an ESXi host; on vCenter administrator@vsphere.local or a user with the Administrator role"}}</small><input name="username" value="root" required></label>
         <label>{{T "Password"}} <small>{{T "stored encrypted"}}</small><input name="password" type="password" autocomplete="new-password" required></label>
         <label>{{T "Proxy agent"}}
-          <select name="proxy_agent_id">{{range .Data.Agents}}{{if not .UserMode}}<option value="{{.ID}}">{{.Label}}</option>{{end}}{{end}}</select>
+      <select name="proxy_agent_id">{{range .Data.AllAgents}}{{if not .UserMode}}<option value="{{.ID}}">{{.Label}}</option>{{end}}{{end}}</select>
         </label>
       </div>
       <label>{{T "How the host is changed"}} <small>{{T "Automatic: the vSphere API on licensed hosts and vCenter (no SSH needed), SSH on the free license, whose API is read-only"}}</small>

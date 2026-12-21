@@ -107,6 +107,8 @@ func (s *Store) trustClusterNodes(ctx context.Context) ([]string, error) {
 func (s *Server) clusterWaitAttention(ctx context.Context, l *language, agents []Agent) []Attention {
 	groups, err := s.store.ListJobGroups(ctx)
 	if err != nil {
+		s.log.Error("dashboard: read the cluster jobs for waiting nodes", "err", err)
+		noteDashboardCheck(ctx, checkVirtualMachines)
 		return nil
 	}
 	var out []Attention

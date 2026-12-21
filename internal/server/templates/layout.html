@@ -9,36 +9,47 @@
 <link rel="stylesheet" href="/static/style.css?v={{.Version}}">
 <script src="/static/app.js?v={{.Version}}" defer></script>
 </head>
-<body class="{{if .User}}app{{else}}guest{{end}}"{{if .SessionLeft}} data-session-left="{{.SessionLeft}}" data-session-next="{{.SessionNext}}"{{end}}>
+<body class="{{if .User}}app{{else}}guest{{end}}"{{if .SessionLeft}} data-session-left="{{.SessionLeft}}" data-session-next="{{.SessionNext}}"{{end}}
+ data-msg-copied="{{T "Copied"}}" data-msg-show-less="{{T "show less"}}"
+ data-msg-no-disks="{{T "This agent has not reported its disks yet. Windows agents report them within a few minutes of starting."}}"
+ data-msg-not-hypervisor="{{T "This agent is not on a Proxmox VE or Hyper-V host. Select the agent installed on the hypervisor host."}}"
+ data-msg-no-guests="{{T "No VMs or containers on this node yet."}}"
+ data-msg-no-other-disks="{{T "No other disks reported by this agent"}}"
+ data-msg-disk="{{T "Disk"}}" data-msg-system-disk="{{T "system disk"}}"
+ data-msg-partitions="{{T "partitions"}}" data-msg-empty="{{T "empty"}}"
+ data-msg-part-efi="{{T "EFI System"}}" data-msg-part-msr="{{T "Microsoft Reserved"}}"
+ data-msg-part-basic="{{T "Basic data"}}" data-msg-part-recovery="{{T "Recovery"}}">
+<a class="skip-link" href="#main">{{T "Skip to content"}}</a>
+<div id="live" class="sr-only" role="status" aria-live="polite"></div>
 {{if .User}}
 <aside class="side" id="side">
   <a class="brand" href="/">{{template "logo"}}<span>Backup<b>Zit</b></span></a>
   <nav>
-    <a href="/" class="{{if eq .Nav "dashboard"}}on{{end}}">{{template "icon" "dashboard"}}{{T "Dashboard"}}</a>
+    <a href="/" class="{{if eq .Nav "dashboard"}}on{{end}}"{{if eq .Nav "dashboard"}} aria-current="page"{{end}}>{{template "icon" "dashboard"}}{{T "Dashboard"}}</a>
     <span class="navlabel">{{T "Backup"}}</span>
-    <a href="/jobs" class="{{if eq .Nav "jobs"}}on{{end}}">{{template "icon" "jobs"}}{{T "Backup jobs"}}</a>
-    <a href="/calendar" class="{{if eq .Nav "calendar"}}on{{end}}">{{template "icon" "calendar"}}{{T "Calendar"}}</a>
-    {{if .Me.Can "restore"}}<a href="/restore" class="{{if eq .Nav "restore"}}on{{end}}">{{template "icon" "restore"}}{{T "Restore"}}</a>{{end}}
-    {{if .Me.Can "restore"}}<a href="/find" class="{{if eq .Nav "search"}}on{{end}}">{{template "icon" "search"}}{{T "Find files"}}</a>{{end}}
-    <a href="/recovery" class="{{if eq .Nav "recovery"}}on{{end}}">{{template "icon" "recovery"}}{{T "Recovery media"}}</a>
+    <a href="/jobs" class="{{if eq .Nav "jobs"}}on{{end}}"{{if eq .Nav "jobs"}} aria-current="page"{{end}}>{{template "icon" "jobs"}}{{T "Backup jobs"}}</a>
+    <a href="/calendar" class="{{if eq .Nav "calendar"}}on{{end}}"{{if eq .Nav "calendar"}} aria-current="page"{{end}}>{{template "icon" "calendar"}}{{T "Calendar"}}</a>
+    {{if .Me.Can "restore"}}<a href="/restore" class="{{if eq .Nav "restore"}}on{{end}}"{{if eq .Nav "restore"}} aria-current="page"{{end}}>{{template "icon" "restore"}}{{T "Restore"}}</a>{{end}}
+    {{if .Me.Can "restore"}}<a href="/find" class="{{if eq .Nav "search"}}on{{end}}"{{if eq .Nav "search"}} aria-current="page"{{end}}>{{template "icon" "search"}}{{T "Find files"}}</a>{{end}}
+    <a href="/recovery" class="{{if eq .Nav "recovery"}}on{{end}}"{{if eq .Nav "recovery"}} aria-current="page"{{end}}>{{template "icon" "recovery"}}{{T "Recovery media"}}</a>
     <span class="navlabel">{{T "Monitoring"}}</span>
-    <a href="/runs" class="{{if eq .Nav "runs"}}on{{end}}">{{template "icon" "activity"}}{{T "Activity"}}</a>
-    <a href="/reports" class="{{if eq .Nav "reports"}}on{{end}}">{{template "icon" "report"}}{{T "Reports"}}</a>
-    {{if or .FourEyes .Approvals}}<a href="/approvals" class="{{if eq .Nav "approvals"}}on{{end}}">{{template "icon" "shield"}}{{T "Approvals"}} {{if .Approvals}}<span class="navcount">{{.Approvals}}</span>{{end}}</a>{{end}}
-    {{if .Me.Can "users"}}<a href="/audit" class="{{if eq .Nav "audit"}}on{{end}}">{{template "icon" "lock"}}{{T "Audit log"}}</a>{{end}}
+    <a href="/runs" class="{{if eq .Nav "runs"}}on{{end}}"{{if eq .Nav "runs"}} aria-current="page"{{end}}>{{template "icon" "activity"}}{{T "Activity"}}</a>
+    <a href="/reports" class="{{if eq .Nav "reports"}}on{{end}}"{{if eq .Nav "reports"}} aria-current="page"{{end}}>{{template "icon" "report"}}{{T "Reports"}}</a>
+    {{if or .FourEyes .Approvals}}<a href="/approvals" class="{{if eq .Nav "approvals"}}on{{end}}"{{if eq .Nav "approvals"}} aria-current="page"{{end}}>{{template "icon" "shield"}}{{T "Approvals"}} {{if .Approvals}}<span class="navcount">{{.Approvals}}</span>{{end}}</a>{{end}}
+    {{if .Me.Can "users"}}<a href="/audit" class="{{if eq .Nav "audit"}}on{{end}}"{{if eq .Nav "audit"}} aria-current="page"{{end}}>{{template "icon" "lock"}}{{T "Audit log"}}</a>{{end}}
     <span class="navlabel">{{T "Infrastructure"}}</span>
-    <a href="/agents" class="{{if eq .Nav "agents"}}on{{end}}">{{template "icon" "agents"}}{{T "Agents"}}</a>
-    <a href="/targets" class="{{if eq .Nav "targets"}}on{{end}}">{{template "icon" "storage"}}{{T "Storage"}}</a>
+    <a href="/agents" class="{{if eq .Nav "agents"}}on{{end}}"{{if eq .Nav "agents"}} aria-current="page"{{end}}>{{template "icon" "agents"}}{{T "Agents"}}</a>
+    <a href="/targets" class="{{if eq .Nav "targets"}}on{{end}}"{{if eq .Nav "targets"}} aria-current="page"{{end}}>{{template "icon" "storage"}}{{T "Storage"}}</a>
     <span class="navlabel">{{T "Administration"}}</span>
-    {{if .Me.Can "users"}}<a href="/users" class="{{if eq .Nav "users"}}on{{end}}">{{template "icon" "users"}}{{T "Users"}}</a>{{end}}
-    {{if .Me.Can "settings"}}<a href="/settings/email" class="{{if eq .Nav "settings"}}on{{end}}">{{template "icon" "settings"}}{{T "Settings"}}</a>{{end}}
-    <a href="/docs" class="{{if eq .Nav "docs"}}on{{end}}">{{template "icon" "book"}}{{T "Documentation"}}</a>
+    {{if .Me.Can "users"}}<a href="/users" class="{{if eq .Nav "users"}}on{{end}}"{{if eq .Nav "users"}} aria-current="page"{{end}}>{{template "icon" "users"}}{{T "Users"}}</a>{{end}}
+    {{if .Me.Can "settings"}}<a href="/settings/email" class="{{if eq .Nav "settings"}}on{{end}}"{{if eq .Nav "settings"}} aria-current="page"{{end}}>{{template "icon" "settings"}}{{T "Settings"}}</a>{{end}}
+    <a href="/docs" class="{{if eq .Nav "docs"}}on{{end}}"{{if eq .Nav "docs"}} aria-current="page"{{end}}>{{template "icon" "book"}}{{T "Documentation"}}</a>
   </nav>
   <div class="side-foot"><a class="support-link" href="https://portal.maxzit.com/tickets/new?product=backupzit&amp;version=console%20{{.Version}}" target="_blank" rel="noopener" title="{{T "Paid support by MaxZit: open a ticket in the customer portal"}}">{{template "icon" "support"}} {{T "Contact support"}}</a><a class="bug-link" href="https://github.com/gtawelt/backupzit/issues/new?template=bug_report.yml&amp;version=console%20{{.Version}}" target="_blank" rel="noopener">{{template "icon" "bug"}} {{T "Report a bug"}}</a>{{T "BackupZit"}} {{.Version}}<br><a class="license-link" href="{{sourceurl .Version}}" target="_blank" rel="noopener" title="{{T "Source code of this version (GNU AGPLv3)"}}">AGPLv3</a> · {{T "self-hosted"}}<br><span title="{{T "Times in the console are in this time zone"}}">{{template "icon" "clock"}} {{zone}}</span>{{with clock}}<br><span id="sideclock" title="{{T "Current time of the console"}}" data-ms="{{.MS}}" data-off="{{.Off}}" data-fmt="{{.Fmt}}">{{.Text}}</span>{{end}}</div>
 </aside>
 <div class="shell">
   <header class="topbar">
-    <button type="button" class="iconbtn menu" data-toggle="#side" aria-label="{{T "Menu"}}">{{template "icon" "menu"}}</button>
+    <button type="button" class="iconbtn menu" data-toggle="#side" aria-controls="side" aria-expanded="false" aria-label="{{T "Menu"}}">{{template "icon" "menu"}}</button>
     <div class="crumb">{{T .Title}}</div>
     {{template "langswitch"}}
     {{template "themeswitch"}}
@@ -47,7 +58,7 @@
       <button class="ghost sm" title="{{T "Sign out"}}">{{template "icon" "logout"}}<span>{{T "Sign out"}}</span></button>
     </form>
   </header>
-  <main>
+  <main id="main" tabindex="-1">
     {{with .Update}}<div class="flash upd" role="status">{{template "icon" "download"}}<span class="upd-text">{{T "BackupZit %s is available (installed: %s)." .Version .Installed}}{{if .Container}} {{T "Pull the new image."}} <a href="/settings/updates">{{T "Show the commands"}}</a>{{end}}</span><span class="upd-actions">{{if not .Container}}<a class="btn" href="/settings/updates">{{T "Install"}}</a>{{end}}<a class="btn secondary-link" href="{{.NotesURL}}" target="_blank" rel="noopener">{{T "Release notes"}}</a><form method="post" action="/settings/updates/hide-banner"><button class="iconbtn" title="{{T "Hide for 5 days"}}" aria-label="{{T "Hide for 5 days"}}">&times;</button></form></span></div>{{end}}
     {{if .Flash}}<div class="flash ok">{{template "icon" "check"}}<span>{{.Flash}}</span></div>{{end}}
     {{if .Error}}<div class="flash err">{{template "icon" "alert"}}<span>{{.Error}}</span></div>{{end}}
@@ -55,7 +66,7 @@
   </main>
 </div>
 {{else}}
-<main class="guest-main">
+<main id="main" tabindex="-1" class="guest-main">
   {{if .Error}}<div class="flash err">{{template "icon" "alert"}}<span>{{.Error}}</span></div>{{end}}
   {{template "content" .}}
 </main>

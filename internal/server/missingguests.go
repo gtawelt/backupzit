@@ -141,6 +141,8 @@ func (s *Server) missingGuestAttention(ctx context.Context, l *language) []Atten
 		JOIN jobs j ON j.id=r.job_id
 		WHERE r.missing_guests IS NOT NULL AND NOT r.missing_ack ORDER BY r.id`)
 	if err != nil {
+		s.log.Error("dashboard: read the VMs missing from backups", "err", err)
+		noteDashboardCheck(ctx, checkVirtualMachines)
 		return nil
 	}
 	defer rows.Close()
@@ -149,15 +151,25 @@ func (s *Server) missingGuestAttention(ctx context.Context, l *language) []Atten
 		var id int64
 		var job string
 		var raw []byte
-		if rows.Scan(&id, &job, &raw) != nil {
+		if err := rows.Scan(&id, &job, &raw); err != nil {
+			s.log.Error("dashboard: read a VM that is missing from a backup", "err", err)
+			noteDashboardCheck(ctx, checkVirtualMachines)
 			continue
 		}
 		var names []string
-		_ = json.Unmarshal(raw, &names)
+		if err := json.Unmarshal(raw, &names); err != nil {
+			s.log.Error("dashboard: read the names of VMs missing from a backup", "err", err)
+			noteDashboardCheck(ctx, checkVirtualMachines)
+			continue
+		}
 		out = append(out, Attention{Severity: "warning", Title: job,
 			Detail: l.T("VMs missing compared with the previous backup: %s (renamed, moved or excluded?)", strings.Join(names, ", ")),
 			Link:   fmt.Sprintf("/runs/%d", id), Action: fmt.Sprintf("/runs/%d/missing-ack", id),
 			ActionLabel: "Removed on purpose", ActionTitle: "Confirm that these VMs left the job on purpose; the next backup compares with this one", ActionPerm: "jobs"})
+	}
+	if err := rows.Err(); err != nil {
+		s.log.Error("dashboard: finish reading the VMs missing from backups", "err", err)
+		noteDashboardCheck(ctx, checkVirtualMachines)
 	}
 	return out
 }

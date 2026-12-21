@@ -204,12 +204,18 @@ func (s *Server) noJobAttention(ctx context.Context, l *language, now time.Time)
 	if !c.ok || now.Sub(c.at) >= noJobCacheFor || now.Before(c.at) {
 		targets, err := s.store.ListTargets(ctx)
 		if err != nil {
+			s.log.Error("dashboard: read the storage targets for VM backups without a job", "err", err)
+			noteDashboardCheck(ctx, checkStorage)
 			return nil
 		}
 		c.out = nil
+		complete := true
 		for _, t := range targets {
 			vms, err := s.store.storageVMs(ctx, t.ID)
 			if err != nil {
+				s.log.Error("dashboard: read the VM backups without a job", "target", t.Name, "err", err)
+				noteDashboardCheck(ctx, checkStorage)
+				complete = false
 				continue
 			}
 			x := noJobTarget{ID: t.ID, Name: t.Name}
@@ -223,7 +229,7 @@ func (s *Server) noJobAttention(ctx context.Context, l *language, now time.Time)
 				c.out = append(c.out, x)
 			}
 		}
-		c.at, c.ok = now, true
+		c.at, c.ok = now, complete
 	}
 	var out []Attention
 	for _, x := range c.out {

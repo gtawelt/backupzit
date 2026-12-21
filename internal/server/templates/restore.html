@@ -46,6 +46,15 @@
 <div class="panel">
   <h2>{{T "Restore point of"}} {{$d.Source.Title}}</h2>
   <p class="muted">{{T "Pick the backup to restore from. The newest is at the top."}}</p>
+  <form method="get" action="/restore" class="filters noprint">
+    <input type="hidden" name="type" value="{{$d.Type.Key}}">
+    <input type="hidden" name="src" value="{{$d.Source.Key}}">
+    <label>{{T "Search"}} <input type="search" name="q" value="{{$d.PointQuery}}"></label>
+    <label>{{T "From"}} <input type="date" name="from" value="{{$d.PointFrom}}"></label>
+    <label>{{T "To"}} <input type="date" name="to" value="{{$d.PointTo}}"></label>
+    <div><button>{{T "Filter"}}</button>{{if $d.PointFilterActive}} <a class="btn secondary-link" href="{{$d.PointReset}}">{{T "Show all"}}</a>{{end}}</div>
+  </form>
+  {{if $d.PointFilterActive}}<p class="muted small mt">{{T "Restore points"}}: {{$d.PointTotal}}</p>{{end}}
   <div class="table-wrap"><table class="pick">
     <tr><th>{{T "Date"}}</th><th>{{T "Status"}}</th><th>{{T "Storage"}}</th><th>{{T "Size"}}</th><th>{{T "Backup"}}</th><th></th></tr>
     {{range $d.Points}}
@@ -59,6 +68,13 @@
       <td><a href="{{$href}}" class="btn secondary-link">{{if eq $d.Type.Key "vmfiles"}}{{T "Browse files"}}{{else}}{{T "Select"}}{{end}}{{template "icon" "chevr"}}</a></td></tr>
     {{end}}
   </table></div>
+  {{if or $d.PointNewer $d.PointOlder}}
+  <nav class="pager noprint" aria-label="{{T "Pages"}}">
+    {{with $d.PointNewer}}<a class="btn secondary-link" href="{{.}}">{{template "icon" "chevl"}}{{T "Newer"}}</a>{{else}}<span></span>{{end}}
+    <span class="muted small">{{T "Page %d" $d.PointPage}}</span>
+    {{with $d.PointOlder}}<a class="btn secondary-link" href="{{.}}">{{T "Older"}}{{template "icon" "chevr"}}</a>{{else}}<span></span>{{end}}
+  </nav>
+  {{end}}
 </div>
 
 {{else}}

@@ -22,7 +22,7 @@
   {{else}}<p class="muted">{{T "No storage targets yet."}}</p>{{end}}
 </div>
 
-{{if .Data.Usage}}<div class="panel" id="usage">
+{{if .Data.Targets}}<div class="panel" id="usage">
   <h2>{{template "icon" "storage"}} {{T "Storage usage"}}</h2>
   <p class="muted small">{{T "Space the backups take on each target, reported by the agents after every backup and its retention. The forecast follows the trend of the last 30 days."}}</p>
   <div class="usage-grid">
@@ -37,6 +37,8 @@
       <svg class="usage-bar {{if ge .UsedPercent 90}}crit{{else if ge .UsedPercent 75}}high{{end}}" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect class="ub-bg" width="100" height="6" rx="3"/><rect class="ub-fill" width="{{.UsedPercent}}" height="6" rx="3"/></svg>
       <span class="small">{{T "Storage %d %% full" .UsedPercent}} · {{bytes .Free}} {{T "free of"}} {{bytes .Total}}</span>
     </div>
+    {{else}}
+    <p class="small muted">{{T "Capacity not reported by the agent"}}</p>
     {{end}}
     {{usagechart .}}
     <p class="small usage-forecast">
@@ -46,6 +48,11 @@
       {{else}}{{T "in 90 days"}}: <b>{{bytes .In90}}</b>{{end}}
     {{else}}<span class="muted">{{T "The forecast appears after a week of backups."}}</span>{{end}}
     </p>
+  </div>
+  {{else}}
+  <div class="usage-card">
+    <div class="usage-head"><b>{{$t.Name}}</b></div>
+    <p class="muted small">{{T "No usage reported for this storage yet."}}</p>
   </div>
   {{end}}{{end}}
   </div>

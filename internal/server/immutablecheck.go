@@ -180,6 +180,8 @@ func (s *Server) missingBackupAttention(ctx context.Context, l *language) []Atte
 		JOIN storage_targets t ON t.id=c.target_id LEFT JOIN jobs j ON j.id=c.job_id
 		WHERE c.n > 0 ORDER BY c.id`)
 	if err != nil {
+		s.log.Error("dashboard: read backups missing from immutable storage", "err", err)
+		noteDashboardCheck(ctx, checkSnapshots)
 		return nil
 	}
 	type found struct {
@@ -192,6 +194,8 @@ func (s *Server) missingBackupAttention(ctx context.Context, l *language) []Atte
 		return f, r.Scan(&f.Run, &f.Name, &f.N)
 	})
 	if err != nil {
+		s.log.Error("dashboard: collect backups missing from immutable storage", "err", err)
+		noteDashboardCheck(ctx, checkSnapshots)
 		return nil
 	}
 	var out []Attention

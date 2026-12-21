@@ -95,6 +95,8 @@ func clusterVMTexts(l *language, g JobGroup, c clusterVMCheck) []string {
 func (s *Server) clusterVMAttention(ctx context.Context, l *language, agents []Agent, now time.Time) []Attention {
 	groups, err := s.store.ListJobGroups(ctx)
 	if err != nil {
+		s.log.Error("dashboard: read the VM jobs for clusters", "err", err)
+		noteDashboardCheck(ctx, checkVirtualMachines)
 		return nil
 	}
 	var out []Attention

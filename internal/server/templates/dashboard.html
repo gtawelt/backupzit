@@ -16,18 +16,21 @@
 {{with .Data.Attention}}
 <div class="health {{if $.Data.AttentionFailed}}bad{{else}}warn{{end}}" role="status">{{if $.Data.AttentionFailed}}{{template "icon" "alert"}}{{else}}{{template "icon" "warn"}}{{end}}<span><b>{{T "%d items need attention" (len .)}}</b>{{if $.Data.AttentionFailed}} <small>{{T "of them failed: %d" $.Data.AttentionFailed}}</small>{{end}}</span><a href="#attention" class="btn secondary-link">{{T "Show the list"}}</a></div>
 {{else}}
-<div class="health ok" role="status">{{template "icon" "check"}}<span><b>{{T "Everything is OK"}}</b> <small>{{T "All jobs succeeded recently and all agents are online."}}</small></span></div>
+{{if not .Data.HealthIncomplete}}<div class="health ok" role="status">{{template "icon" "check"}}<span><b>{{T "Everything is OK"}}</b> <small>{{T "No problems were found in the checks that ran."}}</small></span></div>{{end}}
 {{end}}
+{{with .Data.HealthIncomplete}}<div class="health unknown" role="status">{{template "icon" "warn"}}<span><b>{{T "The dashboard check is incomplete: some checks could not run. This does not mean that the backups are healthy."}}</b> <small>{{range $i, $a := .}}{{if $i}} · {{end}}{{T $a}}{{end}}</small></span></div>{{end}}
 <div class="statgroups">
 {{with .Data.Protection}}
 <section class="statgroup" aria-labelledby="sg-protection">
-  <h2 id="sg-protection">{{T "Protection"}}</h2>
+  <h2 id="sg-protection">{{T "Backups"}}</h2>
   <div class="tiles">
-    <div class="stat"><div class="si">{{template "icon" "agents"}}</div><b>{{.Machines}}</b><span>{{T "machines protected"}}</span></div>
-    <div class="stat"><div class="si">{{template "icon" "vm"}}</div><b>{{.VMs}}</b><span>{{T "VMs protected"}}</span></div>
-    <div class="stat"><div class="si">{{template "icon" "storage"}}</div><b>{{.Databases}}</b><span>{{T "databases protected"}}</span></div>
-    {{if .Shares}}<div class="stat"><div class="si">{{template "icon" "folder"}}</div><b>{{.Shares}}</b><span>{{T "NAS shares protected"}}</span></div>{{end}}
-    {{with $.Data.RPO}}<div class="stat wide {{if .Missed}}bad{{else}}ok{{end}}" title="{{T "Counts jobs, not runs: a job also misses its RPO when it did not run in time, so this can be red while no run failed."}}"><div class="si">{{template "icon" "clock"}}</div><b>{{.Met}} / {{.Jobs}}</b><span>{{T "jobs with a successful backup within their RPO"}}</span>{{if .Missed}}<small>{{T "missed their RPO: %d" .Missed}}</small>{{end}}</div>{{end}}
+    {{with $.Data.Summary}}<div class="stat"><div class="si">{{template "icon" "agents"}}</div><b>{{$.Data.Protection.AgentsCovered}} / {{.Agents}}</b><span>{{T "agents in an enabled backup job"}}</span></div>{{end}}
+    <div class="stat"><div class="si">{{template "icon" "agents"}}</div><b>{{.Machines}}</b><span>{{T "with at least one successful backup"}}</span></div>
+    <div class="stat"><div class="si">{{template "icon" "vm"}}</div><b>{{.VMs}}</b><span>{{T "with at least one successful backup"}}</span></div>
+    <div class="stat"><div class="si">{{template "icon" "storage"}}</div><b>{{.Databases}}</b><span>{{T "with at least one successful backup"}}</span></div>
+    {{if .Shares}}<div class="stat"><div class="si">{{template "icon" "folder"}}</div><b>{{.Shares}}</b><span>{{T "with at least one successful backup"}}</span></div>{{end}}
+    {{with $.Data.RPO}}<div class="stat wide {{if .Missed}}bad{{else if .NotConfigured}}warn{{else}}ok{{end}}" title="{{T "Counts jobs, not runs: a job also misses its RPO when it did not run in time, so this can be red while no run failed."}}"><div class="si">{{template "icon" "clock"}}</div><b>{{.Met}} / {{.Jobs}}</b><span>{{T "jobs with a successful backup within their RPO"}}</span>{{if .Missed}}<small>{{T "missed their RPO: %d" .Missed}}</small>{{end}}{{if .NotConfigured}}<small>{{T "RPO set: %d of %d enabled jobs" .Jobs .Enabled}}</small>{{end}}</div>{{end}}
+    {{if .RestoreTestsEnabled}}<div class="stat"><div class="si">{{template "icon" "check"}}</div><b>{{.RestoreTested}}</b><span>{{T "jobs with a recent successful restore test"}}</span></div>{{end}}
     {{with $.Data.Summary}}<div class="stat"><div class="si">{{template "icon" "jobs"}}</div><b>{{.Jobs}}</b><span>{{T "backup jobs"}}</span></div>
     <div class="stat"><div class="si">{{template "icon" "storage"}}</div><b>{{.Targets}}</b><span>{{T "storage targets"}}</span></div>{{end}}
   </div>
@@ -56,9 +59,14 @@
 {{with .Data.Attention}}
 <div class="panel" id="attention">
   <h2>{{T "Needs attention"}}</h2>
-  <ul class="attention">
-    {{range .}}<li class="{{.Severity}}"><span class="badge {{.Severity}}"><i></i>{{if eq .Severity "failed"}}{{T "failed"}}{{else}}{{T "check"}}{{end}}</span> <a href="{{.Link}}"><b>{{.Title}}</b></a> — {{.Detail}}{{if and .Action ($.Me.Can (or .ActionPerm "agents"))}} <form method="post" action="{{.Action}}" class="inline"><button class="link small" title="{{if .ActionTitle}}{{T .ActionTitle}}{{else}}{{T "The agent removes it now (a run on the Activity page shows the result)"}}{{end}}">{{if .ActionLabel}}{{T .ActionLabel}}{{else}}{{T "Remove now"}}{{end}}</button></form>{{end}}</li>{{end}}
-  </ul>
+  {{range $.Data.AttentionGroups}}
+  <section class="attention-group">
+    <h3>{{T .Title}}</h3>
+    <ul class="attention">
+      {{range .Items}}<li class="{{.Severity}}"><span class="badge {{.Severity}}"><i></i>{{if eq .Severity "failed"}}{{T "failed"}}{{else}}{{T "check"}}{{end}}</span> <a href="{{.Link}}"><b>{{.Title}}</b></a> — {{.Detail}}{{if and .Action ($.Me.Can (or .ActionPerm "agents"))}} <form method="post" action="{{.Action}}" class="inline"><button class="link small" title="{{if .ActionTitle}}{{T .ActionTitle}}{{else}}{{T "The agent removes it now (a run on the Activity page shows the result)"}}{{end}}">{{if .ActionLabel}}{{T .ActionLabel}}{{else}}{{T "Remove now"}}{{end}}</button></form>{{end}}</li>{{end}}
+    </ul>
+  </section>
+  {{end}}
 </div>
 {{end}}
 <div class="panel" id="recent">

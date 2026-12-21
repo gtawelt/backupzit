@@ -73,9 +73,12 @@ func restoreTypeByKey(k string) (restoreType, bool) {
 // ListRestorePoints returns the successful, not expired backups, newest first,
 // and failed VM backups that still hold VMs (jobs requiring application-
 // consistent checkpoints keep the VMs that had one).
+// shortcut: the wizard still reads the history before filtering and paging
+// it in memory; move the filter into the query when histories grow into the
+// tens of thousands of runs.
 func (s *Store) ListRestorePoints(ctx context.Context) ([]Run, error) {
 	rows, err := s.db.Query(ctx, `SELECT `+runCols+runFrom+` WHERE r.kind = ANY($1) AND COALESCE(r.snapshot_id,'') <> ''
-		AND NOT r.expired AND (r.status IN ('success','warning') OR (r.status='failed' AND r.kind='vm-backup')) ORDER BY r.queued_at DESC LIMIT 5000`,
+		AND NOT r.expired AND (r.status IN ('success','warning') OR (r.status='failed' AND r.kind='vm-backup')) ORDER BY r.queued_at DESC, r.id DESC`,
 		[]string{api.KindBackup, api.KindImageBackup, api.KindVMBackup, api.KindSystemBackup, api.KindCopy, api.KindSQLBackup})
 	if err != nil {
 		return nil, err
@@ -256,6 +259,57 @@ func derefID(p *int64) int64 {
 	return *p
 }
 
+const restorePointsPerPage = 100
+
+// filterRestorePoints keeps the points matching a text query and an
+// inclusive-from, exclusive-to time range. It works on the points of one
+// source; type and source stay the first two wizard steps.
+func filterRestorePoints(points []restorePoint, query string, from, to time.Time) []restorePoint {
+	q := strings.ToLower(strings.TrimSpace(query))
+	out := make([]restorePoint, 0, len(points))
+	for _, p := range points {
+		t := p.Run.QueuedAt
+		if !from.IsZero() && t.Before(from) {
+			continue
+		}
+		if !to.IsZero() && !t.Before(to) {
+			continue
+		}
+		if q != "" {
+			haystack := strings.ToLower(strings.Join([]string{
+				p.Run.Hostname, p.Run.Status, p.Target, p.Guest,
+				fmt.Sprint(p.Run.ID), p.Run.SnapshotID,
+			}, " "))
+			if !strings.Contains(haystack, q) {
+				continue
+			}
+		}
+		out = append(out, p)
+	}
+	return out
+}
+
+// restorePointPage returns the zero-based slice bounds and the clamped page
+// number. There is always a drawable first page, even with no matches.
+func restorePointPage(n, page int) (start, end, current int) {
+	pages := (n + restorePointsPerPage - 1) / restorePointsPerPage
+	if pages < 1 {
+		pages = 1
+	}
+	if page < 1 {
+		page = 1
+	}
+	if page > pages {
+		page = pages
+	}
+	start = (page - 1) * restorePointsPerPage
+	end = start + restorePointsPerPage
+	if end > n {
+		end = n
+	}
+	return start, end, page
+}
+
 func (s *Server) handleRestoreWizard(w http.ResponseWriter, r *http.Request, user string) {
 	ctx := r.Context()
 	q := r.URL.Query()
@@ -314,13 +368,44 @@ func (s *Server) handleRestoreWizard(w http.ResponseWriter, r *http.Request, use
 	data["Source"], data["Step"] = src, 3
 
 	// Step 3: which restore point.
-	var points []restorePoint
+	var allPoints []restorePoint
 	for _, e := range entries[typ.Key] {
 		if e.src.Key == srcKey {
-			points = append(points, e.point)
+			allPoints = append(allPoints, e.point)
 		}
 	}
-	data["Points"] = points
+	from, _ := time.ParseInLocation("2006-01-02", q.Get("from"), time.Local)
+	to, _ := time.ParseInLocation("2006-01-02", q.Get("to"), time.Local)
+	if !to.IsZero() {
+		to = to.AddDate(0, 0, 1)
+	}
+	points := filterRestorePoints(allPoints, q.Get("q"), from, to)
+	requestedPage, _ := strconv.Atoi(q.Get("page"))
+	start, end, pointPage := restorePointPage(len(points), requestedPage)
+	data["PointTotal"] = len(points)
+	data["PointQuery"] = q.Get("q")
+	data["PointFrom"] = q.Get("from")
+	data["PointTo"] = q.Get("to")
+	data["PointPage"] = pointPage
+	data["PointPages"] = (len(points) + restorePointsPerPage - 1) / restorePointsPerPage
+	data["PointFilterActive"] = q.Get("q") != "" || q.Get("from") != "" || q.Get("to") != ""
+	data["PointReset"] = "/restore?" + url.Values{"type": {typ.Key}, "src": {srcKey}}.Encode()
+	pageURL := func(n int) string {
+		v := r.URL.Query()
+		if n <= 1 {
+			v.Del("page")
+		} else {
+			v.Set("page", strconv.Itoa(n))
+		}
+		return "/restore?" + v.Encode()
+	}
+	if pointPage > 1 {
+		data["PointNewer"] = pageURL(pointPage - 1)
+	}
+	if pointPage < data["PointPages"].(int) {
+		data["PointOlder"] = pageURL(pointPage + 1)
+	}
+	data["Points"] = points[start:end]
 	var vmid int
 	if strings.HasPrefix(srcKey, "vm:") {
 		vmid, _ = strconv.Atoi(srcKey[strings.LastIndex(srcKey, ":")+1:])
@@ -328,9 +413,9 @@ func (s *Server) handleRestoreWizard(w http.ResponseWriter, r *http.Request, use
 	data["VMID"] = vmid
 	runID, _ := strconv.ParseInt(q.Get("run"), 10, 64)
 	var point *restorePoint
-	for i := range points {
-		if points[i].Run.ID == runID {
-			point = &points[i]
+	for i := range allPoints {
+		if allPoints[i].Run.ID == runID {
+			point = &allPoints[i]
 		}
 	}
 	if point == nil {

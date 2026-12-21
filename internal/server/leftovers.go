@@ -75,6 +75,7 @@ func (s *Store) vmwareBusyHosts(ctx context.Context) map[int64]bool {
 	rows, err := s.db.Query(ctx, `SELECT DISTINCT vmware_host_id FROM runs WHERE status IN ('running','queued') AND vmware_host_id IS NOT NULL
 		AND kind IN ('vm-backup','vm-restore','vm-instant','vm-instant-finish','vm-instant-discard','leftover-cleanup')`)
 	if err != nil {
+		noteDashboardCheck(ctx, checkSnapshots)
 		return busy
 	}
 	defer rows.Close()
@@ -82,7 +83,12 @@ func (s *Store) vmwareBusyHosts(ctx context.Context) map[int64]bool {
 		var id int64
 		if rows.Scan(&id) == nil {
 			busy[id] = true
+		} else {
+			noteDashboardCheck(ctx, checkSnapshots)
 		}
+	}
+	if rows.Err() != nil {
+		noteDashboardCheck(ctx, checkSnapshots)
 	}
 	return busy
 }
@@ -90,7 +96,10 @@ func (s *Store) vmwareBusyHosts(ctx context.Context) map[int64]bool {
 // listLeftovers lists what agents reported and what the VMware inventory
 // shows, oldest first.
 func (s *Store) listLeftovers(ctx context.Context, now time.Time) []Leftover {
-	hosts, _ := s.ListVMwareHosts(ctx)
+	hosts, err := s.ListVMwareHosts(ctx)
+	if err != nil {
+		noteDashboardCheck(ctx, checkSnapshots)
+	}
 	byAddr := map[string]VMwareHost{}
 	for _, h := range hosts {
 		byAddr[strings.ToLower(h.Address)] = h
@@ -105,13 +114,17 @@ func (s *Store) listLeftovers(ctx context.Context, now time.Time) []Leftover {
 			name  string
 			items []byte
 		}
-		list, _ := pgx.CollectRows(rows, func(r pgx.CollectableRow) (row, error) {
+		list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (row, error) {
 			var x row
 			return x, r.Scan(&x.id, &x.name, &x.items)
 		})
+		if err != nil {
+			noteDashboardCheck(ctx, checkSnapshots)
+		}
 		for _, x := range list {
 			var items []leftover.Item
 			if json.Unmarshal(x.items, &items) != nil {
+				noteDashboardCheck(ctx, checkSnapshots)
 				continue
 			}
 			for _, it := range items {
@@ -133,6 +146,8 @@ func (s *Store) listLeftovers(ctx context.Context, now time.Time) []Leftover {
 				out = append(out, l)
 			}
 		}
+	} else {
+		noteDashboardCheck(ctx, checkSnapshots)
 	}
 	busy := s.vmwareBusyHosts(ctx)
 	for _, h := range hosts {

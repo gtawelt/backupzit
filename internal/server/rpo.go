@@ -47,7 +47,7 @@ func rpoState(j Job, c *JobCoverage, now time.Time) RPOState {
 
 // RPOSummary counts the enabled jobs with an RPO.
 type RPOSummary struct {
-	Jobs, Met int
+	Enabled, Jobs, Met int
 }
 
 // Missed is the number of jobs without a successful backup within their
@@ -57,15 +57,23 @@ func (r RPOSummary) Missed() int { return r.Jobs - r.Met }
 func (s *Server) rpoSummary(ctx context.Context, now time.Time) *RPOSummary {
 	jobs, err := s.store.ListJobs(ctx)
 	if err != nil {
+		s.log.Error("dashboard: read the jobs for the RPO", "err", err)
+		noteDashboardCheck(ctx, checkBackupJobs)
 		return nil
 	}
 	cov, err := s.store.jobCoverage(ctx)
 	if err != nil {
-		return nil // attention logs it
+		s.log.Error("dashboard: read the jobs' newest backups for the RPO", "err", err)
+		noteDashboardCheck(ctx, checkBackupJobs)
+		return nil
 	}
 	var x RPOSummary
 	for _, j := range jobs {
-		if !j.Enabled || j.Options.RPOHours <= 0 {
+		if !j.Enabled {
+			continue
+		}
+		x.Enabled++
+		if j.Options.RPOHours <= 0 {
 			continue
 		}
 		x.Jobs++
@@ -73,11 +81,14 @@ func (s *Server) rpoSummary(ctx context.Context, now time.Time) *RPOSummary {
 			x.Met++
 		}
 	}
-	if x.Jobs == 0 {
+	if x.Enabled == 0 {
 		return nil
 	}
 	return &x
 }
+
+// NotConfigured is the number of enabled jobs for which no RPO was chosen.
+func (r RPOSummary) NotConfigured() int { return r.Enabled - r.Jobs }
 
 // rpoText describes a missed RPO, e.g. "no good backup for 30 hours (RPO
 // 24 h)".

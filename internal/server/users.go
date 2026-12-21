@@ -758,12 +758,21 @@ func (s *Server) handleAccountPassword(w http.ResponseWriter, r *http.Request, _
 }
 
 func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request, user string) {
-	list, err := s.store.ListAudit(r.Context(), 500)
+	q, f := parseAuditQuery(r.URL.Query(), time.Local)
+	list, err := s.store.ListAuditFiltered(r.Context(), f)
 	if err != nil {
 		s.serverError(w, err)
 		return
 	}
-	s.render(w, r, "audit", pageData{Title: "Audit log", Nav: "audit", User: user, Data: map[string]any{"Entries": list, "Integrity": s.auditState.Load()}})
+	older, newer := "", ""
+	if len(list) > auditPageSize {
+		list, older = list[:auditPageSize], q.URL(q.Page+1)
+	}
+	if q.Page > 1 {
+		newer = q.URL(q.Page - 1)
+	}
+	s.render(w, r, "audit", pageData{Title: "Audit log", Nav: "audit", User: user,
+		Data: map[string]any{"Entries": list, "Filter": q, "Older": older, "Newer": newer, "Integrity": s.auditState.Load()}})
 }
 
 // initialPasswordUsed forgets the generated first password of "admin" once

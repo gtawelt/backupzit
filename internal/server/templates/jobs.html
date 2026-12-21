@@ -20,17 +20,18 @@
 </div>{{end}}
 <div class="panel">
   {{if .Data.Jobs}}
-  <div class="filterbar" data-filter-table="jobs-table">
-    <input type="search" placeholder="{{T "Search jobs, machines, VMs…"}}" data-filter-text aria-label="{{T "Search jobs"}}">
-    <div class="chips">
-      <button type="button" class="chip on" data-filter-kind="">{{T "All"}} <small>{{len .Data.Jobs}}</small></button>
-      {{range .Data.JobKinds}}<button type="button" class="chip" data-filter-kind="{{.Kind}}">{{T .Title}} <small>{{.Count}}</small></button>{{end}}
-      {{if .Data.FailedJobs}}<button type="button" class="chip bad" data-filter-kind="failed">{{T "Last run failed"}} <small>{{.Data.FailedJobs}}</small></button>{{end}}
-    </div>
-  </div>
+  <form method="get" action="/jobs" class="filters noprint" id="jobfilter">
+    <label>{{T "Search"}} <input type="search" name="q" value="{{.Data.Filter.Q}}" placeholder="{{T "Search jobs, machines, VMs…"}}"></label>
+    <label>{{T "Type"}}<select name="kind"><option value="">{{T "All types"}}</option>{{range .Data.JobKinds}}<option value="{{.Kind}}"{{if eq .Kind $.Data.Filter.Kind}} selected{{end}}>{{T .Title}} ({{.Count}})</option>{{end}}</select></label>
+    <label>{{T "Status"}}<select name="status"><option value="">{{T "All statuses"}}</option><option value="failed"{{if eq .Data.Filter.Status "failed"}} selected{{end}}>{{T "Last run failed"}}</option><option value="disabled"{{if eq .Data.Filter.Status "disabled"}} selected{{end}}>{{T "disabled"}}</option></select></label>
+    <label>{{T "Agent"}}<select name="agent"><option value="">{{T "All agents"}}</option>{{range .Data.Agents}}<option value="{{.ID}}"{{if eq .ID $.Data.Filter.AgentID}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+    <label>{{T "Storage"}}<select name="target"><option value="">{{T "All"}}</option>{{range .Data.Targets}}<option value="{{.ID}}"{{if eq .ID $.Data.Filter.TargetID}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+    <div><button>{{T "Filter"}}</button>{{if .Data.Filter.Filtered}} <a class="btn secondary-link" href="/jobs">{{T "Show all"}}</a>{{end}}</div>
+  </form>
+  {{if .Data.VisibleJobs}}
   <div class="table-wrap"><table id="jobs-table">
     <tr><th>{{T "Job"}}</th><th>{{T "Agent"}}</th><th>{{T "Backs up"}}</th><th>{{T "Storage"}}</th><th>{{T "Schedule"}}</th><th>{{T "Next run"}}</th><th>{{T "Last result"}}</th></tr>
-    {{range .Data.Jobs}}{{$c := index $.Data.Coverage .ID}}
+    {{range .Data.VisibleJobs}}{{$c := index $.Data.Coverage .ID}}
     <tr data-kind="{{.Kind}}{{if .LastStatus}}{{if eq (deref .LastStatus) "failed"}} failed{{end}}{{end}}">
       <td><a href="/jobs/{{.ID}}" class="strong">{{.Name}}</a>{{if not .Enabled}} <span class="badge">{{T "disabled"}}</span>{{end}}<br><span class="badge kind-badge kind-{{.Kind}}">{{jobkind .Kind}}</span>{{if .GroupID}} <a class="badge info-badge" href="/job-groups/{{derefID .GroupID}}" title="{{T "Part of the job for several agents"}}">{{T "several agents"}}</a>{{end}}</td>
       <td class="nowrap">{{if .VMwareHostName}}{{deref .VMwareHostName}} <span class="muted small">{{T "ESXi, via"}} {{.Hostname}}</span>{{else}}{{.Hostname}}{{if and (eq .Kind "copy") .Options.CopyAgentID}} <span class="muted small">{{T "(copies)"}}</span>{{end}}{{end}}</td>
@@ -42,7 +43,14 @@
     </tr>
     {{end}}
   </table></div>
-  <p class="muted small mt" data-filter-empty hidden>{{T "No job matches."}}</p>
+  {{if or .Data.Newer .Data.Older}}
+  <nav class="pager noprint" aria-label="{{T "Pages"}}">
+    {{with .Data.Newer}}<a class="btn secondary-link" href="{{.}}">{{template "icon" "chevl"}}{{T "Newer"}}</a>{{else}}<span></span>{{end}}
+    <span class="muted small">{{T "Page %d" .Data.Filter.Page}}</span>
+    {{with .Data.Older}}<a class="btn secondary-link" href="{{.}}">{{T "Older"}}{{template "icon" "chevr"}}</a>{{else}}<span></span>{{end}}
+  </nav>
+  {{end}}
+  {{else}}<p class="muted small mt">{{T "No job matches."}}</p>{{end}}
   {{else}}<p class="muted">{{T "No backup jobs yet."}}</p>{{end}}
 </div>
 
