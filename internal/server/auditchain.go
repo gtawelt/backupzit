@@ -123,8 +123,8 @@ func (s *Store) VerifyAudit(ctx context.Context) AuditIntegrity {
 	// chain check starts there, so trimming does not look like a deletion.
 	var anchor auditchain.Anchor
 	var anchorAt *time.Time
-	err = s.db.QueryRow(ctx, `SELECT audit_anchor_id, audit_anchor_hash, audit_anchor_at FROM history_retention WHERE id=1`).
-		Scan(&anchor.ID, &anchor.Hash, &anchorAt)
+	err = s.db.QueryRow(ctx, `SELECT audit_anchor_id, audit_anchor_hash, audit_anchor_at, audit_anchor_sig FROM history_retention WHERE id=1`).
+		Scan(&anchor.ID, &anchor.Hash, &anchorAt, &anchor.Sig)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return fail(0, "cannot read the audit chain anchor: %v", err)
 	}

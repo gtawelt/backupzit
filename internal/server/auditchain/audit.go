@@ -52,11 +52,25 @@ type Integrity struct {
 
 // Anchor is where the retained chain starts after the retention cleanup
 // removed older entries: the ID, hash and time of the last removed entry.
-// A zero ID means that no entry was trimmed yet.
+// A zero ID means that no entry was trimmed yet. Sig is an HMAC over the
+// anchor under the chain key: without it, someone with database access
+// could delete old entries and point the anchor at the first remaining
+// entry's PrevHash; verification rejects an anchor without a valid Sig.
 type Anchor struct {
 	ID   int64
 	Hash string
 	At   time.Time
+	Sig  string
+}
+
+// AnchorSig is the HMAC over an anchor under the audit chain key.
+func AnchorSig(key []byte, id int64, hash string, at time.Time) string {
+	if key == nil {
+		key = []byte("backupzit audit chain (no secrets key)")
+	}
+	m := hmac.New(sha256.New, key)
+	fmt.Fprintf(m, "backupzit audit chain anchor\n%d\n%s\n%s", id, hash, at.UTC().Format(time.RFC3339Nano))
+	return hex.EncodeToString(m.Sum(nil))
 }
 
 // Verify checks the chain formed by entries (in ID order, hash only —
@@ -79,6 +93,9 @@ func Verify(key []byte, entries []Entry, head Head, headOK bool, anchor Anchor, 
 	}
 	prev, last := "", int64(0)
 	if anchor.ID > 0 {
+		if anchor.Sig == "" || !hmac.Equal([]byte(anchor.Sig), []byte(AnchorSig(key, anchor.ID, anchor.Hash, anchor.At))) {
+			return fail(anchor.ID, "the audit chain anchor was changed")
+		}
 		prev, last = anchor.Hash, anchor.ID
 	}
 	for _, e := range entries {

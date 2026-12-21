@@ -97,7 +97,8 @@ func TestVerify(t *testing.T) {
 func TestVerifyAnchor(t *testing.T) {
 	all := chain(5)
 	first3 := chain(3)
-	anchor := Anchor{ID: 3, Hash: all[2].Hash, At: all[2].At}
+	sig := func(id int64, hash string, at time.Time) string { return AnchorSig(testKey, id, hash, at) }
+	anchor := Anchor{ID: 3, Hash: all[2].Hash, At: all[2].At, Sig: sig(3, all[2].Hash, all[2].At)}
 	retained := all[3:]
 	checked := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
 	if res := Verify(testKey, retained, headOf(all), true, anchor, 0, 0, checked); !res.OK || res.Entries != 2 {
@@ -106,7 +107,7 @@ func TestVerifyAnchor(t *testing.T) {
 	if res := Verify(testKey, retained, headOf(all), true, Anchor{}, 0, 0, checked); res.OK || res.BadID != 4 {
 		t.Errorf("trimmed without an anchor: %+v", res)
 	}
-	if res := Verify(testKey, retained, headOf(all), true, Anchor{ID: 3, Hash: "00"}, 0, 0, checked); res.OK || res.BadID != 4 {
+	if res := Verify(testKey, retained, headOf(all), true, Anchor{ID: 3, Hash: "00", At: all[2].At, Sig: sig(3, "00", all[2].At)}, 0, 0, checked); res.OK || res.BadID != 4 {
 		t.Errorf("wrong anchor: %+v", res)
 	}
 	// Everything trimmed: the head names the anchor itself.
@@ -117,8 +118,12 @@ func TestVerifyAnchor(t *testing.T) {
 	if res := Verify(testKey, nil, headOf(all), true, anchor, 0, 0, checked); res.OK || !strings.Contains(res.Problem, "newest") {
 		t.Errorf("head past the anchor, entries gone: %+v", res)
 	}
+	// An anchor whose signature does not match was changed outside BackupZit.
+	if res := Verify(testKey, retained, headOf(all), true, Anchor{ID: 3, Hash: all[2].Hash, At: all[2].At, Sig: "00"}, 0, 0, checked); res.OK || !strings.Contains(res.Problem, "anchor") {
+		t.Errorf("forged anchor accepted: %+v", res)
+	}
 	// An entry at or before the anchor is not accepted as retained.
-	if res := Verify(testKey, retained, headOf(all), true, Anchor{ID: 4, Hash: all[3].Hash}, 0, 0, checked); res.OK || res.BadID != 4 {
+	if res := Verify(testKey, retained, headOf(all), true, Anchor{ID: 4, Hash: all[3].Hash, At: all[3].At, Sig: sig(4, all[3].Hash, all[3].At)}, 0, 0, checked); res.OK || res.BadID != 4 {
 		t.Errorf("entry at the anchor accepted: %+v", res)
 	}
 }
