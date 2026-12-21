@@ -1,6 +1,7 @@
 package repo
 
 import (
+	"bytes"
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
@@ -126,22 +127,101 @@ func openWith(a cipher.AEAD, c []byte) ([]byte, error) {
 	return a.Open(nil, c[:a.NonceSize()], c[a.NonceSize():], nil)
 }
 
-// seal encrypts p if the repository is encrypted.
-func (r *Repository) seal(p []byte) []byte {
+// Format v2 (FMT-01): every sealed object binds its type and name as AEAD
+// associated data. A v2 object starts with objV2Magic; an object without it
+// is format v1 (nonce, ciphertext, tag, no associated data). Only the magic
+// decides which format is read: a failed v2 authentication is never retried
+// as v1. Unencrypted repositories store plain text, so there is nothing to
+// bind there; they read the same either way.
+var objV2Magic = []byte("BZOBJ2\n")
+
+// errObjAuth is the one message for a failed decryption/authentication.
+var errObjAuth = errors.New("decryption failed (data corrupted or modified)")
+
+// objAAD is the associated data of an object: a fixed prefix, its kind and
+// its name. A kind never contains a newline, so the three parts are
+// unambiguous.
+func objAAD(kind, name string) []byte {
+	return []byte("backupzit object v2\n" + kind + "\n" + name)
+}
+
+// blobAADKind is the object kind of a blob: its blob type, so a blob cannot
+// be passed off as one of another type (data, tree, map).
+func blobAADKind(t BlobType) string { return "blob:" + t.String() }
+
+// sealObject seals p as the object kind/name in format v2 (an unencrypted
+// repository returns p unchanged).
+func (r *Repository) sealObject(kind, name string, p []byte) []byte {
 	if r.aead == nil {
 		return p
 	}
-	return sealWith(r.aead, p)
+	return sealV2(r.aead, objAAD(kind, name), p)
 }
 
-// open decrypts and authenticates c if the repository is encrypted.
-func (r *Repository) open(c []byte) ([]byte, error) {
+// sealV2 wraps plain in the v2 envelope: magic, nonce, ciphertext + tag.
+func sealV2(a cipher.AEAD, aad, plain []byte) []byte {
+	nonce := make([]byte, a.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		panic(err)
+	}
+	out := make([]byte, 0, len(objV2Magic)+len(nonce)+len(plain)+a.Overhead())
+	out = append(out, objV2Magic...)
+	out = append(out, nonce...)
+	return a.Seal(out, nonce, plain, aad)
+}
+
+// isV2 reports whether c carries the format v2 envelope magic.
+func isV2(c []byte) bool { return bytes.HasPrefix(c, objV2Magic) }
+
+// openV2 opens a v2 object with the associated data of its kind and name.
+func openV2(a cipher.AEAD, aad, c []byte) ([]byte, error) {
+	if !isV2(c) {
+		return nil, errObjAuth
+	}
+	c = c[len(objV2Magic):]
+	if len(c) < a.NonceSize()+a.Overhead() {
+		return nil, errObjAuth
+	}
+	p, err := a.Open(nil, c[:a.NonceSize()], c[a.NonceSize():], aad)
+	if err != nil {
+		return nil, errObjAuth
+	}
+	return p, nil
+}
+
+// openObject opens the sealed object kind/name: format v2 when the envelope
+// magic is there (authenticated with kind and name), format v1 otherwise
+// (no associated data). The bool tells which format it was. An unencrypted
+// repository returns c unchanged.
+func (r *Repository) openObject(kind, name string, c []byte) ([]byte, bool, error) {
 	if r.aead == nil {
-		return c, nil
+		return c, false, nil
+	}
+	if isV2(c) {
+		p, err := openV2(r.aead, objAAD(kind, name), c)
+		return p, true, err
 	}
 	p, err := openWith(r.aead, c)
 	if err != nil {
-		return nil, errors.New("decryption failed (data corrupted or modified)")
+		return nil, false, errObjAuth
+	}
+	return p, false, nil
+}
+
+// sealKeyFile / openKeyFile apply the key-file rule (FMT-05): a fixed type
+// "key" and an empty name. A key file is read before the master key (and so
+// any name) exists; binding a name would be circular. New key files use the
+// v2 envelope; old v1 key files (no magic, no associated data) stay
+// readable.
+func sealKeyFile(kek cipher.AEAD, plain []byte) []byte { return sealV2(kek, objAAD("key", ""), plain) }
+
+func openKeyFile(kek cipher.AEAD, c []byte) ([]byte, error) {
+	if isV2(c) {
+		return openV2(kek, objAAD("key", ""), c)
+	}
+	p, err := openWith(kek, c)
+	if err != nil {
+		return nil, errObjAuth
 	}
 	return p, nil
 }
@@ -177,7 +257,7 @@ func addKey(ctx context.Context, be backend.Backend, mk *masterKey, password str
 	if err != nil {
 		return err
 	}
-	kf.Data = sealWith(kek, plain)
+	kf.Data = sealKeyFile(kek, plain)
 	b, err := json.MarshalIndent(kf, "", "  ")
 	if err != nil {
 		return err
@@ -282,7 +362,7 @@ func unlockFile(ctx context.Context, be backend.Backend, password string) (*mast
 		if err != nil {
 			continue
 		}
-		plain, err := openWith(kek, kf.Data)
+		plain, err := openKeyFile(kek, kf.Data)
 		if err != nil {
 			continue
 		}

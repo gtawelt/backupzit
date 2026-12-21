@@ -429,11 +429,13 @@ func (r *Repository) packListingStable(ctx context.Context) (bool, error) {
 // held, from its copy under index-damaged/, which is sealed with the
 // repository's key: for a look at it when support asks.
 func (r *Repository) DamagedIndexCopy(ctx context.Context, name string) ([]byte, error) {
-	b, err := r.be.Load(ctx, damagedIndexDir+"/"+strings.TrimPrefix(name, "index/"))
+	suffix := strings.TrimPrefix(name, "index/")
+	b, err := r.be.Load(ctx, damagedIndexDir+"/"+suffix)
 	if err != nil {
 		return nil, err
 	}
-	return r.open(b)
+	p, _, err := r.openObject("index-damaged", suffix, b)
+	return p, err
 }
 
 // copyAside copies a damaged index file to index-damaged/. The caller
@@ -459,8 +461,9 @@ func (r *Repository) copyAside(ctx context.Context, name string) (bool, error) {
 	// sealed with the repository's key: whatever the storage handed over as
 	// this file (a planted link to a file of the host, say) is not written
 	// back readable (0.59 review).
-	to := damagedIndexDir + "/" + strings.TrimPrefix(name, "index/")
-	if err := r.be.Save(ctx, to, r.seal(data)); err != nil {
+	suffix := strings.TrimPrefix(name, "index/")
+	to := damagedIndexDir + "/" + suffix
+	if err := r.be.Save(ctx, to, r.sealObject("index-damaged", suffix, data)); err != nil {
 		return false, fmt.Errorf("copy %s to %s: %w", name, to, err)
 	}
 	return true, nil

@@ -479,7 +479,7 @@ func (rs *restorer) restoreTree(ctx context.Context, t *repo.Tree, prefix []stri
 				}
 			}
 			if rs.opts.Verify {
-				if err := rs.verifyFile(dir, name, n); err != nil {
+				if err := rs.verifyFile(ctx, dir, name, n); err != nil {
 					rs.addError(dst, fmt.Errorf("verify: %w", err))
 				} else {
 					rs.stats.FilesVerified++
@@ -732,8 +732,10 @@ func (rs *restorer) restoreFile(ctx context.Context, dir *fsutil.Dir, name, dst 
 
 // verifyFile reads the restored file back in pieces of the stored chunks'
 // lengths and compares their hashes and the total size. It does not depend
-// on the repository's chunker, so it also works for copied snapshots.
-func (rs *restorer) verifyFile(dir *fsutil.Dir, name string, n *repo.Node) error {
+// on the repository's chunker, so it also works for copied snapshots. The
+// chunks are loaded again for their lengths: the stored length depends on
+// the object format (v1 or v2 envelope), which a blob ID alone does not tell.
+func (rs *restorer) verifyFile(ctx context.Context, dir *fsutil.Dir, name string, n *repo.Node) error {
 	f, err := dir.Root().Open(name)
 	if err != nil {
 		return err
@@ -741,21 +743,18 @@ func (rs *restorer) verifyFile(dir *fsutil.Dir, name string, n *repo.Node) error
 	defer f.Close()
 	var size uint64
 	for i, id := range n.Content {
-		l, ok := rs.r.BlobLength(id)
-		if !ok {
-			return fmt.Errorf("chunk %d not in index", i)
+		want, err := rs.r.LoadBlob(ctx, repo.DataBlob, id)
+		if err != nil {
+			return fmt.Errorf("chunk %d: %w", i, err)
 		}
-		if cap(rs.buf) < l {
-			rs.buf = make([]byte, l)
-		}
-		b := rs.buf[:l]
+		b := make([]byte, len(want))
 		if _, err := io.ReadFull(f, b); err != nil {
 			return fmt.Errorf("content differs at chunk %d: %w", i, err)
 		}
 		if repo.Hash(b) != id {
 			return fmt.Errorf("content differs at chunk %d", i)
 		}
-		size += uint64(l) // #nosec G115 -- file sizes and counts are not negative
+		size += uint64(len(want)) // #nosec G115 -- file sizes and counts are not negative
 	}
 	if extra, _ := f.Read(make([]byte, 1)); extra > 0 || size != n.Size {
 		return fmt.Errorf("size differs (%d bytes restored, %d expected)", size, n.Size)

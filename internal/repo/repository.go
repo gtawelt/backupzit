@@ -23,8 +23,11 @@ import (
 	"github.com/restic/chunker"
 )
 
-// FormatVersion is the repository format this code writes.
-const FormatVersion = 1
+// FormatVersion is the repository format this code writes. A repository
+// whose config says 1 stays readable without migration: objects written
+// from now on still use format 2, which is recognised on each object itself
+// by its v2 envelope (see crypto.go).
+const FormatVersion = 2
 
 // DefaultPackSize is the target size of a pack file.
 const DefaultPackSize = 16 << 20
@@ -329,7 +332,7 @@ func Open(ctx context.Context, be backend.Backend, opts ...Option) (*Repository,
 	if err := json.Unmarshal(b, &cfg); err != nil {
 		return nil, unreadable{fmt.Errorf("parse config: %w", err)}
 	}
-	if cfg.Version != FormatVersion {
+	if cfg.Version < 1 || cfg.Version > FormatVersion {
 		return nil, unreadable{fmt.Errorf("unsupported repository version %d", cfg.Version)}
 	}
 	polStr, key := cfg.ChunkerPolynomial, []byte(nil)
@@ -541,15 +544,16 @@ func (r *Repository) loadIndexFile(ctx context.Context, n string) error {
 	}
 	f, err := r.parseIndexFile(n, sealed)
 	if err != nil {
-		// Index files are named by the hash of their content. One that does
-		// not match its name may only have been corrupted on its way here
-		// (plain HTTP): read once more before it counts as damaged, which
+		// One that cannot be opened may only have been corrupted on its way
+		// here (plain HTTP): read once more before it counts as damaged, which
 		// makes a backup store its packs' data again and skip retention
-		// (0.59 review).
-		if base := n[strings.LastIndex(n, "/")+1:]; Hash(sealed).String() != base {
-			if again, lerr := backend.LoadMax(ctx, r.be, n, maxIndexSize); lerr == nil && Hash(again).String() == base {
-				sealed = again
-				f, err = r.parseIndexFile(n, sealed)
+		// (0.59 review). Format 1 files are named by the hash of their
+		// content, format 2 by the hash of their plain text (which cannot be
+		// checked before opening), so a cut download cannot be told apart
+		// from damage by the name alone.
+		if again, lerr := backend.LoadMax(ctx, r.be, n, maxIndexSize); lerr == nil {
+			if f2, e2 := r.parseIndexFile(n, again); e2 == nil {
+				sealed, f, err = again, f2, nil
 			}
 		}
 		if err != nil {
@@ -564,11 +568,17 @@ func (r *Repository) loadIndexFile(ctx context.Context, n string) error {
 }
 
 // parseIndexFile opens and decodes the index file n; an error wraps
-// errIndexDamaged.
+// errIndexDamaged. Format 2 names an index file by the hash of its plain
+// text (format 1 by the hash of the sealed file), which is also the name its
+// associated data binds.
 func (r *Repository) parseIndexFile(n string, sealed []byte) (indexFile, error) {
-	b, err := r.open(sealed)
+	base := n[strings.LastIndex(n, "/")+1:]
+	b, v2, err := r.openObject("index", base, sealed)
 	if err != nil {
 		return indexFile{}, fmt.Errorf("%s: %w: %w", n, errIndexDamaged, err)
+	}
+	if v2 && Hash(b).String() != base {
+		return indexFile{}, fmt.Errorf("%s: %w: content hash mismatch", n, errIndexDamaged)
 	}
 	f, err := decodeIndexFile(b)
 	if err != nil {
@@ -627,7 +637,7 @@ func (r *Repository) SaveBlob(ctx context.Context, t BlobType, data []byte) (ID,
 	if skip || len(stored) >= len(data) {
 		stored, rawLen = data, 0
 	}
-	stored = r.seal(stored)
+	stored = r.sealObject(blobAADKind(t), id.String(), stored)
 	r.pack.add(t, id, stored, rawLen, r.curGuest)
 	r.pending[h] = struct{}{}
 	r.stats.NewBlobs++
@@ -651,9 +661,17 @@ func (r *Repository) flushPackLocked(ctx context.Context) error {
 	if len(r.pack.blobs) == 0 {
 		return nil
 	}
-	data, blobs, err := r.pack.finish(r.seal)
+	bodyHash := Hash(r.pack.buf)
+	data, blobs, err := r.pack.finish(r.sealObject, bodyHash)
 	if err != nil {
 		return err
+	}
+	// Format 2 (encrypted) names a pack by the hash of its content before
+	// the header, the name the header binds as associated data. Format 1
+	// and unencrypted repositories keep the hash of the whole file.
+	packID := Hash(data)
+	if r.aead != nil {
+		packID = bodyHash
 	}
 	guests := r.pack.guests
 	r.pack = &packBuilder{size: r.cfg.PackSize}
@@ -684,9 +702,6 @@ func (r *Repository) flushPackLocked(ctx context.Context) error {
 	go func() {
 		defer stop()
 		defer unhook()
-		// The pack's ID is the hash of all its bytes, computed here while
-		// the next pack fills.
-		packID := Hash(data)
 		err := r.be.Save(uctx, packName(packID), data)
 		if err != nil {
 			// D-19: one immediate rescue attempt on the short read ladder.
@@ -1028,7 +1043,7 @@ func (r *Repository) decodeBlob(id ID, t BlobType, stored []byte, raw uint32) ([
 // repository without compressing it again. For a blob stored raw both are
 // the same slice.
 func (r *Repository) decodeBlobKeep(id ID, t BlobType, stored []byte, raw uint32) (data, opened []byte, err error) {
-	data, err = r.open(stored)
+	data, _, err = r.openObject(blobAADKind(t), id.String(), stored)
 	if err != nil {
 		return nil, nil, fmt.Errorf("%s blob %s: %w", t, id.Short(), err)
 	}
@@ -1086,7 +1101,7 @@ func (r *Repository) ReadPackHeader(ctx context.Context, pack ID) ([]PackedBlob,
 		}
 		return nil, fmt.Errorf("pack %s: read header: %w", pack.Short(), err)
 	}
-	if hdr, err = r.open(hdr); err != nil {
+	if hdr, _, err = r.openObject("pack-header", pack.String(), hdr); err != nil {
 		return nil, fmt.Errorf("pack %s is damaged: %w", pack.Short(), errPackHeader)
 	}
 	blobs, err := parsePackHeader(hdr)
@@ -1160,7 +1175,21 @@ func (r *Repository) verifyPack(ctx context.Context, pack ID) ([]PackedBlob, err
 	if err != nil {
 		return nil, err // a read problem (network, timeout), no verdict on the pack
 	}
-	if Hash(data) != pack {
+	// Which format: a format 1 pack (and an unencrypted one) is named by
+	// the hash of its whole content; a format 2 pack by the hash of its
+	// content before the header. The v2 magic on the header decides.
+	hdrStart := -1
+	if len(data) >= packTrailerLen {
+		hl := int(binary.LittleEndian.Uint32(data[len(data)-packTrailerLen:]))
+		if hl > 0 && hl <= len(data)-packTrailerLen {
+			hdrStart = len(data) - packTrailerLen - hl
+		}
+	}
+	contentOK := Hash(data) == pack
+	if !contentOK && hdrStart >= 0 && isV2(data[hdrStart:]) {
+		contentOK = Hash(data[:hdrStart]) == pack
+	}
+	if !contentOK {
 		// Fewer bytes arrived than the storage holds: the way lost them,
 		// not the storage (#38: a host whose downloads were cut short).
 		size, serr := r.be.Size(ctx, packName(pack))
@@ -1174,17 +1203,12 @@ func (r *Repository) verifyPack(ctx context.Context, pack ID) ([]PackedBlob, err
 		}
 		return nil, fmt.Errorf("pack %s: content hash mismatch: %w", pack.Short(), ErrPackDamaged)
 	}
-	// From here the content is exactly what was written (its hash is its
-	// name): what follows cannot be read differently on another try.
-	if len(data) < packTrailerLen {
-		return nil, fmt.Errorf("pack %s: too short: %w", pack.Short(), ErrPackDamaged)
-	}
-	hl := int(binary.LittleEndian.Uint32(data[len(data)-packTrailerLen:]))
-	if hl <= 0 || hl > len(data)-packTrailerLen {
+	// From here the content is exactly what was written: what follows cannot
+	// be read differently on another try.
+	if hdrStart < 0 {
 		return nil, fmt.Errorf("pack %s is %w: its header cannot be read", pack.Short(), ErrPackDamaged)
 	}
-	hdrStart := len(data) - packTrailerLen - hl
-	hdr, err := r.open(data[hdrStart : len(data)-packTrailerLen])
+	hdr, _, err := r.openObject("pack-header", pack.String(), data[hdrStart:len(data)-packTrailerLen])
 	if err != nil {
 		return nil, fmt.Errorf("pack %s is %w: its header cannot be read", pack.Short(), ErrPackDamaged)
 	}
@@ -1239,15 +1263,17 @@ func (r *Repository) verifyPack(ctx context.Context, pack ID) ([]PackedBlob, err
 	return blobs, nil
 }
 
-// SaveJSON stores v as JSON at dir/<sha256> and returns the ID.
+// SaveJSON stores v as JSON at dir/<sha256> and returns the ID. Format 2
+// names a snapshot file by the hash of its plain text, so that the name is
+// known before sealing and can go into the associated data. (Unencrypted,
+// sealed == plain text, so the name is the same as in format 1.)
 func (r *Repository) saveJSONFile(ctx context.Context, dir string, v any) (ID, error) {
 	b, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return ID{}, err
 	}
-	sealed := r.seal(b)
-	id := Hash(sealed)
-	return id, r.be.Save(ctx, dir+"/"+id.String(), sealed)
+	id := Hash(b)
+	return id, r.be.Save(ctx, dir+"/"+id.String(), r.sealObject("snapshot", id.String(), b))
 }
 
 // SaveSnapshot stores a snapshot. Call Flush first.
@@ -1318,12 +1344,18 @@ func (r *Repository) loadSnapshotFile(ctx context.Context, name string) (*Snapsh
 		if err != nil {
 			return nil, err
 		}
-		id = Hash(sealed)
-		if base := name[strings.LastIndex(name, "/")+1:]; base != id.String() {
+		base := name[strings.LastIndex(name, "/")+1:]
+		if id, err = ParseID(base); err != nil {
 			return nil, fmt.Errorf("snapshot %s: content hash mismatch", base)
 		}
-		if b, err = r.open(sealed); err != nil {
+		var v2 bool
+		if b, v2, err = r.openObject("snapshot", id.String(), sealed); err != nil {
 			return nil, fmt.Errorf("snapshot %s: %w", id.Short(), err)
+		}
+		// Format 2 is named by the hash of the plain text, format 1 by
+		// the hash of the sealed file.
+		if (v2 && Hash(b) != id) || (!v2 && Hash(sealed) != id) {
+			return nil, fmt.Errorf("snapshot %s: content hash mismatch", base)
 		}
 		r.cacheSnapshot(name, id, b)
 	}
@@ -1510,9 +1542,9 @@ func (r *Repository) saveIndexFile(ctx context.Context, packs []indexPack) (stri
 	if err != nil {
 		return "", err
 	}
-	sealed := r.seal(b)
-	name := "index/" + Hash(sealed).String()
-	if err := r.be.Save(ctx, name, sealed); err != nil {
+	id := Hash(b)
+	name := "index/" + id.String()
+	if err := r.be.Save(ctx, name, r.sealObject("index", id.String(), b)); err != nil {
 		return "", fmt.Errorf("save index: %w", err)
 	}
 	r.noteWrote(name)
@@ -1546,22 +1578,6 @@ func (r *Repository) wroteObject(name string) bool {
 	defer r.indexMu.Unlock()
 	_, ok := r.wrote[name]
 	return ok
-}
-
-// BlobLength returns the plaintext length of an indexed data blob.
-func (r *Repository) BlobLength(id ID) (int, bool) {
-	l, ok := r.idx.Lookup(BlobHandle{Type: DataBlob, ID: id})
-	if !ok {
-		return 0, false
-	}
-	if l.Raw > 0 {
-		return int(l.Raw), true
-	}
-	n := int(l.Length)
-	if r.aead != nil {
-		n -= r.aead.NonceSize() + r.aead.Overhead()
-	}
-	return n, true
 }
 
 // Compression levels of new data (Job options): "" is the default.

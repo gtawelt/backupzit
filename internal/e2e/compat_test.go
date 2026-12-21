@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -180,6 +181,16 @@ func TestOldRepositoriesStayReadable(t *testing.T) {
 				}
 				if res, err := checker.Run(ctx, r, checker.Options{ReadData: true}); err != nil || !res.OK() || res.Snapshots != 3 {
 					t.Fatalf("check after a new backup: %+v %v", res, err)
+				}
+				// The new backup is format 2, the snapshots made by the old
+				// release stay format 1: one repository holds both.
+				if kind == "enc" {
+					if raw, err := os.ReadFile(filepath.Join(dir, "snapshots", newest.ID.String())); err != nil || !bytes.HasPrefix(raw, []byte("BZOBJ2\n")) {
+						t.Errorf("the new snapshot is not format 2: %v", err)
+					}
+					if raw, err := os.ReadFile(filepath.Join(dir, "snapshots", sns[1].ID.String())); err != nil || bytes.HasPrefix(raw, []byte("BZOBJ2\n")) {
+						t.Errorf("an old snapshot is no longer format 1: %v", err)
+					}
 				}
 				target := tempDir(t)
 				if st, err := restorer.Run(ctx, r, newest, restorer.Options{Target: target, Verify: true}); err != nil || len(st.Errors) > 0 {
