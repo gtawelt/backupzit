@@ -81,8 +81,14 @@ func transientS3(ctx context.Context, err error) bool {
 	}
 	msg := err.Error()
 	for _, s := range []string{"timeout awaiting response headers", "connection reset", "broken pipe",
-		// Windows (#120): WSAECONNRESET and WSAECONNABORTED.
-		"forcibly closed by the remote host", "established connection was aborted", "TLS handshake timeout", "unexpected EOF", "server closed idle connection", "did not respond in time"} {
+		// Windows (#120): WSAECONNRESET and WSAECONNABORTED. The German
+		// texts are the ones that reached the agent in the field: a relayed
+		// or server-forwarded error can arrive as text with no syscall.Errno
+		// and must still be retried (D-02/D-04).
+		"forcibly closed by the remote host", "established connection was aborted",
+		"Eine vorhandene Verbindung wurde vom Remotehost geschlossen",
+		"Eine bestehende Verbindung wurde softwaregesteuert durch den Hostcomputer abgebrochen",
+		"TLS handshake timeout", "unexpected EOF", "server closed idle connection", "did not respond in time"} {
 		if strings.Contains(msg, s) {
 			return true
 		}

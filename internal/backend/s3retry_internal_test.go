@@ -143,10 +143,21 @@ func TestTransientS3WindowsResetText(t *testing.T) {
 	for _, msg := range []string{
 		"read tcp 10.0.0.5:63115->10.0.0.9:443: wsarecv: An existing connection was forcibly closed by the remote host.",
 		"write tcp 10.0.0.5:63115->10.0.0.9:443: wsasend: An established connection was aborted by the software in your host machine.",
+		// The German texts the Windows agent reported (#120, run #36).
+		"write tcp 10.0.0.5:63115->10.0.0.9:443: wsasend: Eine vorhandene Verbindung wurde vom Remotehost geschlossen.",
+		"read tcp 10.0.0.5:63115->10.0.0.9:443: wsarecv: Eine bestehende Verbindung wurde softwaregesteuert durch den Hostcomputer abgebrochen.",
 	} {
 		if !transientS3(ctx, errors.New(msg)) {
 			t.Errorf("not transient: %s", msg)
 		}
+	}
+	if transientS3(ctx, errors.New("access denied")) {
+		t.Error("a non-transient text is transient")
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if transientS3(cancelled, errors.New("wsarecv: Eine vorhandene Verbindung wurde vom Remotehost geschlossen.")) {
+		t.Error("retrying a transient text after the caller cancelled")
 	}
 }
 
