@@ -129,9 +129,8 @@ func (s *Store) queueDueSQLLogs(ctx context.Context, now time.Time) ([]int64, er
 		if err != nil {
 			continue
 		}
-		var id int64
-		err = s.db.QueryRow(ctx, `INSERT INTO runs(agent_id, job_id, kind, trigger, repo_url, target_id) VALUES($1,$2,'sql-log','schedule',$3,$4) RETURNING id`,
-			d.agent, d.job, repoURL(t, a), t.ID).Scan(&id)
+		id, err := insertRun(ctx, s.db, runSpec{AgentID: d.agent, JobID: &d.job, Kind: api.KindSQLLog,
+			Trigger: "schedule", RepoURL: repoURL(t, a), TargetID: &t.ID})
 		if err != nil {
 			return queued, err
 		}
@@ -278,9 +277,8 @@ func (s *Store) QueueSQLRestore(ctx context.Context, fullRunID, agentID int64, i
 		}
 	}
 	opts, _ := json.Marshal(api.SQLRun{Engine: d.Engine, Instance: instance, Restore: &o})
-	var id int64
-	err = s.db.QueryRow(ctx, `INSERT INTO runs(agent_id, job_id, kind, trigger, repo_url, target_id, snapshot_id, vm_restore)
-		VALUES($1,$2,'sql-restore','manual',$3,$4,$5,$6) RETURNING id`, agentID, b.JobID, b.RepoURL, b.TargetID, b.SnapshotID, opts).Scan(&id)
+	id, err := insertRun(ctx, s.db, runSpec{AgentID: agentID, JobID: b.JobID, Kind: api.KindSQLRestore,
+		Trigger: "manual", RepoURL: b.RepoURL, TargetID: b.TargetID, SnapshotID: b.SnapshotID, VMRestore: opts})
 	return id, err
 }
 

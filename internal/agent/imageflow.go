@@ -150,14 +150,7 @@ func ImageRestoreFlow(ctx context.Context, r *repo.Repository, opts ImageRestore
 		img := &sn.Images[idx]
 		limits := imaging.ImageLimits(ctx, r, img)
 		lo := imaging.LayoutOptions{Restore: opts.Partitions, DropOthers: opts.DropOthers, Style: strings.ToLower(opts.Style)}
-		if lo.Style != "" {
-			for i := range img.Partitions {
-				if imaging.HasWindows(ctx, r, &img.Partitions[i]) {
-					lo.WindowsPartition = img.Partitions[i].Number
-				}
-			}
-		}
-		l, err := imaging.SuggestLayout(img, size, limits, lo)
+		l, err := recovery.SuggestImageLayout(ctx, r, img, size, limits, lo, 0)
 		if err != nil {
 			return nil, err
 		}

@@ -154,10 +154,8 @@ func (s *Store) QueueSystemRestore(ctx context.Context, backupRunID, agentID int
 		return 0, errors.New("choose where to restore the system")
 	}
 	opts, _ := json.Marshal(o)
-	var id int64
-	err = s.db.QueryRow(ctx, `INSERT INTO runs(agent_id, job_id, kind, trigger, repo_url, target_id, snapshot_id, system_restore)
-		VALUES($1,$2,'system-restore','manual',$3,$4,$5,$6) RETURNING id`,
-		agentID, b.JobID, b.RepoURL, b.TargetID, b.SnapshotID, opts).Scan(&id)
+	id, err := insertRun(ctx, s.db, runSpec{AgentID: agentID, JobID: b.JobID, Kind: api.KindSystemRestore,
+		Trigger: "manual", RepoURL: b.RepoURL, TargetID: b.TargetID, SnapshotID: b.SnapshotID, SystemRestore: opts})
 	return id, err
 }
 

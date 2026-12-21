@@ -435,10 +435,9 @@ func (s *Store) QueueVMFileRestore(ctx context.Context, backupRunID, agentID int
 		return 0, errAgentConfig
 	}
 	opts, _ := json.Marshal(o)
-	var id int64
-	err = s.db.QueryRow(ctx, `INSERT INTO runs(agent_id, job_id, kind, trigger, repo_url, target_id, snapshot_id, paths, restore_target, vm_restore)
-		VALUES($1,$2,'vm-file-restore','manual',$3,$4,$5,$6,$7,$8) RETURNING id`,
-		agentID, b.JobID, b.RepoURL, b.TargetID, b.SnapshotID, o.Paths, o.Target, opts).Scan(&id)
+	id, err := insertRun(ctx, s.db, runSpec{AgentID: agentID, JobID: b.JobID, Kind: api.KindVMFileRestore,
+		Trigger: "manual", RepoURL: b.RepoURL, TargetID: b.TargetID, SnapshotID: b.SnapshotID,
+		Paths: o.Paths, RestoreTarget: o.Target, VMRestore: opts})
 	return id, err
 }
 

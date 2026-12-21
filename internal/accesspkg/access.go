@@ -1,4 +1,7 @@
-package recovery
+// Package accesspkg stores repository locations and credentials in an
+// encrypted file that the recovery environment can open without a console.
+// It is shared by the console, the agent CLI and the recovery frontends.
+package accesspkg
 
 import (
 	"crypto/aes"
@@ -16,8 +19,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/max-zit/backupzit/internal/backend"
 	"golang.org/x/crypto/argon2"
+
+	"github.com/max-zit/backupzit/internal/storagecfg"
 )
 
 // Access packages hold the location and credentials of repositories,
@@ -85,49 +89,16 @@ type AccessRepo struct {
 	Uploads             int    `json:"uploads,omitempty"` // reads at once from an object store (0 = 4)
 }
 
-// Source turns the entry into a Source. A local path whose drive letter
-// changed is found on the other drives, by the repository ID when the
-// package has one. An SFTP key is written to a file in tempDir (the
-// backend reads keys from files); cleanup removes it.
-func (a AccessRepo) Source(tempDir string) (src Source, cleanup func(), err error) {
-	return a.source(tempDir, DriveRoots())
-}
-
-// source is Source with the drive roots to search (tests use folders).
-func (a AccessRepo) source(tempDir string, roots []string) (src Source, cleanup func(), err error) {
-	cleanup = func() {}
-	loc := LocateLocalRepo(a.Location, roots)
-	if a.RepoID != "" {
-		if loc, err = LocateLocalRepoID(a.Location, a.RepoID, roots); err != nil {
-			return src, cleanup, err
-		}
-	}
-	src = Source{Location: loc, RepoID: a.RepoID, Password: a.Password, Options: backend.Options{
-		SFTPPassword: a.SFTPPassword, SFTPHostKey: a.SFTPHostKey,
+// StorageCredentials returns the stored credentials of the repository.
+func (a AccessRepo) StorageCredentials() storagecfg.Credentials {
+	return storagecfg.Credentials{
+		SFTPPassword: a.SFTPPassword, SFTPKey: a.SFTPKey, SFTPHostKey: a.SFTPHostKey,
 		S3AccessKey: a.S3AccessKey, S3SecretKey: a.S3SecretKey, S3Region: a.S3Region,
 		SMBPassword: a.SMBPassword, SMBDomain: a.SMBDomain,
 		AzureKey: a.AzureKey, AzureSAS: a.AzureSAS,
 		HardenedKey: a.HardenedKey, HardenedFingerprint: a.HardenedFingerprint,
 		Uploads: a.Uploads,
-	}}
-	if a.SFTPKey != "" {
-		f, err := os.CreateTemp(tempDir, "bz-sftp-key-*")
-		if err != nil {
-			return src, cleanup, err
-		}
-		name := f.Name()
-		cleanup = func() { _ = os.Remove(name) }
-		_, err = f.WriteString(a.SFTPKey)
-		if cerr := f.Close(); err == nil {
-			err = cerr
-		}
-		if err != nil {
-			cleanup()
-			return src, func() {}, err
-		}
-		src.Options.SFTPKeyFile = name
 	}
-	return src, cleanup, nil
 }
 
 // AccessPackage is the decrypted content of an access package.

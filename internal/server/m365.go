@@ -51,10 +51,10 @@ func (s *Store) checkM365Job(j *Job) error {
 		return errors.New("choose what to back up: mail, OneDrive, calendars and contacts or SharePoint")
 	}
 	accounts := !(o.M365NoMail && o.M365NoOneDrive && !o.M365Calendar)
-	if accounts && o.m365PickNone.users {
+	if accounts && o.M365PickNoneUsers {
 		return errors.New("tick at least one account, or choose all accounts")
 	}
-	if o.M365SharePoint && o.m365PickNone.sites {
+	if o.M365SharePoint && o.M365PickNoneSites {
 		return errors.New("tick at least one SharePoint site, or choose all sites")
 	}
 	var err error
@@ -91,12 +91,6 @@ func (s *Store) checkM365Job(j *Job) error {
 		o.M365Secret = s.seal(ctxM365Secret, o.M365Secret)
 	}
 	return nil
-}
-
-// clearM365 removes Microsoft 365 settings from jobs of other kinds.
-func (o *JobOptions) clearM365() {
-	o.M365Tenant, o.M365Client, o.M365Secret, o.M365NoMail, o.M365NoOneDrive = "", "", "", false, false
-	o.M365Calendar, o.M365SharePoint, o.M365Sites = false, false, nil
 }
 
 // m365RepoDir is the repository of a tenant's jobs below a target: it does
@@ -299,24 +293,6 @@ func joinNote(l *language, msg, note string) string {
 	return l.T(msg) + " " + note
 }
 
-// M365Items lists what a Microsoft 365 job backs up (texts to translate).
-func (o JobOptions) M365Items() []string {
-	var out []string
-	if !o.M365NoMail {
-		out = append(out, "Mail")
-	}
-	if !o.M365NoOneDrive {
-		out = append(out, "OneDrive")
-	}
-	if o.M365Calendar {
-		out = append(out, "Calendars and contacts")
-	}
-	if o.M365SharePoint {
-		out = append(out, "SharePoint")
-	}
-	return out
-}
-
 // isM365Run reports whether a backup (or a copy of one) holds Microsoft
 // 365 data, which is restored into a folder or downloaded, not to an
 // original location.
@@ -334,12 +310,6 @@ func (s *Store) isM365Run(ctx context.Context, run Run) bool {
 		}
 	}
 	return j.Kind == JobM365
-}
-
-// M365Accounts reports whether a Microsoft 365 job backs up accounts
-// (mail, OneDrive, calendars or contacts), not only SharePoint.
-func (o JobOptions) M365Accounts() bool {
-	return !o.M365NoMail || !o.M365NoOneDrive || o.M365Calendar
 }
 
 // hasRole reports whether the granted permissions include n or one that

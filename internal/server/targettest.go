@@ -178,10 +178,9 @@ func (s *Store) QueueTargetTest(ctx context.Context, t Target, agentID int64) (i
 	if agentOlder(a, agentcap.TargetTest) {
 		return 0, a, textError{"the agent on %s (%s) cannot test storage yet; update it to %s or newer", []any{a.Hostname, a.Version, agentcap.TargetTest}}
 	}
-	var id int64
 	// notified: the user waits for the result on the page; it sends no alert.
-	err = s.db.QueryRow(ctx, `INSERT INTO runs(agent_id, kind, trigger, repo_url, target_id, notified) VALUES($1,'target-test','manual','',$2,true) RETURNING id`,
-		agentID, t.ID).Scan(&id)
+	id, err := insertRun(ctx, s.db, runSpec{AgentID: agentID, Kind: api.KindTargetTest, Trigger: "manual",
+		TargetID: &t.ID, Notified: true})
 	return id, a, err
 }
 

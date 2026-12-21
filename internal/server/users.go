@@ -8,77 +8,37 @@ import (
 	"net/http"
 	"net/mail"
 	"os"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"golang.org/x/crypto/bcrypt"
+
+	"github.com/max-zit/backupzit/internal/domain/authz"
 )
 
 // ---- roles and permissions
 
 // Perm is something a role allows.
-type Perm string
+type Perm = authz.Perm
 
 const (
-	PermView    Perm = "view"    // dashboards, activity, calendar, reports, docs
-	PermRun     Perm = "run"     // start a backup of an existing job
-	PermRestore Perm = "restore" // restore files and disk images
-	PermJobs    Perm = "jobs"    // create, change, delete jobs; report schedules
-	PermAgents  Perm = "agents"  // update and remove agents
-	// PermStorage also adds agents, chooses VMware proxies and creates
-	// recovery codes: an agent gets the storage credentials and recovery key
-	// of its jobs (H-N2, U2).
-	PermStorage  Perm = "storage"  // storage targets, credentials, recovery keys
-	PermSettings Perm = "settings" // email, sessions, LDAP
-	PermUsers    Perm = "users"    // users and the audit log
+	PermView     = authz.PermView
+	PermRun      = authz.PermRun
+	PermRestore  = authz.PermRestore
+	PermJobs     = authz.PermJobs
+	PermAgents   = authz.PermAgents
+	PermStorage  = authz.PermStorage
+	PermSettings = authz.PermSettings
+	PermUsers    = authz.PermUsers
 )
 
-// Role is a fixed set of permissions.
-type Role struct {
-	Key, Name, Description string
-	Perms                  []Perm
-}
+type Role = authz.Role
 
-var Roles = []Role{
-	{"admin", "Administrator", "Full access, including users, settings, storage credentials and recovery keys.",
-		[]Perm{PermView, PermRun, PermRestore, PermJobs, PermAgents, PermStorage, PermSettings, PermUsers}},
-	{"operator", "Backup operator", "Manages jobs and schedules, runs backups and restores, updates and removes agents. Cannot add agents or VMware proxies or create recovery codes (they receive storage credentials), see storage credentials or recovery keys, or change users and settings.",
-		[]Perm{PermView, PermRun, PermRestore, PermJobs, PermAgents}},
-	{"restore", "Restore operator", "Help desk: sees everything, restores files and disks and can start backups, but cannot change jobs.",
-		[]Perm{PermView, PermRun, PermRestore}},
-	{"viewer", "Viewer", "Read-only: dashboard, activity, calendar, reports and documentation.",
-		[]Perm{PermView}},
-}
+var Roles = authz.Roles
+var AllPerms = authz.AllPerms
 
-// AllPerms lists permissions for the roles overview.
-var AllPerms = []struct {
-	Perm Perm
-	Name string
-}{
-	{PermView, "View dashboards, activity, reports"}, {PermRun, "Start backups"}, {PermRestore, "Restore files and disks"},
-	{PermJobs, "Manage jobs and report schedules"}, {PermAgents, "Update and remove agents"},
-	{PermStorage, "Storage targets, recovery keys, adding agents and VMware proxies, recovery codes"}, {PermSettings, "Settings and LDAP"}, {PermUsers, "Users and audit log"},
-}
-
-func roleByKey(k string) (Role, bool) {
-	for _, r := range Roles {
-		if r.Key == k {
-			return r, true
-		}
-	}
-	return Role{}, false
-}
-
-func (r Role) Has(p Perm) bool {
-	for _, x := range r.Perms {
-		if x == p {
-			return true
-		}
-	}
-	return false
-}
+func roleByKey(k string) (Role, bool) { return authz.RoleByKey(k) }
 
 // ---- users
 
@@ -99,8 +59,7 @@ func (u *User) Can(p string) bool {
 	if u == nil || u.Disabled {
 		return false
 	}
-	r, ok := roleByKey(u.Role)
-	return ok && r.Has(Perm(p))
+	return authz.Allows(u.Role, authz.Perm(p))
 }
 
 func (u User) RoleName() string {
@@ -145,24 +104,16 @@ func (s *Store) userByName(ctx context.Context, username string) (User, string, 
 	return u, hash, notFound(err)
 }
 
-var validUsername = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$`)
-
 // MinPasswordLength applies to local accounts.
-const MinPasswordLength = 10
+const MinPasswordLength = authz.MinPasswordLength
 
 func checkPassword(pw string) error {
-	if len([]rune(pw)) < MinPasswordLength {
-		return fmt.Errorf("the password must have at least %d characters", MinPasswordLength)
-	}
-	if len(pw) > 72 {
-		return errors.New("the password may have at most 72 bytes")
-	}
-	return nil
+	return authz.CheckPassword(pw)
 }
 
 func (s *Store) CreateUser(ctx context.Context, u User, password string) (int64, error) {
 	u.Username = strings.TrimSpace(u.Username)
-	if !validUsername.MatchString(u.Username) {
+	if !authz.ValidUsername(u.Username) {
 		return 0, errors.New("username may contain letters, digits, '.', '_', '-' and '@' (max. 64)")
 	}
 	if _, ok := roleByKey(u.Role); !ok {

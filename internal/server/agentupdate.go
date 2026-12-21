@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/max-zit/backupzit/internal/agentcap"
 	"github.com/max-zit/backupzit/internal/api"
+	runstore "github.com/max-zit/backupzit/internal/server/runs"
 	"github.com/max-zit/backupzit/internal/update"
 )
 
@@ -24,10 +25,9 @@ func (s *Store) QueueAgentUpdate(ctx context.Context, agentID int64, u agentUpda
 	if err := s.refuseUserMode(ctx, agentID, api.KindAgentUpdate); err != nil {
 		return 0, err
 	}
-	id, err := s.insertRunOnce(ctx, fmt.Sprintf("agent-update:%d", agentID), `INSERT INTO runs(agent_id, kind, trigger, repo_url, paths)
-		SELECT $1,'agent-update','manual','',$2
-		WHERE NOT EXISTS (SELECT 1 FROM runs WHERE agent_id=$1 AND kind='agent-update' AND status IN ('queued','running'))
-		RETURNING id`, agentID, []string{u.File, u.Version})
+	id, err := s.insertRunOnceSpec(ctx, fmt.Sprintf("agent-update:%d", agentID),
+		runSpec{AgentID: agentID, Kind: api.KindAgentUpdate, Trigger: "manual", Paths: []string{u.File, u.Version}},
+		runConflict{AgentID: &agentID, Kinds: []string{api.KindAgentUpdate}})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, errors.New("an update of this agent is already pending")
 	}
@@ -174,6 +174,5 @@ func (s *Store) checkFailedUpdate(ctx context.Context, a Agent) error {
 	if a.OS != "" && !windowsOS(a.OS) {
 		msg = fmt.Sprintf("The agent still runs version %s after the update to %s: the package was not installed. The agent log (Agents → the agent → Get agent log) says why.", a.Version, paths[1])
 	}
-	_, err = s.db.Exec(ctx, `UPDATE runs SET status='failed', message=$2, notified=false, chat_notified=false WHERE id=$1 AND status='success'`, id, msg)
-	return err
+	return runstore.FailAgentUpdate(ctx, s.db, id, msg)
 }

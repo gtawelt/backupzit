@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/max-zit/backupzit/internal/runinfo"
+	runstore "github.com/max-zit/backupzit/internal/server/runs"
 )
 
 // VMs that drop out of a job (#107): a VM backup is compared with the job's
@@ -119,16 +120,13 @@ func (s *Store) noteMissingGuests(ctx context.Context, runID int64) error {
 	}
 	b, _ := json.Marshal(listed)
 	if len(missing) == 0 {
-		_, err = s.db.Exec(ctx, `UPDATE runs SET missing_guests=$2 WHERE id=$1`, runID, b)
-		return err
+		return runstore.SetMissingGuests(ctx, s.db, runID, b, "")
 	}
 	note := missingGuestsNote + strings.Join(missing, ", ") + " (renamed, moved or excluded?)"
 	if message != "" {
 		note = message + ". " + note
 	}
-	_, err = s.db.Exec(ctx, `UPDATE runs SET missing_guests=$2, status=CASE WHEN status='success' THEN 'warning' ELSE status END, message=$3 WHERE id=$1`,
-		runID, b, note)
-	return err
+	return runstore.SetMissingGuests(ctx, s.db, runID, b, note)
 }
 
 // missingGuestAttention lists, per job and part, the newest VM backup whose

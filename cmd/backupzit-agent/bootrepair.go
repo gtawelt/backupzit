@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/max-zit/backupzit/internal/accesspkg"
 	"github.com/max-zit/backupzit/internal/imaging"
 	"github.com/max-zit/backupzit/internal/recovery"
 )
@@ -73,7 +74,7 @@ func cmdBootRepair(ctx context.Context, args []string) error {
 		if err != nil {
 			return err
 		}
-		if dir, err = recovery.BootBackupDir(disks, w.Disk, recovery.DriveRoots()); err != nil {
+		if dir, err = recovery.BootBackupDir(disks, w.Disk, accesspkg.DriveRoots()); err != nil {
 			return fmt.Errorf("%w (or give one with --backup-dir)", err)
 		}
 	}

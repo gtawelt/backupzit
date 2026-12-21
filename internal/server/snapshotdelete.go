@@ -49,9 +49,8 @@ func (s *Store) deleteAgent(ctx context.Context, t Target, repoURL string) (int6
 // queueSnapshotDelete queues the deletion of the snapshots ids in repoURL
 // on t by agentID. A failed run is notified like any failed run.
 func (s *Store) queueSnapshotDelete(ctx context.Context, t Target, repoURL string, agentID int64, ids []string) (int64, error) {
-	var id int64
-	err := s.db.QueryRow(ctx, `INSERT INTO runs(agent_id, kind, trigger, repo_url, target_id, paths, notified)
-		VALUES($1,$2,'manual',$3,$4,$5,false) RETURNING id`, agentID, api.KindSnapshotDelete, repoURL, t.ID, ids).Scan(&id)
+	id, err := insertRun(ctx, s.db, runSpec{AgentID: agentID, Kind: api.KindSnapshotDelete, Trigger: "manual",
+		RepoURL: repoURL, TargetID: &t.ID, Paths: ids})
 	return id, err
 }
 

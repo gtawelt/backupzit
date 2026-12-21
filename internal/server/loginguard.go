@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/max-zit/backupzit/internal/domain/authz"
 )
 
 // Brute-force protection of the sign-in. Failed sign-ins (password, second
@@ -25,105 +26,17 @@ import (
 
 const settingLoginProtection = "login_protection"
 
-// LoginProtection are the brute-force settings (Settings → Sign-in & security).
-type LoginProtection struct {
-	// MaxAttempts failed sign-ins from one address within WindowMinutes
-	// block that address for BlockMinutes.
-	MaxAttempts   int `json:"max_attempts"`
-	WindowMinutes int `json:"window_minutes"`
-	BlockMinutes  int `json:"block_minutes"`
-	// Progressive doubles the block for every repeated block within a day,
-	// up to maxBlock.
-	Progressive bool `json:"progressive"`
-	// MaxUserAttempts failed sign-ins for one username (from any address)
-	// within the window refuse further attempts for it until the window passes.
-	MaxUserAttempts int `json:"max_user_attempts"`
-	// TrustedNetworks are never blocked (CIDRs or single addresses).
-	TrustedNetworks []string `json:"trusted_networks,omitempty"`
-	// TrustedProxies are reverse proxies whose X-Forwarded-For header
-	// names the real client address.
-	TrustedProxies []string `json:"trusted_proxies,omitempty"`
-	// Notify sends an email when an address is blocked.
-	Notify bool `json:"notify"`
-}
+type LoginProtection = authz.LoginProtection
 
-var defaultLoginProtection = LoginProtection{MaxAttempts: 5, WindowMinutes: 15, BlockMinutes: 30, Progressive: true, MaxUserAttempts: 20, Notify: true}
+var defaultLoginProtection = authz.DefaultLoginProtection
 
-const maxBlock = 7 * 24 * time.Hour
+const maxBlock = authz.MaxBlock
 
-func (x LoginProtection) Validate() error {
-	switch {
-	case x.MaxAttempts < 3 || x.MaxAttempts > 100:
-		return errors.New("failed attempts per address must be between 3 and 100")
-	case x.WindowMinutes < 1 || x.WindowMinutes > 1440:
-		return errors.New("the counting period must be between 1 minute and 24 hours")
-	case x.BlockMinutes < 1 || x.BlockMinutes > 10080:
-		return errors.New("the block must last between 1 minute and 7 days")
-	case x.MaxUserAttempts < x.MaxAttempts || x.MaxUserAttempts > 1000:
-		return errors.New("failed attempts per username must be between the per-address limit and 1000")
-	}
-	for _, list := range [][]string{x.TrustedNetworks, x.TrustedProxies} {
-		if len(list) > 50 {
-			return errors.New("at most 50 trusted networks or proxies")
-		}
-		for _, n := range list {
-			if _, err := parsePrefix(n); err != nil {
-				return fmt.Errorf("%q is not an IP address or network (e.g. 192.168.1.0/24)", n)
-			}
-		}
-	}
-	return nil
-}
+func parsePrefix(s string) (netip.Prefix, error) { return authz.ParsePrefix(s) }
 
-func (x LoginProtection) Window() time.Duration { return time.Duration(x.WindowMinutes) * time.Minute }
+func inPrefixes(ip string, list []string) bool { return authz.InPrefixes(ip, list) }
 
-// blockFor is the length of the strikes-th block of an address.
-func (x LoginProtection) blockFor(strikes int) time.Duration {
-	d := time.Duration(x.BlockMinutes) * time.Minute
-	if x.Progressive {
-		for i := 1; i < strikes && d < maxBlock; i++ {
-			d *= 2
-		}
-	}
-	return min(d, maxBlock)
-}
-
-// parsePrefix accepts "10.0.0.0/8", "192.168.1.5" and IPv6 forms.
-func parsePrefix(s string) (netip.Prefix, error) {
-	s = strings.TrimSpace(s)
-	if strings.Contains(s, "/") {
-		p, err := netip.ParsePrefix(s)
-		return p.Masked(), err
-	}
-	a, err := netip.ParseAddr(s)
-	if err != nil {
-		return netip.Prefix{}, err
-	}
-	return netip.PrefixFrom(a.Unmap(), a.Unmap().BitLen()), nil
-}
-
-func inPrefixes(ip string, list []string) bool {
-	a, err := netip.ParseAddr(ip)
-	if err != nil {
-		return false
-	}
-	a = a.Unmap()
-	for _, n := range list {
-		if p, err := parsePrefix(n); err == nil && p.Contains(a) {
-			return true
-		}
-	}
-	return false
-}
-
-// splitNetworks reads a textarea of networks (one per line or comma separated).
-func splitNetworks(s string) []string {
-	var out []string
-	for _, f := range strings.FieldsFunc(s, func(r rune) bool { return r == '\n' || r == ',' || r == ' ' || r == '\r' || r == '\t' }) {
-		out = append(out, f)
-	}
-	return out
-}
+func splitNetworks(s string) []string { return authz.SplitNetworks(s) }
 
 // loginGuard counts failures and blocks addresses.
 type loginGuard struct {
@@ -406,7 +319,7 @@ func (s *Store) blockAddress(ctx context.Context, ip string, cfg LoginProtection
 	} else if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return time.Time{}, 0, err
 	}
-	until := now.Add(cfg.blockFor(strikes))
+	until := now.Add(cfg.BlockFor(strikes))
 	_, err = s.db.Exec(ctx, `INSERT INTO login_blocks(ip, until, strikes, reason, blocked_at) VALUES($1,$2,$3,$4,$5)
 		ON CONFLICT (ip) DO UPDATE SET until=$2, strikes=$3, reason=$4, blocked_at=$5`, ip, until, strikes, clip(reason, 300), now)
 	return until, strikes, err

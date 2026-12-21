@@ -246,9 +246,9 @@ func (s *Store) QueueImageRestore(ctx context.Context, backupRunID, agentID int6
 	if identity == nil {
 		return 0, fmt.Errorf("disk %d is not in the disk list of %s; reload the page and choose the target disk again", targetDisk, a.Hostname)
 	}
-	var id int64
-	err = s.db.QueryRow(ctx, `INSERT INTO runs(agent_id, job_id, kind, trigger, repo_url, target_id, snapshot_id, target_disk, keep_offline, new_hardware, driver_path, image_partitions, target_identity)
-		VALUES($1,$2,'image-restore','manual',$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
-		agentID, b.JobID, b.RepoURL, b.TargetID, b.SnapshotID, targetDisk, keepOffline, o.NewHardware, strings.TrimSpace(o.DriverPath), []int{o.Image}, identity).Scan(&id)
+	id, err := insertRun(ctx, s.db, runSpec{AgentID: agentID, JobID: b.JobID, Kind: api.KindImageRestore,
+		Trigger: "manual", RepoURL: b.RepoURL, TargetID: b.TargetID, SnapshotID: b.SnapshotID,
+		TargetDisk: &targetDisk, KeepOffline: keepOffline, NewHardware: o.NewHardware,
+		DriverPath: strings.TrimSpace(o.DriverPath), ImagePartitions: []int{o.Image}, TargetIdentity: identity})
 	return id, err
 }

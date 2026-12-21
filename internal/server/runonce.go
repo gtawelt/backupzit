@@ -1,30 +1,35 @@
 package server
 
-import "context"
+import (
+	"context"
 
-// runOnceLock is the first key of the advisory locks that serialise the
-// "no such run queued or running yet" check and the insert of a new run
-// (T1 pentest, 0.76). An INSERT … WHERE NOT EXISTS alone does not do it:
-// under READ COMMITTED two starts at the same moment (a double click, a
-// script, the schedule and a button) each see no run and both insert one.
-const runOnceLock int32 = 7316543
+	"github.com/jackc/pgx/v5"
+	"github.com/max-zit/backupzit/internal/server/runs"
+)
 
-// insertRunOnce runs query, an INSERT … SELECT … WHERE NOT EXISTS (…)
-// RETURNING id, holding the advisory lock of key until it commits; key
-// names what the NOT EXISTS looks for (e.g. "verify:<job>"). Like the plain
-// query it returns pgx.ErrNoRows when such a run already exists.
-func (s *Store) insertRunOnce(ctx context.Context, key, query string, args ...any) (int64, error) {
-	tx, err := s.db.Begin(ctx)
-	if err != nil {
-		return 0, err
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1, hashtext($2))`, runOnceLock, key); err != nil {
-		return 0, err
-	}
-	var id int64
-	if err := tx.QueryRow(ctx, query, args...).Scan(&id); err != nil {
-		return 0, err
-	}
-	return id, tx.Commit(ctx)
+// The run insertion model and SQL live in internal/server/runs. These
+// aliases and wrappers keep the console's existing call sites terse while
+// the domain owns its persistence.
+type runSpec = runs.Spec
+type runConflict = runs.Conflict
+type importedRunRow = runs.Imported
+
+func insertRun(ctx context.Context, q runs.QueryRower, spec runSpec) (int64, error) {
+	return runs.Insert(ctx, q, spec)
+}
+
+func insertRunOnceInTx(ctx context.Context, tx pgx.Tx, spec runSpec, conflict runConflict) (int64, error) {
+	return runs.InsertOnceInTx(ctx, tx, spec, conflict)
+}
+
+func (s *Store) insertRunOnceSpec(ctx context.Context, key string, spec runSpec, conflict runConflict) (int64, error) {
+	return runs.InsertOnce(ctx, s.db, key, spec, conflict)
+}
+
+func insertRecoveredRun(ctx context.Context, tx pgx.Tx, of int64, snapshotID string, stats, errs any, message string) error {
+	return runs.InsertRecovered(ctx, tx, of, snapshotID, stats, errs, message)
+}
+
+func insertImportedRun(ctx context.Context, tx pgx.Tx, r importedRunRow) error {
+	return runs.InsertImported(ctx, tx, r)
 }

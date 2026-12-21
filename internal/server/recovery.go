@@ -8,7 +8,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/max-zit/backupzit/internal/recovery"
+	"github.com/max-zit/backupzit/internal/accesspkg"
 )
 
 // Recovery codes are enrollment tokens with a longer lifetime, meant to be
@@ -79,14 +79,14 @@ func (s *Server) recoveryPageWith(w http.ResponseWriter, r *http.Request, user s
 	}
 	records, _ := s.store.loadAccessRecords(r.Context())
 	// A fresh random passphrase to copy into the form; it is not kept.
-	suggested, _ := recovery.GeneratePassphrase()
+	suggested, _ := accesspkg.GeneratePassphrase()
 	s.render(w, r, "recovery", pageData{Title: "Recovery media", Nav: "recovery", User: user, Error: errMsg, Data: map[string]any{
 		"ISOs": isos, "Token": token, "Expires": exp, "ServerURL": s.publicURL(r),
 		"Fingerprint": s.CertFingerprint, "Agents": rec, "OnlineISO": online,
 		"Kit": kit, "OnlineKit": onlineKit,
 		"Repos": repos, "AccessPackages": records, "StaleAccess": staleAccessPackages(requestLanguage(r), records, targets),
-		"MinPassphrase": recovery.MinPassphraseLength, "MinPassphraseTwoKinds": recovery.MinPassphraseLengthTwoKinds,
-		"MinPassphraseOneKind": recovery.MinPassphraseLengthOneKind, "SuggestedPassphrase": suggested,
+		"MinPassphrase": accesspkg.MinPassphraseLength, "MinPassphraseTwoKinds": accesspkg.MinPassphraseLengthTwoKinds,
+		"MinPassphraseOneKind": accesspkg.MinPassphraseLengthOneKind, "SuggestedPassphrase": suggested,
 	}})
 }
 

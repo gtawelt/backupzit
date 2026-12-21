@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/max-zit/backupzit/internal/domain/rpo"
 )
 
 // Recovery point objective: a job may set how old its newest good backup
@@ -14,35 +16,15 @@ import (
 // lists the others, and a notification goes out once when a job misses it.
 
 // RPOState is a job's standing against its RPO.
-type RPOState struct {
-	Hours    int
-	LastGood *time.Time
-	// Missed is true when the newest good backup (or, without one, the job
-	// itself) is older than the RPO.
-	Missed bool
-	// Age is how old the newest good backup is (0 without one).
-	Age time.Duration
-}
+type RPOState = rpo.State
 
 // rpoState computes a job's RPO standing (Hours 0: no RPO set).
 func rpoState(j Job, c *JobCoverage, now time.Time) RPOState {
-	st := RPOState{Hours: j.Options.RPOHours}
+	var lastGood *time.Time
 	if c != nil {
-		st.LastGood = c.LastOK
+		lastGood = c.LastOK
 	}
-	if st.LastGood != nil {
-		st.Age = now.Sub(*st.LastGood)
-	}
-	if st.Hours <= 0 || !j.Enabled {
-		return st
-	}
-	limit := time.Duration(st.Hours) * time.Hour
-	if st.LastGood == nil {
-		st.Missed = now.Sub(j.CreatedAt) > limit
-	} else {
-		st.Missed = st.Age > limit
-	}
-	return st
+	return rpo.Evaluate(j.Options.RPOHours, j.Enabled, j.CreatedAt, lastGood, now)
 }
 
 // RPOSummary counts the enabled jobs with an RPO.

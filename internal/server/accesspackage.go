@@ -14,13 +14,13 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/max-zit/backupzit/internal/recovery"
+	"github.com/max-zit/backupzit/internal/accesspkg"
 	"golang.org/x/crypto/bcrypt"
 )
 
 // Access packages hold repository locations and credentials, encrypted
 // with a passphrase, for the recovery environment's offline mode (see
-// internal/recovery). The console creates them and remembers when, with a
+// internal/accesspkg). The console creates them and remembers when, with a
 // fingerprint of each storage target's credentials, to warn when a
 // package no longer matches.
 
@@ -148,9 +148,9 @@ func (s *Store) loadAccessRecords(ctx context.Context) ([]accessRecord, error) {
 }
 
 // accessRepo turns a repository on a target into an access package entry.
-func accessRepo(t Target, name, url string) recovery.AccessRepo {
+func accessRepo(t Target, name, url string) accesspkg.AccessRepo {
 	r := targetRepository(t, url)
-	return recovery.AccessRepo{
+	return accesspkg.AccessRepo{
 		Name: name, Location: r.URL, Password: r.Password,
 		SFTPPassword: r.SFTPPassword, SFTPKey: r.SFTPKey, SFTPHostKey: r.SFTPHostKey,
 		S3AccessKey: r.S3AccessKey, S3SecretKey: r.S3SecretKey, S3Region: r.S3Region,
@@ -188,27 +188,27 @@ func staleAccessPackages(l *language, records []accessRecord, targets []Target) 
 	return out
 }
 
-// accessMessages are the console's texts for the reasons internal/recovery
+// accessMessages are the console's texts for the reasons internal/accesspkg
 // refuses a passphrase or a package. They are fixed sentences, so the
 // catalogs translate them (render passes Error through T).
 var accessMessages = []struct {
 	err error
 	msg string
 }{
-	{recovery.ErrPassphraseShort, "The passphrase is too short."},
-	{recovery.ErrPassphraseControl, "The passphrase contains control characters."},
-	{recovery.ErrPassphraseSpace, "The passphrase must not begin or end with a space."},
-	{recovery.ErrPassphraseCommon, "The passphrase is a common password or made from one. Choose another one."},
-	{recovery.ErrPassphraseKinds, "The passphrase needs more kinds of characters or more length."},
-	{recovery.ErrPassphrasePredictable, "The passphrase is too predictable: it repeats characters or follows a sequence such as 1234 or qwerty."},
-	{recovery.ErrAccessPackageTooLarge, "The access package would be larger than 1 MiB. Choose fewer backups."},
+	{accesspkg.ErrPassphraseShort, "The passphrase is too short."},
+	{accesspkg.ErrPassphraseControl, "The passphrase contains control characters."},
+	{accesspkg.ErrPassphraseSpace, "The passphrase must not begin or end with a space."},
+	{accesspkg.ErrPassphraseCommon, "The passphrase is a common password or made from one. Choose another one."},
+	{accesspkg.ErrPassphraseKinds, "The passphrase needs more kinds of characters or more length."},
+	{accesspkg.ErrPassphrasePredictable, "The passphrase is too predictable: it repeats characters or follows a sequence such as 1234 or qwerty."},
+	{accesspkg.ErrAccessPackageTooLarge, "The access package would be larger than 1 MiB. Choose fewer backups."},
 }
 
 // msgConsolePassword refuses the signed-in user's own console password as
 // the passphrase.
 const msgConsolePassword = "The passphrase must not be your console password."
 
-// accessMessage is the console text for err from internal/recovery.
+// accessMessage is the console text for err from internal/accesspkg.
 func accessMessage(err error) string {
 	for _, m := range accessMessages {
 		if errors.Is(err, m.err) {
@@ -251,7 +251,7 @@ func (s *Server) handleAccessPackage(w http.ResponseWriter, r *http.Request, use
 		fail("The passphrases do not match.")
 		return
 	}
-	if err := recovery.CheckPassphrase(pass); err != nil {
+	if err := accesspkg.CheckPassphrase(pass); err != nil {
 		fail(accessMessage(err))
 		return
 	}
@@ -277,7 +277,7 @@ func (s *Server) handleAccessPackage(w http.ResponseWriter, r *http.Request, use
 	for _, k := range r.Form["repo"] {
 		want[k] = true
 	}
-	pkg := &recovery.AccessPackage{CreatedBy: user}
+	pkg := &accesspkg.AccessPackage{CreatedBy: user}
 	rec := accessRecord{User: user, Targets: map[int64]string{}}
 	for _, x := range repos {
 		t, ok := byID[x.TargetID]
@@ -295,7 +295,7 @@ func (s *Server) handleAccessPackage(w http.ResponseWriter, r *http.Request, use
 		fail("Choose at least one backup.")
 		return
 	}
-	b, err := recovery.SealAccessPackage(pkg, pass)
+	b, err := accesspkg.SealAccessPackage(pkg, pass)
 	if err != nil {
 		fail(accessMessage(err))
 		return
@@ -316,7 +316,7 @@ func (s *Server) handleAccessPackage(w http.ResponseWriter, r *http.Request, use
 	}
 	s.audit(r, "recovery.access-package", "created an access package with %d repositories", len(pkg.Repositories))
 	w.Header().Set("Content-Type", "application/octet-stream")
-	w.Header().Set("Content-Disposition", `attachment; filename="backupzit-`+pkg.Created.Format("20060102")+recovery.AccessPackageExt+`"`)
+	w.Header().Set("Content-Disposition", `attachment; filename="backupzit-`+pkg.Created.Format("20060102")+accesspkg.AccessPackageExt+`"`)
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(b)
 }

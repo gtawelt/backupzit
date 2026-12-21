@@ -13,7 +13,6 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/max-zit/backupzit/internal/api"
-	"github.com/max-zit/backupzit/internal/backend"
 )
 
 // Backups missing from immutable storage (#99). The data check verifies the
@@ -24,10 +23,6 @@ import (
 // not fails the check, shows under Needs attention, goes out as a failure
 // notification and is recorded in the audit log. Retention is not paused:
 // the storage, not the machine, is the problem.
-
-// Immutable reports whether nothing may be deleted on the target before its
-// lock ends (hardened repository, S3 Object Lock).
-func (t Target) Immutable() bool { return backend.ImmutableLocation(t.URL, t.S3LockDays) }
 
 // checkDetails are the details of a data check of immutable storage that
 // was compared with the console's backups.

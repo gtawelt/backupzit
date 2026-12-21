@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/max-zit/backupzit/internal/accesspkg"
 	"github.com/max-zit/backupzit/internal/recovery"
 	"golang.org/x/term"
 )
@@ -64,10 +65,10 @@ func cmdAccessCreate(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("access-package create", flag.ExitOnError)
 	rf := addRepoFlags(fs)
 	name := fs.String("name", "", "name of the repository in the package (default: last part of the location)")
-	out := fs.String("out", "", "access package file to write ("+recovery.AccessPackageExt+"); an existing one gets the repository added")
+	out := fs.String("out", "", "access package file to write ("+accesspkg.AccessPackageExt+"); an existing one gets the repository added")
 	noTest := fs.Bool("no-test", false, "do not open the repository before adding it")
 	fs.Usage = func() {
-		fmt.Fprintln(os.Stderr, "Usage: backupzit-agent access-package create --repo <location> [credentials] --out <file"+recovery.AccessPackageExt+">")
+		fmt.Fprintln(os.Stderr, "Usage: backupzit-agent access-package create --repo <location> [credentials] --out <file"+accesspkg.AccessPackageExt+">")
 		fmt.Fprintln(os.Stderr, "Stores the location and credentials encrypted with a passphrase of their own (BACKUPZIT_ACCESS_PASSPHRASE or prompt).")
 		fs.PrintDefaults()
 	}
@@ -76,10 +77,10 @@ func cmdAccessCreate(ctx context.Context, args []string) error {
 		fs.Usage()
 		return errors.New("--repo and --out are required")
 	}
-	if !strings.HasSuffix(strings.ToLower(*out), recovery.AccessPackageExt) {
-		*out += recovery.AccessPackageExt
+	if !strings.HasSuffix(strings.ToLower(*out), accesspkg.AccessPackageExt) {
+		*out += accesspkg.AccessPackageExt
 	}
-	a := recovery.AccessRepo{Name: *name, Location: rf.location, Password: rf.password,
+	a := accesspkg.AccessRepo{Name: *name, Location: rf.location, Password: rf.password,
 		SFTPPassword: rf.opts.SFTPPassword, SFTPHostKey: rf.opts.SFTPHostKey,
 		S3AccessKey: rf.opts.S3AccessKey, S3SecretKey: rf.opts.S3SecretKey, S3Region: rf.opts.S3Region,
 		SMBPassword: rf.opts.SMBPassword, SMBDomain: rf.opts.SMBDomain, AzureKey: rf.opts.AzureKey, AzureSAS: rf.opts.AzureSAS,
@@ -105,20 +106,20 @@ func cmdAccessCreate(ctx context.Context, args []string) error {
 		_ = r.Close()
 	}
 
-	var p *recovery.AccessPackage
-	existing, err := recovery.ReadAccessPackageFile(*out)
+	var p *accesspkg.AccessPackage
+	existing, err := accesspkg.ReadAccessPackageFile(*out)
 	switch {
 	case err == nil:
 		pass, err := readPassphrase(false)
 		if err != nil {
 			return err
 		}
-		if p, err = recovery.OpenAccessPackage(existing, pass); err != nil {
+		if p, err = accesspkg.OpenAccessPackage(existing, pass); err != nil {
 			return err
 		}
 		// A package made before the passphrase rules may have a weaker
 		// one; it still opens, but is not written again with it.
-		if err := recovery.CheckPassphrase(pass); err != nil {
+		if err := accesspkg.CheckPassphrase(pass); err != nil {
 			return fmt.Errorf("the passphrase of %s does not meet the current rules (%w); create a new package with another --out file", *out, err)
 		}
 		kept := p.Repositories[:0]
@@ -130,7 +131,7 @@ func cmdAccessCreate(ctx context.Context, args []string) error {
 		p.Repositories = append(kept, a)
 		// The package now holds the current credentials.
 		p.Created = time.Now().UTC()
-		b, err := recovery.SealAccessPackage(p, pass)
+		b, err := accesspkg.SealAccessPackage(p, pass)
 		if err != nil {
 			return err
 		}
@@ -140,12 +141,12 @@ func cmdAccessCreate(ctx context.Context, args []string) error {
 		if err != nil {
 			return err
 		}
-		if err := recovery.CheckPassphrase(pass); err != nil {
+		if err := accesspkg.CheckPassphrase(pass); err != nil {
 			return err
 		}
 		host, _ := os.Hostname()
-		p = &recovery.AccessPackage{CreatedBy: host, Repositories: []recovery.AccessRepo{a}}
-		b, err := recovery.SealAccessPackage(p, pass)
+		p = &accesspkg.AccessPackage{CreatedBy: host, Repositories: []accesspkg.AccessRepo{a}}
+		b, err := accesspkg.SealAccessPackage(p, pass)
 		if err != nil {
 			return err
 		}
@@ -189,9 +190,9 @@ func cmdAccessShow(ctx context.Context, args []string) error {
 	test := fs.Bool("test", false, "open every repository to check the credentials")
 	_ = fs.Parse(args)
 	if fs.NArg() != 1 {
-		return errors.New("usage: backupzit-agent access-package show [--test] <file" + recovery.AccessPackageExt + ">")
+		return errors.New("usage: backupzit-agent access-package show [--test] <file" + accesspkg.AccessPackageExt + ">")
 	}
-	b, err := recovery.ReadAccessPackageFile(fs.Arg(0))
+	b, err := accesspkg.ReadAccessPackageFile(fs.Arg(0))
 	if err != nil {
 		return err
 	}
@@ -199,7 +200,7 @@ func cmdAccessShow(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	p, err := recovery.OpenAccessPackage(b, pass)
+	p, err := accesspkg.OpenAccessPackage(b, pass)
 	if err != nil {
 		return err
 	}
@@ -208,7 +209,7 @@ func cmdAccessShow(ctx context.Context, args []string) error {
 	for _, r := range p.Repositories {
 		state := ""
 		if *test {
-			src, cleanup, err := r.Source(os.TempDir())
+			src, cleanup, err := recovery.SourceFromAccess(r, os.TempDir())
 			if err == nil {
 				var s *recovery.Session
 				if s, err = recovery.Open(ctx, src); err == nil {

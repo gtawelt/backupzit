@@ -139,11 +139,11 @@ func (s *Store) queueRecover(ctx context.Context, run Run, dismiss bool) (int64,
 	if err := tx.QueryRow(ctx, `SELECT id FROM runs WHERE id=$1 FOR UPDATE`, run.ID).Scan(&locked); err != nil {
 		return 0, err
 	}
-	var id int64
-	if err := tx.QueryRow(ctx, `INSERT INTO runs(agent_id, job_id, kind, trigger, repo_url, target_id, paths, recover_of, notified, chat_notified)
-		SELECT $1,$2,'recover','manual',$3,$4,$5,$6,true,true
-		WHERE NOT EXISTS (SELECT 1 FROM runs WHERE kind='recover' AND recover_of=$6 AND status IN ('queued','running'))
-		RETURNING id`, run.AgentID, *run.JobID, run.RepoURL, *run.TargetID, paths, run.ID).Scan(&id); err != nil {
+	id, err := insertRunOnceInTx(ctx, tx,
+		runSpec{AgentID: run.AgentID, JobID: run.JobID, Kind: api.KindRecover, Trigger: "manual", RepoURL: run.RepoURL,
+			TargetID: run.TargetID, Paths: paths, RecoverOf: &run.ID, Notified: true, ChatNotify: true},
+		runConflict{Kinds: []string{api.KindRecover}, RecoverOf: &run.ID})
+	if err != nil {
 		return 0, err
 	}
 	return id, tx.Commit(ctx)
@@ -239,13 +239,7 @@ func (s *Store) finishRecover(ctx context.Context, run Run, res api.RunResult) e
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if _, err := tx.Exec(ctx, `INSERT INTO runs(agent_id, job_id, kind, status, trigger, repo_url, target_id, paths, snapshot_id,
-			queued_at, started_at, finished_at, stats, errors, message, recover_of, notified, chat_notified)
-		SELECT f.agent_id, f.job_id, 'backup', 'warning', 'recovered', f.repo_url, f.target_id, f.paths, $2,
-			f.queued_at - interval '1 millisecond', f.started_at, f.finished_at, $3, $4, $5, f.id, true, true
-		FROM runs f WHERE f.id=$1
-		AND NOT EXISTS (SELECT 1 FROM runs o WHERE o.snapshot_id=$2 AND o.repo_url=f.repo_url AND o.target_id IS NOT DISTINCT FROM f.target_id)`,
-		of, res.SnapshotID, stats, errs, msg); err != nil {
+	if err := insertRecoveredRun(ctx, tx, of, res.SnapshotID, stats, errs, msg); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE runs SET recover_state='recovered' WHERE id=$1`, of); err != nil {

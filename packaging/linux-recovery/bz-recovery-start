@@ -3,18 +3,26 @@
 clear
 echo "BackupZit Linux recovery - $(cat /etc/backupzit-recovery 2>/dev/null)"
 echo
-echo "Waiting for the network..."
-i=0
-while [ $i -lt 30 ] && ! ip -4 route | grep -q default; do sleep 1; i=$((i+1)); done
 ip -4 -br addr | grep -v "^lo"
-# recovery.json may be on another USB stick or disk: look on every
-# partition with a file system (read-only), keep a copy in memory and
-# unmount again — the disk to restore onto must not stay in use.
+# Access packages and recovery.json may be on another USB stick or disk:
+# look on every partition with a file system (read-only), keep copies in
+# memory and unmount again — the disk to restore onto must not stay in use.
 mkdir -p /mnt/recovery/backupzit
+mkdir -p /run/backupzit-recovery/backupzit
+pkgno=0
 for dev in $(lsblk -rpno NAME,FSTYPE | awk '$2 ~ /vfat|exfat|ntfs|ext[234]|xfs|iso9660/ {print $1}'); do
     mp="/mnt/$(basename "$dev")"
     mkdir -p "$mp"
     if mount -o ro "$dev" "$mp" 2>/dev/null; then
+        for pkg in "$mp"/backupzit/*.bzaccess; do
+            [ -f "$pkg" ] || continue
+            [ "$pkgno" -lt 16 ] || break
+            size=$(wc -c < "$pkg" 2>/dev/null || echo 0)
+            [ "$size" -le 1048576 ] || continue
+            pkgno=$((pkgno + 1))
+            dst="/run/backupzit-recovery/backupzit/$pkgno-$(basename "$pkg")"
+            cp "$pkg" "$dst" && chmod 600 "$dst"
+        done
         if [ -f "$mp/backupzit/recovery.json" ] && [ ! -f /mnt/recovery/backupzit/recovery.json ]; then
             cp "$mp/backupzit/recovery.json" /mnt/recovery/backupzit/recovery.json
             echo "Using recovery.json from $dev"
@@ -25,12 +33,19 @@ for dev in $(lsblk -rpno NAME,FSTYPE | awk '$2 ~ /vfat|exfat|ntfs|ext[234]|xfs|i
 done
 echo
 while true; do
-    backupzit-agent recovery
+    echo "Starting offline Linux system recovery. The console is not required."
+    backupzit-recovery-linux --journal /run/backupzit-recovery/recovery-journal.jsonl
     echo
-    echo "The recovery agent has stopped. Press Enter to start it again,"
-    echo "or type 'shell' for a command line, 'reboot' or 'poweroff'."
+    echo "Offline recovery has ended. Press Enter to start it again, type 'console'"
+    echo "to connect to a BackupZit console, or type 'shell', 'reboot' or 'poweroff'."
     read -r answer
     case "$answer" in
+        console)
+            echo "Waiting for the network..."
+            i=0
+            while [ $i -lt 30 ] && ! ip -4 route | grep -q default; do sleep 1; i=$((i+1)); done
+            backupzit-agent recovery
+            ;;
         shell) echo "Type 'exit' to return."; bash ;;
         reboot) systemctl reboot ;;
         poweroff) systemctl poweroff ;;

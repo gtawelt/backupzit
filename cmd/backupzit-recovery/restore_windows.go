@@ -18,6 +18,7 @@ import (
 	dcl "github.com/lxn/walk/declarative"
 	"github.com/lxn/win"
 
+	"github.com/max-zit/backupzit/internal/accesspkg"
 	"github.com/max-zit/backupzit/internal/backend"
 	"github.com/max-zit/backupzit/internal/imaging"
 	"github.com/max-zit/backupzit/internal/recovery"
@@ -551,11 +552,11 @@ func (w *wizard) pageShift() int {
 // --- Source ---------------------------------------------------------------
 
 func (w *wizard) findSources() {
-	var pkgs []recovery.AccessPackageInfo
+	var pkgs []accesspkg.AccessPackageInfo
 	var repos []string
 	_ = busy(w.dlg, t("Laufwerke werden nach Backups durchsucht…", "Searching the drives for backups…"), func(context.Context) error {
-		roots := recovery.DriveRoots()
-		pkgs = recovery.FindAccessPackages(roots)
+		roots := accesspkg.DriveRoots()
+		pkgs = accesspkg.FindAccessPackages(roots)
 		repos = recovery.FindLocalRepos(roots, 3)
 		return nil
 	})
@@ -590,12 +591,12 @@ func (w *wizard) sourceSelected() {
 	if !ok {
 		return
 	}
-	b, err := recovery.ReadAccessPackageFile(s.pkgPath) // size-checked before it is read
+	b, err := accesspkg.ReadAccessPackageFile(s.pkgPath) // size-checked before it is read
 	if err != nil {
 		errorBox(w.dlg, err)
 		return
 	}
-	pkg, err := recovery.OpenAccessPackage(b, pass)
+	pkg, err := accesspkg.OpenAccessPackage(b, pass)
 	if err != nil {
 		errorBox(w.dlg, err)
 		return
@@ -612,7 +613,7 @@ func (w *wizard) sourceSelected() {
 		}
 	}
 	a := pkg.Repositories[k]
-	src, cleanup, err := a.Source(os.TempDir())
+	src, cleanup, err := recovery.SourceFromAccess(a, os.TempDir())
 	if err != nil {
 		errorBox(w.dlg, err)
 		return
@@ -822,7 +823,7 @@ func (w *wizard) protectedPaths() []string {
 	if exe, err := os.Executable(); err == nil {
 		paths = append(paths, exe)
 	}
-	for _, p := range recovery.FindAccessPackages(recovery.DriveRoots()) {
+	for _, p := range accesspkg.FindAccessPackages(accesspkg.DriveRoots()) {
 		paths = append(paths, p.Path)
 	}
 	return paths
@@ -919,13 +920,24 @@ func (w *wizard) checkTarget() error {
 
 func (w *wizard) single() bool { return w.modeBox.CurrentIndex() != modeWholeDisk }
 
-// autoStyleOpts are the D-15 automatic style inputs for a proposal on
-// disk d: the firmware of this machine and whether the target has no
-// partition table yet. The probe in prepareLayoutPage and makeLayout
-// must pass the same values or they can disagree.
-func autoStyleOpts(d *imaging.Disk) (firmware string, targetEmpty bool) {
-	return imaging.DetectFirmware().Type,
-		d.Style != imaging.StyleGPT && d.Style != imaging.StyleMBR && len(d.Partitions) == 0
+// layoutRepo is the repository whose image supplies Windows detection; a
+// clone has its source disk instead and passes the partition as a hint.
+func (w *wizard) layoutRepo() *repo.Repository {
+	if w.clone != nil || w.session == nil {
+		return nil
+	}
+	return w.session.Repo
+}
+
+func (w *wizard) layoutWindowsHint() int {
+	if w.clone != nil {
+		return w.clone.WindowsPartition
+	}
+	return 0
+}
+
+func (w *wizard) suggestLayout(img *repo.DiskImage, d *imaging.Disk, opts imaging.LayoutOptions) (*imaging.Layout, error) {
+	return recovery.SuggestImageLayout(context.Background(), w.layoutRepo(), img, d.Size, w.limits, opts, w.layoutWindowsHint())
 }
 
 // proposeLayout makes a new layout proposal, but never silently over
@@ -983,10 +995,7 @@ func (w *wizard) prepareLayoutPage() {
 		// rebuild the boot files); fit only when it does not.
 		mode := imaging.LayoutFit
 		if img, d := w.img(), w.target(); img != nil && d != nil {
-			fw, empty := autoStyleOpts(d)
-			if _, err := imaging.SuggestLayout(img, d.Size, w.limits, imaging.LayoutOptions{Mode: imaging.LayoutAsSource, Firmware: fw, TargetEmpty: empty}); err == nil {
-				mode = imaging.LayoutAsSource
-			}
+			mode = recovery.PreferredLayoutMode(context.Background(), w.layoutRepo(), img, d.Size, w.limits, recovery.AutoLayoutOptions(d), w.layoutWindowsHint())
 		}
 		w.makeLayout(mode)
 	}
@@ -1005,21 +1014,11 @@ func (w *wizard) makeLayout(mode imaging.LayoutMode) {
 		_ = w.view.Invalidate()
 		return
 	}
-	// No style choice (D-15, locked): Style stays empty so the
-	// automatic rule in SuggestLayout decides. The Windows partition is
-	// always named, so a forced conversion activates the right one.
-	fw, empty := autoStyleOpts(d)
-	opts := imaging.LayoutOptions{Mode: mode, Firmware: fw, TargetEmpty: empty}
-	if w.clone != nil {
-		opts.WindowsPartition = w.clone.WindowsPartition
-	} else {
-		for i := range img.Partitions {
-			if imaging.HasWindows(context.Background(), w.session.Repo, &img.Partitions[i]) {
-				opts.WindowsPartition = img.Partitions[i].Number
-			}
-		}
-	}
-	l, err := imaging.SuggestLayout(img, d.Size, w.limits, opts)
+	// No style choice (D-15, locked): Style stays empty so the automatic
+	// rule decides. The shared planner fills in the Windows partition.
+	opts := recovery.AutoLayoutOptions(d)
+	opts.Mode = mode
+	l, err := w.suggestLayout(img, d, opts)
 	if err != nil {
 		w.layout = nil
 		_ = w.layoutErr.SetText(layoutErrText(err))
@@ -1331,7 +1330,7 @@ func (w *wizard) job() recovery.Job {
 	}
 	if w.single() {
 		j.Into = w.partitionTarget()
-	} else if w.layout != nil && (w.layout.Moved(w.img()) || !allRestored(w.layout)) {
+	} else if recovery.LayoutNeeded(w.img(), w.layout) {
 		j.Layout = w.layout
 	}
 	return j
@@ -1348,19 +1347,10 @@ func (w *wizard) cloneJob() recovery.CloneJob {
 	if d := strings.TrimSpace(w.driverDir.Text()); d != "" {
 		j.DriverDirs = []string{d}
 	}
-	if w.layout != nil && (w.layout.Moved(w.img()) || !allRestored(w.layout)) {
+	if recovery.LayoutNeeded(w.img(), w.layout) {
 		j.Layout = w.layout
 	}
 	return j
-}
-
-func allRestored(l *imaging.Layout) bool {
-	for _, p := range l.Partitions {
-		if !p.Restore && p.Source > 0 {
-			return false
-		}
-	}
-	return true
 }
 
 func (w *wizard) checkOptions() error {
@@ -1556,8 +1546,16 @@ func (w *wizard) runProgress() recovery.Progress {
 
 // finishRun closes the log, shows the result and re-enables the dialog.
 func (w *wizard) finishRun(res *recovery.Result, err error) {
+	logName := ""
 	if w.runLogFile != nil {
+		logName = w.runLogFile.Name()
 		_ = w.runLogFile.Close()
+	}
+	if jerr := w.recordJournal(logName, res, err); jerr != nil && logName != "" {
+		if f, e := os.OpenFile(logName, os.O_APPEND|os.O_WRONLY, 0o600); e == nil {
+			_, _ = fmt.Fprintf(f, "\r\nrecovery journal: %v\r\n", jerr)
+			_ = f.Close()
+		}
 	}
 	w.dlg.Synchronize(func() {
 		w.running = false
@@ -1582,6 +1580,43 @@ func (w *wizard) finishRun(res *recovery.Result, err error) {
 		_ = w.phase.SetText(t("Fertig", "Done"))
 		walk.MsgBox(w.dlg, "BackupZit", msg, walk.MsgBoxIconInformation)
 	})
+}
+
+// recordJournal appends the hash-chained recovery record next to the plain
+// protocol log. Its failure is written into that log but does not turn a
+// completed restore into a failed one.
+func (w *wizard) recordJournal(logName string, res *recovery.Result, runErr error) error {
+	if logName == "" {
+		return nil
+	}
+	e := recovery.JournalEntry{Operation: "image-restore"}
+	if w.clone != nil {
+		e.Operation = "clone"
+	} else if sn := w.snap(); sn != nil {
+		e.SnapshotID = sn.ID.String()
+	}
+	if w.session != nil {
+		e.RepositoryID = w.session.Repo.Config().ID
+	}
+	if d := w.target(); d != nil {
+		e.Target = fmt.Sprintf("disk %d (%s)", d.Number, strings.TrimSpace(d.Model))
+	}
+	e.Outcome = "success"
+	if runErr != nil {
+		e.Outcome, e.Message = "failed", runErr.Error()
+	} else if res != nil && res.Incomplete {
+		e.Outcome = "incomplete"
+		if len(res.Warnings) > 0 {
+			e.Message = strings.Join(res.Warnings, "; ")
+		}
+	}
+	path := filepath.Join(filepath.Dir(logName), "recovery-journal.jsonl")
+	if w.session != nil {
+		if key := recovery.JournalKey(w.session.Source.Password); len(key) > 0 {
+			return recovery.AppendJournalKeyed(path, e, time.Time{}, key)
+		}
+	}
+	return recovery.AppendJournal(path, e, time.Time{})
 }
 
 // openLogFile opens a protocol file in \backupzit on a writable drive

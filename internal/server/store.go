@@ -23,10 +23,15 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/max-zit/backupzit/internal/api"
+	"github.com/max-zit/backupzit/internal/domain/agentstate"
+	"github.com/max-zit/backupzit/internal/domain/runstate"
 	"github.com/max-zit/backupzit/internal/fsutil"
 	"github.com/max-zit/backupzit/internal/imaging"
 	"github.com/max-zit/backupzit/internal/repo"
 	"github.com/max-zit/backupzit/internal/server/core"
+	runstore "github.com/max-zit/backupzit/internal/server/runs"
+	targetstore "github.com/max-zit/backupzit/internal/server/targets"
+	"github.com/max-zit/backupzit/internal/storagecfg"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -118,37 +123,7 @@ func (s *Store) Logout(ctx context.Context, token string) error {
 
 // ---- storage targets
 
-type Target struct {
-	ID                  int64
-	Name                string
-	Kind                string
-	URL                 string
-	SFTPPassword        string
-	SFTPKey             string
-	SFTPHostKey         string
-	S3AccessKey         string
-	S3SecretKey         string
-	S3Region            string
-	S3LockDays          int // Object Lock retention for new objects, 0 = off
-	SMBPassword         string
-	SMBDomain           string
-	HardenedKey         string
-	HardenedFingerprint string
-	AzureKey            string
-	AzureSAS            string
-	// Uploads is how many packs go to an object store target at once
-	// (S3, Azure; 1 to backend.MaxUploads), 0 = the default of 4.
-	Uploads int
-	// Encrypted targets protect every repository with RecoveryKey.
-	Encrypted   bool
-	RecoveryKey string
-	// AgentsOnly: network storage only the agents reach, e.g. a NAS on a
-	// customer's network while the console runs elsewhere (#63). The console
-	// never connects to it: agents test and search it, the console backup
-	// does not use it and its backups are not browsed in the console.
-	AgentsOnly bool
-	CreatedAt  time.Time
-}
+type Target = targetstore.Target
 
 // errAgentsOnlyLocal: local and USB disks are reachable by their agent
 // only anyway; the option is for network storage.
@@ -176,52 +151,8 @@ func (s *Store) CreateTarget(ctx context.Context, t Target) (int64, error) {
 	if localTarget(t) {
 		t.AgentsOnly = false
 	}
-	switch t.Kind {
-	case "sftp":
-		if !strings.HasPrefix(t.URL, "sftp://") {
-			return 0, errors.New("SFTP location must look like sftp://user@host:22/path")
-		}
-		if t.SFTPHostKey == "" {
-			return 0, errors.New("SFTP host key fingerprint is required (SHA256:...)")
-		}
-		if t.SFTPPassword == "" && t.SFTPKey == "" {
-			return 0, errors.New("SFTP password or private key is required")
-		}
-	case "s3":
-		if !strings.HasPrefix(t.URL, "s3://") {
-			return 0, errors.New("S3 location must look like s3://endpoint/bucket/prefix")
-		}
-		if t.S3AccessKey == "" || t.S3SecretKey == "" {
-			return 0, errors.New("S3 access key and secret key are required")
-		}
-	case "smb":
-		if !strings.HasPrefix(t.URL, "smb://") {
-			return 0, errors.New("SMB location must look like smb://user@host/share/path")
-		}
-		if t.SMBPassword == "" {
-			return 0, errors.New("SMB password is required")
-		}
-	case "usb":
-		if !strings.HasPrefix(t.URL, "usb://") {
-			return 0, errors.New("removable disk location must look like usb://LABEL/folder")
-		}
-	case "azure":
-		if !strings.HasPrefix(t.URL, "azure://") {
-			return 0, errors.New("Azure location must look like azure://account/container/folder")
-		}
-		if t.AzureKey == "" && t.AzureSAS == "" {
-			return 0, errors.New("the storage account key or a SAS token is required")
-		}
-	case "hardened":
-		if !strings.HasPrefix(t.URL, "hardened://") {
-			return 0, errors.New("hardened repository location must look like hardened://host:8500/path")
-		}
-		if t.HardenedKey == "" || !strings.HasPrefix(t.HardenedFingerprint, "SHA256:") {
-			return 0, errors.New("access key and certificate fingerprint (SHA256:...) of the hardened repository are required")
-		}
-	case "local":
-	default:
-		return 0, fmt.Errorf("unknown target type %q", t.Kind)
+	if err := storagecfg.CheckTarget(t.Kind, t.URL, targetStorageCredentials(t)); err != nil {
+		return 0, err
 	}
 	s.encryptTarget(&t)
 	var id int64
@@ -521,7 +452,7 @@ func (a Agent) Disks() []imaging.Disk {
 
 // Online reports whether the agent polled recently.
 func (a Agent) Online() bool {
-	return a.LastSeen != nil && time.Since(*a.LastSeen) < 3*time.Minute
+	return agentstate.Online(a.LastSeen, time.Now())
 }
 
 const agentCols = `id, uuid, hostname, repo_dir, os, arch, version, enrolled_at, last_seen_at, inventory, inventory_at, recovery, local_ips, remote_addr, hypervisor, hypervisor_at, max_runs, removed_at, display_name, tags, full_disk_access, missing_after, os_family, hv_cluster_ok, enroll_hostname, hide_tray, tray_hidden, block_disks, block_disks_at, resources, resources_at, user_mode`
@@ -815,7 +746,7 @@ func (s *Store) checkJob(ctx context.Context, j *Job) error {
 	}
 	if j.Options.Window && (sc.Kind == SchedDaily || sc.Kind == SchedMonthly) {
 		for _, t := range sc.Times {
-			if h, _, err := parseHM(t); err == nil && !j.Options.inWindow(h) {
+			if h, _, err := parseHM(t); err == nil && !j.Options.InWindow(h) {
 				return fmt.Errorf("the start time %s is outside the backup window %s", t, j.Options.WindowText())
 			}
 		}
@@ -852,7 +783,7 @@ func (s *Store) checkJob(ctx context.Context, j *Job) error {
 		j.Options.CopyAgentID = 0
 	}
 	if j.Kind != JobM365 {
-		j.Options.clearM365()
+		j.Options.ClearM365()
 	} else if min := m365MinVersion(j.Options); agentOlder(agent, min) {
 		return fmt.Errorf("the agent on %s (%s) cannot back up %s yet; update it to %s or newer, or choose another agent", agent.Hostname, agent.Version, m365Parts(j.Options), min)
 	}
@@ -1058,12 +989,10 @@ func (s *Store) QueueBackup(ctx context.Context, jobID int64, trigger string) (i
 	if err := lockJobRow(ctx, tx, j.ID); err != nil {
 		return 0, err
 	}
-	var id int64
-	err = tx.QueryRow(ctx, `INSERT INTO runs(agent_id, job_id, kind, trigger, repo_url, target_id, paths, excludes, image_disk, image_partitions, vmware_host_id)
-		SELECT $1,$2,$8,$3,$4,$5,$6,$7,$9,$10,$11
-		WHERE NOT EXISTS (SELECT 1 FROM runs WHERE job_id=$2 AND kind IN ('backup','image-backup','vm-backup','system-backup','sql-backup','sql-log') AND status IN ('queued','running'))
-		RETURNING id`,
-		j.AgentID, j.ID, trigger, repo, t.ID, j.Paths, j.Excludes, kind, j.ImageDisk, j.ImagePartitions, j.VMwareHostID).Scan(&id)
+	id, err := insertRunOnceInTx(ctx, tx,
+		runSpec{AgentID: j.AgentID, JobID: &j.ID, Kind: kind, Trigger: trigger, RepoURL: repo, TargetID: &t.ID,
+			Paths: j.Paths, Excludes: j.Excludes, ImageDisk: j.ImageDisk, ImagePartitions: j.ImagePartitions, VMwareHost: j.VMwareHostID},
+		runConflict{JobID: &j.ID, Kinds: []string{api.KindBackup, api.KindImageBackup, api.KindVMBackup, api.KindSystemBackup, api.KindSQLBackup, api.KindSQLLog}})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, ErrRunActive
 	}
@@ -1133,10 +1062,9 @@ func (s *Store) QueueRestore(ctx context.Context, backupRunID, agentID int64, ta
 	if includes == nil {
 		includes = []string{}
 	}
-	var id int64
-	err = s.db.QueryRow(ctx, `INSERT INTO runs(agent_id, job_id, kind, trigger, repo_url, target_id, paths, snapshot_id, restore_target, restore_verify)
-		VALUES($1,$2,'restore','manual',$3,$4,$5,$6,$7,$8) RETURNING id`,
-		agentID, b.JobID, b.RepoURL, b.TargetID, includes, b.SnapshotID, target, verify).Scan(&id)
+	id, err := insertRun(ctx, s.db, runSpec{AgentID: agentID, JobID: b.JobID, Kind: api.KindRestore, Trigger: "manual",
+		RepoURL: b.RepoURL, TargetID: b.TargetID, Paths: includes, SnapshotID: b.SnapshotID,
+		RestoreTarget: target, RestoreVerify: verify})
 	return id, err
 }
 
@@ -1201,14 +1129,7 @@ type Run struct {
 
 // Duration returns how long the run took (or has been running).
 func (r Run) Duration() time.Duration {
-	if r.StartedAt == nil {
-		return 0
-	}
-	end := time.Now()
-	if r.FinishedAt != nil {
-		end = *r.FinishedAt
-	}
-	return end.Sub(*r.StartedAt).Round(time.Second)
+	return runstate.Duration(r.StartedAt, r.FinishedAt, time.Now())
 }
 
 const runCols = `r.id, r.agent_id, ` + agentNameSQL + `, a.removed_at IS NOT NULL, r.job_id, COALESCE(j.name, NULLIF(r.job_name,'')), r.kind, r.status, r.trigger, r.repo_url,
@@ -1381,20 +1302,11 @@ func (s *Store) finishRun(ctx context.Context, agentID, runID int64, res api.Run
 	// success before and marked the run sent (0.70 review L3). The flags
 	// the run should have are put back at the end, whatever happens.
 	var notified, chatNotified bool
-	err = s.db.QueryRow(ctx, `WITH old AS (SELECT id AS old_id, stale_failed AS was_stale, chained AS was_chained,
-			notified AS was_notified, chat_notified AS was_chat FROM runs
-			WHERE id=$2 AND agent_id=$1 AND (status='running' OR (status='failed' AND stale_failed)) FOR UPDATE)
-		UPDATE runs SET status=CASE WHEN cancel_reason IS NOT NULL AND $3='failed' AND cancel_by<>'' THEN 'cancelled' ELSE $3 END,
-		finished_at=now(), stats=$4, errors=$5,
-		message=CASE WHEN cancel_reason IS NOT NULL AND $3='failed' THEN cancel_reason ELSE $6 END,
-		notified=true,
-		snapshot_id=CASE WHEN kind IN ('backup','image-backup','vm-backup','system-backup','copy','sql-backup','sql-log') THEN $7 ELSE snapshot_id END, details=$8, commands=$9,
-		chat_notified=true, stale_failed=false
-		FROM old WHERE id=old.old_id AND agent_id=$1 AND (status='running' OR (status='failed' AND stale_failed))
-		RETURNING old.was_stale AND old.was_chained,
-			CASE WHEN cancel_reason IS NOT NULL AND $3='failed' THEN cancel_by<>'' ELSE old.was_notified AND NOT old.was_stale END,
-			old.was_chat AND NOT old.was_stale`,
-		agentID, runID, res.Status, stats, res.Errors, res.Message, res.SnapshotID, details, commands).Scan(&failChained, &notified, &chatNotified)
+	finish, err := runstore.Finish(ctx, s.db, runstore.FinishReport{
+		AgentID: agentID, RunID: runID, Status: res.Status, Stats: stats, Errors: res.Errors,
+		Message: res.Message, SnapshotID: res.SnapshotID, Details: details, Commands: commands,
+	})
+	failChained, notified, chatNotified = finish.FailChained, finish.Notified, finish.ChatNotified
 	if errors.Is(err, pgx.ErrNoRows) {
 		// The console ended the run already (a stop the agent did not
 		// confirm in time, a run it gave up). The result is not taken, but
@@ -1566,37 +1478,15 @@ func parseRecoveryKey(s string) (string, error) {
 
 // CommandResults are the commands run before and after the backup.
 func (r Run) CommandResults() []api.CommandResult {
-	var c []api.CommandResult
-	if len(r.Commands) > 0 {
-		_ = json.Unmarshal(r.Commands, &c)
-	}
-	return c
+	return api.CommandResults(r.Commands)
 }
-
-// commandOutputPrefix starts the run errors in which agents report the
-// output of a failed command before or after the backup.
-const commandOutputPrefix = "command output: "
 
 // withoutCommandOutput is the run as users see it who may not see the
 // commands (S22): the commands only ran and succeeded or failed, their
 // output (which may print what the commands hold, such as passwords) is
 // left out, also from the errors.
 func (r Run) withoutCommandOutput() Run {
-	if c := r.CommandResults(); len(c) > 0 {
-		for i := range c {
-			c[i].Output = ""
-		}
-		r.Commands, _ = json.Marshal(c)
-	}
-	if slices.ContainsFunc(r.Errors, func(e string) bool { return strings.HasPrefix(e, commandOutputPrefix) }) {
-		errs := make([]string, 0, len(r.Errors))
-		for _, e := range r.Errors {
-			if !strings.HasPrefix(e, commandOutputPrefix) {
-				errs = append(errs, e)
-			}
-		}
-		r.Errors = errs
-	}
+	r.Commands, r.Errors = api.WithoutCommandOutput(r.Commands, r.Errors)
 	return r
 }
 
@@ -1610,13 +1500,13 @@ const commandOutputNote = "command output: see the run in the console"
 // people and services that may not see the commands, is replaced by one
 // note.
 func (r Run) notifiedErrors(note string) []string {
-	if !slices.ContainsFunc(r.Errors, func(e string) bool { return strings.HasPrefix(e, commandOutputPrefix) }) {
+	if !slices.ContainsFunc(r.Errors, func(e string) bool { return strings.HasPrefix(e, api.CommandOutputPrefix) }) {
 		return r.Errors
 	}
 	out := make([]string, 0, len(r.Errors))
 	noted := false
 	for _, e := range r.Errors {
-		if !strings.HasPrefix(e, commandOutputPrefix) {
+		if !strings.HasPrefix(e, api.CommandOutputPrefix) {
 			out = append(out, e)
 		} else if !noted {
 			out, noted = append(out, note), true

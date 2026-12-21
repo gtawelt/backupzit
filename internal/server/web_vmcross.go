@@ -346,10 +346,9 @@ func (s *Server) queueVMCrossRestore(ctx context.Context, l *language, backupRun
 		return 0, errors.New(l.T("%s is not available on the chosen host.", q.O.Storage))
 	}
 	opts, _ := json.Marshal(q.O)
-	var id int64
-	err = s.store.db.QueryRow(ctx, `INSERT INTO runs(agent_id, job_id, kind, trigger, repo_url, target_id, snapshot_id, vm_restore, vmware_host_id)
-		VALUES($1,$2,'vm-restore','manual',$3,$4,$5,$6,$7) RETURNING id`,
-		agentID, b.JobID, b.RepoURL, b.TargetID, b.SnapshotID, opts, hostID).Scan(&id)
+	id, err := insertRun(ctx, s.store.db, runSpec{AgentID: agentID, JobID: b.JobID, Kind: api.KindVMRestore,
+		Trigger: "manual", RepoURL: b.RepoURL, TargetID: b.TargetID, SnapshotID: b.SnapshotID,
+		VMRestore: opts, VMwareHost: hostID})
 	return id, err
 }
 

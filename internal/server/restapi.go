@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/max-zit/backupzit/internal/apierr"
 	"github.com/max-zit/backupzit/internal/server/restapi"
 )
 
@@ -167,7 +168,7 @@ func (s *Server) api(perm Perm, h apiHandler) http.HandlerFunc {
 		w.Header().Set("Cache-Control", "no-store")
 		if wait := s.guard.Blocked(r, ""); wait > 0 {
 			w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
-			writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too many failed sign-ins from this address"})
+			writeJSON(w, http.StatusTooManyRequests, apierr.Body(http.StatusTooManyRequests, "too many failed sign-ins from this address"))
 			return
 		}
 		token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
@@ -175,7 +176,7 @@ func (s *Server) api(perm Perm, h apiHandler) http.HandlerFunc {
 		if err != nil {
 			s.guard.Fail(r, "", "API token sign-ins")
 			time.Sleep(300 * time.Millisecond)
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing, invalid or expired API token"})
+			writeJSON(w, http.StatusUnauthorized, apierr.Body(http.StatusUnauthorized, "missing, invalid or expired API token"))
 			return
 		}
 		if u.Source == "ldap" {
@@ -183,7 +184,7 @@ func (s *Server) api(perm Perm, h apiHandler) http.HandlerFunc {
 			// still exists and which role it has now (B8).
 			role, err := s.checkLDAPToken(r.Context(), u.Username)
 			if err != nil {
-				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": err.Error()})
+				writeJSON(w, http.StatusUnauthorized, apierr.Body(http.StatusUnauthorized, err.Error()))
 				return
 			}
 			if roleRank[role] < roleRank[u.Role] {
@@ -191,11 +192,11 @@ func (s *Server) api(perm Perm, h apiHandler) http.HandlerFunc {
 			}
 		}
 		if s.tokenNeeds2FA(r.Context(), u) {
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": "two-factor authentication is required for this account: set it up in the console first"})
+			writeJSON(w, http.StatusForbidden, apierr.Body(http.StatusForbidden, "two-factor authentication is required for this account: set it up in the console first"))
 			return
 		}
 		if !u.Can(string(perm)) {
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": "the token's role does not allow this"})
+			writeJSON(w, http.StatusForbidden, apierr.Body(http.StatusForbidden, "the token's role does not allow this"))
 			return
 		}
 		u.Username = who
@@ -206,14 +207,14 @@ func (s *Server) api(perm Perm, h apiHandler) http.HandlerFunc {
 			var ae apiError
 			switch {
 			case errors.As(err, &ae):
-				writeJSON(w, ae.code, map[string]string{"error": ae.msg})
+				writeJSON(w, ae.code, apierr.Body(ae.code, ae.msg))
 			case errors.Is(err, ErrNotFound):
-				writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
+				writeJSON(w, http.StatusNotFound, apierr.Body(http.StatusNotFound, "not found"))
 			case errors.Is(err, ErrRunActive):
-				writeJSON(w, http.StatusConflict, map[string]string{"error": "a run of this job is already queued or running"})
+				writeJSON(w, http.StatusConflict, apierr.Body(http.StatusConflict, "a run of this job is already queued or running"))
 			default:
 				s.log.Error("api", "path", r.URL.Path, "err", err)
-				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal error"})
+				writeJSON(w, http.StatusInternalServerError, apierr.Body(http.StatusInternalServerError, "internal error"))
 			}
 			return
 		}

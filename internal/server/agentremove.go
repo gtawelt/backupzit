@@ -17,6 +17,7 @@ import (
 	"github.com/max-zit/backupzit/internal/api"
 	"github.com/max-zit/backupzit/internal/backend"
 	"github.com/max-zit/backupzit/internal/repo"
+	runstore "github.com/max-zit/backupzit/internal/server/runs"
 )
 
 // What happens to an agent's backups when the agent is removed.
@@ -102,12 +103,7 @@ func (s *Store) softRemoveAgent(ctx context.Context, id int64) ([]int64, error) 
 	defer tx.Rollback(ctx)
 	// Parts of split VMware starts end as failed instead of vanishing, so
 	// the start is decided (chains, copies) once the others are done (M-N3).
-	rows, err := tx.Query(ctx, `UPDATE runs SET status='failed', message='The agent was removed.', finished_at=now()
-		WHERE agent_id=$1 AND (status='running' OR (status='queued' AND batch IS NOT NULL)) RETURNING id`, id)
-	if err != nil {
-		return nil, err
-	}
-	ended, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	ended, err := runstore.FailActiveForRemovedAgent(ctx, tx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -367,10 +363,9 @@ func (s *Store) clearAgentRemoval(ctx context.Context, agentID int64) {
 }
 
 func (s *Store) queueAgentUninstall(ctx context.Context, agentID int64) (int64, error) {
-	id, err := s.insertRunOnce(ctx, fmt.Sprintf("agent-uninstall:%d", agentID), `INSERT INTO runs(agent_id, kind, trigger, repo_url, notified)
-		SELECT $1,'agent-uninstall','manual','',true
-		WHERE NOT EXISTS (SELECT 1 FROM runs WHERE agent_id=$1 AND kind='agent-uninstall' AND status IN ('queued','running'))
-		RETURNING id`, agentID)
+	id, err := s.insertRunOnceSpec(ctx, fmt.Sprintf("agent-uninstall:%d", agentID),
+		runSpec{AgentID: agentID, Kind: api.KindAgentUninstall, Trigger: "manual", Notified: true},
+		runConflict{AgentID: &agentID, Kinds: []string{api.KindAgentUninstall}})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, errors.New("the agent is already uninstalling")
 	}
@@ -716,13 +711,7 @@ func (s *Server) cleanupRepo(ctx context.Context, x agentRepo, mode string) (det
 		return "not deleted: " + err.Error(), nil, false
 	}
 	s.cache.drop(x.URL)
-	be, err := backend.Open(ctx, x.URL, backend.Options{
-		SFTPPassword: t.SFTPPassword, SFTPHostKey: t.SFTPHostKey,
-		S3AccessKey: t.S3AccessKey, S3SecretKey: t.S3SecretKey, S3Region: t.S3Region, S3LockDays: t.S3LockDays,
-		SMBPassword: t.SMBPassword, SMBDomain: t.SMBDomain,
-		HardenedKey: t.HardenedKey, HardenedFingerprint: t.HardenedFingerprint,
-		AzureKey: t.AzureKey, AzureSAS: t.AzureSAS, Uploads: t.Uploads,
-	})
+	be, err := backend.Open(ctx, x.URL, consoleBackendOptions(t))
 	if err != nil {
 		return "not deleted: " + err.Error(), nil, false
 	}

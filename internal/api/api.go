@@ -7,10 +7,14 @@ package api
 
 import (
 	"encoding/json"
+	"slices"
+	"strings"
 	"time"
 
+	"github.com/max-zit/backupzit/internal/domain/runstate"
 	"github.com/max-zit/backupzit/internal/leftover"
 	"github.com/max-zit/backupzit/internal/repo"
+	"github.com/max-zit/backupzit/internal/storagecfg"
 )
 
 const (
@@ -231,83 +235,37 @@ type PollResponse struct {
 
 // Run kinds.
 const (
-	KindBackup       = "backup"        // files and folders
-	KindRestore      = "restore"       // files and folders
-	KindImageBackup  = "image-backup"  // whole disk or partitions
-	KindImageRestore = "image-restore" // image onto a disk
-	// KindImageFileRestore extracts files and folders from an image backup.
-	KindImageFileRestore = "image-file-restore"
-	// KindCopy copies the backups of a job to a second storage target.
-	KindCopy = "copy"
-	// KindVerify restores a random sample of a backup to prove it is restorable.
-	KindVerify = "verify"
-	// KindVMBackup backs up Proxmox VE virtual machines and containers from
-	// the agent on the node, without agents in the guests.
-	KindVMBackup = "vm-backup"
-	// KindVMRestore recreates a guest from a vm-backup on a node.
-	KindVMRestore = "vm-restore"
-	// KindSystemBackup backs up a whole Linux system (files and disk layout);
-	// KindSystemRestore recreates it on an empty disk or as a Proxmox VM.
-	KindSystemBackup  = "system-backup"
-	KindSystemRestore = "system-restore"
-	// KindVMFileRestore copies files out of a VM disk in a Proxmox backup.
-	KindVMFileRestore = "vm-file-restore"
-	// Instant recovery (Proxmox): start a VM directly from a backup, then
-	// move its disks to storage (finish) or delete it (discard).
-	KindVMInstant        = "vm-instant"
-	KindVMInstantFinish  = "vm-instant-finish"
-	KindVMInstantDiscard = "vm-instant-discard"
-	// Replication (Proxmox): keep stopped copies of the guests of a VM
-	// backup up to date; start one (failover).
-	KindVMReplica = "vm-replica"
-	// Microsoft SQL Server: full and transaction log backups of databases,
-	// and their restore.
-	KindSQLBackup      = "sql-backup"
-	KindSQLLog         = "sql-log"
-	KindSQLRestore     = "sql-restore"
-	KindVMReplicaStart = "vm-replica-start"
-	// KindAgentUpdate installs a newer agent version from the console.
-	KindAgentUpdate = "agent-update"
-	// KindAgentUninstall removes the agent from its machine (when the agent
-	// is removed in the console); it reports first, then uninstalls.
-	KindAgentUninstall = "agent-uninstall"
-	// KindAgentLog sends the agent's log to the console (PathRunsPrefix+id+"/log").
-	KindAgentLog = "agent-log"
-	// KindRepoCheck reads all data of a repository and verifies it.
-	KindRepoCheck = "repo-check"
-	// KindRepoRepair takes the damaged packs a data check found out of the
-	// index, so that later backups store their data again (agents 0.54.2+).
-	KindRepoRepair = "repo-repair"
-	// KindRepoScan lists the repositories and their backups on a local or
-	// USB disk of the agent (Details: RepoScan), 0.44.0 and newer; since
-	// 0.60.0 also on network storage reachable by agents only, opened with
-	// the credentials in Run.Repository.
-	KindRepoScan = "repo-scan"
-	// KindLeftoverCleanup removes what earlier backups left on a hypervisor:
-	// the agent's ledger (Proxmox VE, Hyper-V; VMware with Run.VMware) and the
-	// BackupZit snapshots in Run.Cleanup (agents 0.56+).
-	KindLeftoverCleanup = "leftover-cleanup"
-	// KindVMwareProbe connects to the VMware host of Run.VMware through the
-	// proxy agent and returns what the console needs of it (Details:
-	// VMwareProbe), so the console needs no route to the host (agents 0.56+).
-	KindVMwareProbe = "vmware-probe"
-	// KindTargetTest tests the connection to the storage of Run.Repository
-	// from the agent, with the steps of the console's own test: write, read
-	// back and remove a small file, only a listing on immutable storage
-	// (Details: TargetTest). It serves storage the console cannot reach,
-	// such as a NAS on a customer's network (agents 0.60.0+, #63).
-	KindTargetTest = "target-test"
-	// KindSnapshotDelete removes the snapshots in Run.RemoveSnapshots from
-	// the repository of Run.Repository and frees the space only they used
-	// (RunResult.Forgotten lists those removed). The console deletes
-	// restore points itself where it reaches the storage; it asks the agent
-	// for a disk of the agent's computer, storage reachable by agents only
-	// and SFTP with key sign-in.
-	KindSnapshotDelete = "snapshot-delete"
-	// KindRecover adds what an interrupted files backup (Run.RecoverRun)
-	// finished as one restore point (SnapshotID, Details: RecoverDetails),
-	// or removes its recover notes (Run.RecoverDismiss); agents 0.73+, #151.
-	KindRecover = "recover"
+	KindBackup           = runstate.KindBackup
+	KindRestore          = runstate.KindRestore
+	KindImageBackup      = runstate.KindImageBackup
+	KindImageRestore     = runstate.KindImageRestore
+	KindImageFileRestore = runstate.KindImageFileRestore
+	KindCopy             = runstate.KindCopy
+	KindVerify           = runstate.KindVerify
+	KindVMBackup         = runstate.KindVMBackup
+	KindVMRestore        = runstate.KindVMRestore
+	KindSystemBackup     = runstate.KindSystemBackup
+	KindSystemRestore    = runstate.KindSystemRestore
+	KindVMFileRestore    = runstate.KindVMFileRestore
+	KindVMInstant        = runstate.KindVMInstant
+	KindVMInstantFinish  = runstate.KindVMInstantFinish
+	KindVMInstantDiscard = runstate.KindVMInstantDiscard
+	KindVMReplica        = runstate.KindVMReplica
+	KindSQLBackup        = runstate.KindSQLBackup
+	KindSQLLog           = runstate.KindSQLLog
+	KindSQLRestore       = runstate.KindSQLRestore
+	KindVMReplicaStart   = runstate.KindVMReplicaStart
+	KindAgentUpdate      = runstate.KindAgentUpdate
+	KindAgentUninstall   = runstate.KindAgentUninstall
+	KindAgentLog         = runstate.KindAgentLog
+	KindRepoCheck        = runstate.KindRepoCheck
+	KindRepoRepair       = runstate.KindRepoRepair
+	KindRepoScan         = runstate.KindRepoScan
+	KindLeftoverCleanup  = runstate.KindLeftoverCleanup
+	KindVMwareProbe      = runstate.KindVMwareProbe
+	KindTargetTest       = runstate.KindTargetTest
+	KindSnapshotDelete   = runstate.KindSnapshotDelete
+	KindRecover          = runstate.KindRecover
 )
 
 // UserModeKind reports whether an agent in user mode (Linux, run by an
@@ -635,16 +593,28 @@ type Repository struct {
 	NeedsVMBlocks bool `json:"-"`
 }
 
+// StorageCredentials returns the stored credentials of the repository.
+func (r Repository) StorageCredentials() storagecfg.Credentials {
+	return storagecfg.Credentials{
+		SFTPPassword: r.SFTPPassword, SFTPKey: r.SFTPKey, SFTPHostKey: r.SFTPHostKey,
+		S3AccessKey: r.S3AccessKey, S3SecretKey: r.S3SecretKey, S3Region: r.S3Region, S3LockDays: r.S3LockDays,
+		SMBPassword: r.SMBPassword, SMBDomain: r.SMBDomain,
+		AzureKey: r.AzureKey, AzureSAS: r.AzureSAS,
+		HardenedKey: r.HardenedKey, HardenedFingerprint: r.HardenedFingerprint,
+		Uploads: r.Uploads,
+	}
+}
+
 // Run statuses.
 const (
-	StatusQueued  = "queued"
-	StatusRunning = "running"
-	StatusSuccess = "success"
-	StatusWarning = "warning" // finished, but some files had errors
-	StatusFailed  = "failed"
+	StatusQueued  = runstate.StatusQueued
+	StatusRunning = runstate.StatusRunning
+	StatusSuccess = runstate.StatusSuccess
+	StatusWarning = runstate.StatusWarning
+	StatusFailed  = runstate.StatusFailed
 	// StatusCancelled: a user cancelled the run in the console (set by the
 	// console; agents report failed).
-	StatusCancelled = "cancelled"
+	StatusCancelled = runstate.StatusCancelled
 )
 
 // AgentStoppedMessage is the result of a run cut short because the agent
@@ -942,6 +912,41 @@ type CommandResult struct {
 	Stage  string `json:"stage"`
 	Error  string `json:"error,omitempty"` // empty: the command succeeded
 	Output string `json:"output,omitempty"`
+}
+
+// CommandOutputPrefix starts the errors in which agents report the output of
+// a failed command before or after the backup.
+const CommandOutputPrefix = "command output: "
+
+// CommandResults decodes commands before and after a backup.
+func CommandResults(raw json.RawMessage) []CommandResult {
+	var c []CommandResult
+	if len(raw) > 0 {
+		_ = json.Unmarshal(raw, &c)
+	}
+	return c
+}
+
+// WithoutCommandOutput removes command output from a run as seen by users who
+// may not read commands. The commands still show whether they ran and failed;
+// only their output, which may contain secrets, is removed.
+func WithoutCommandOutput(raw json.RawMessage, errs []string) (json.RawMessage, []string) {
+	if c := CommandResults(raw); len(c) > 0 {
+		for i := range c {
+			c[i].Output = ""
+		}
+		raw, _ = json.Marshal(c)
+	}
+	if slices.ContainsFunc(errs, func(e string) bool { return strings.HasPrefix(e, CommandOutputPrefix) }) {
+		cleaned := make([]string, 0, len(errs))
+		for _, e := range errs {
+			if !strings.HasPrefix(e, CommandOutputPrefix) {
+				cleaned = append(cleaned, e)
+			}
+		}
+		errs = cleaned
+	}
+	return raw, errs
 }
 
 // AgentLog is the log an agent sends for a KindAgentLog run.

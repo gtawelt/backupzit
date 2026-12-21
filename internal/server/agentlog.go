@@ -23,10 +23,9 @@ const agentLogDays = 30
 
 // QueueAgentLog asks an agent for its log; it sends no notifications.
 func (s *Store) QueueAgentLog(ctx context.Context, agentID int64) (int64, error) {
-	id, err := s.insertRunOnce(ctx, fmt.Sprintf("agent-log:%d", agentID), `INSERT INTO runs(agent_id, kind, trigger, repo_url, notified)
-		SELECT $1,'agent-log','manual','',true
-		WHERE NOT EXISTS (SELECT 1 FROM runs WHERE agent_id=$1 AND kind='agent-log' AND status IN ('queued','running'))
-		RETURNING id`, agentID)
+	id, err := s.insertRunOnceSpec(ctx, fmt.Sprintf("agent-log:%d", agentID),
+		runSpec{AgentID: agentID, Kind: api.KindAgentLog, Trigger: "manual", Notified: true},
+		runConflict{AgentID: &agentID, Kinds: []string{api.KindAgentLog}})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, errors.New("the log of this agent has already been requested")
 	}

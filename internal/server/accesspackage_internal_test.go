@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/max-zit/backupzit/internal/recovery"
+	"github.com/max-zit/backupzit/internal/accesspkg"
 )
 
 func TestCredentialsFingerprint(t *testing.T) {
@@ -45,8 +45,8 @@ func TestStaleAccessPackages(t *testing.T) {
 // Every reason internal/recovery gives for refusing a passphrase or a
 // package has its own console text, and every language translates it.
 func TestAccessMessages(t *testing.T) {
-	for _, err := range []error{recovery.ErrPassphraseShort, recovery.ErrPassphraseControl, recovery.ErrPassphraseSpace,
-		recovery.ErrPassphraseCommon, recovery.ErrPassphraseKinds, recovery.ErrPassphrasePredictable, recovery.ErrAccessPackageTooLarge} {
+	for _, err := range []error{accesspkg.ErrPassphraseShort, accesspkg.ErrPassphraseControl, accesspkg.ErrPassphraseSpace,
+		accesspkg.ErrPassphraseCommon, accesspkg.ErrPassphraseKinds, accesspkg.ErrPassphrasePredictable, accesspkg.ErrAccessPackageTooLarge} {
 		wrapped := fmt.Errorf("x: %w", err)
 		if msg := accessMessage(wrapped); msg == err.Error() || msg == wrapped.Error() {
 			t.Errorf("%v has no console text", err)
@@ -77,11 +77,11 @@ func TestAccessRepoFromTarget(t *testing.T) {
 	if a.Location != "smb://bz@nas/backups/pc1" || a.Password != "rk" || a.SMBPassword != "pw" || a.SMBDomain != "CORP" {
 		t.Errorf("access repo %+v", a)
 	}
-	b, err := recovery.SealAccessPackage(&recovery.AccessPackage{Repositories: []recovery.AccessRepo{a}}, "a long enough passphrase")
+	b, err := accesspkg.SealAccessPackage(&accesspkg.AccessPackage{Repositories: []accesspkg.AccessRepo{a}}, "a long enough passphrase")
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := recovery.OpenAccessPackage(b, "a long enough passphrase")
+	p, err := accesspkg.OpenAccessPackage(b, "a long enough passphrase")
 	if err != nil || p.Repositories[0].SMBPassword != "pw" {
 		t.Errorf("round trip: %+v, %v", p, err)
 	}

@@ -6,12 +6,15 @@ import (
 	"errors"
 	"math"
 	"regexp"
-	"slices"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/max-zit/backupzit/internal/api"
+	"github.com/max-zit/backupzit/internal/domain/agentstate"
+	"github.com/max-zit/backupzit/internal/domain/authz"
+	"github.com/max-zit/backupzit/internal/domain/rpo"
+	"github.com/max-zit/backupzit/internal/domain/runstate"
+	"github.com/max-zit/backupzit/internal/storagecfg"
 )
 
 // ErrNotFound is returned when a row that must exist does not.
@@ -29,20 +32,19 @@ func NotFound(err error) error {
 	return err
 }
 
-// Perm is a permission key a REST route requires; the values are the
-// server's Perm strings (see internal/server/users.go). The gate that
-// checks them stays in internal/server (token authentication, login
-// guard,LDAP and 2FA handling); this package only names the keys.
-type Perm string
+// Perm is a permission key a REST route requires. The gate that checks
+// permissions stays in internal/server (token authentication, login
+// guard, LDAP and 2FA handling); this package only names the keys.
+type Perm = authz.Perm
 
 // Permission keys for the REST routes.
 const (
-	PermView     Perm = "view"
-	PermRun      Perm = "run"
-	PermRestore  Perm = "restore"
-	PermJobs     Perm = "jobs"
-	PermAgents   Perm = "agents"
-	PermSettings Perm = "settings"
+	PermView     = authz.PermView
+	PermRun      = authz.PermRun
+	PermRestore  = authz.PermRestore
+	PermJobs     = authz.PermJobs
+	PermAgents   = authz.PermAgents
+	PermSettings = authz.PermSettings
 )
 
 // JobCopy is the kind of a copy job (a copy of another job's backups).
@@ -86,34 +88,22 @@ func (a Agent) Name() string {
 
 // Online reports whether the agent polled recently.
 func (a Agent) Online() bool {
-	return a.LastSeen != nil && time.Since(*a.LastSeen) < 3*time.Minute
+	return agentstate.Online(a.LastSeen, time.Now())
 }
-
-const defaultMissingAfter = 15 * time.Minute
 
 // MissingThreshold is how long the agent may go without contact before it
 // counts as missing; 0 for never. Recovery agents never count.
 func (a Agent) MissingThreshold() time.Duration {
-	switch {
-	case a.MissingAfter < 0 || a.Recovery:
-		return 0
-	case a.MissingAfter == 0:
-		return defaultMissingAfter
-	}
-	return time.Duration(a.MissingAfter) * time.Minute
+	return agentstate.MissingThreshold(a.MissingAfter, a.Recovery)
 }
 
 // AlwaysOn reports whether the agent counts as missing after the default
 // 15 minutes (the REST status and metrics fields).
-func (a Agent) AlwaysOn() bool { return a.MissingAfter == 0 && !a.Recovery }
+func (a Agent) AlwaysOn() bool { return agentstate.AlwaysOn(a.MissingAfter, a.Recovery) }
 
 // Missing reports whether the agent counts as missing at now.
 func (a Agent) Missing(now time.Time) bool {
-	d := a.MissingThreshold()
-	if d == 0 {
-		return false
-	}
-	return a.LastSeen == nil || now.Sub(*a.LastSeen) > d
+	return agentstate.Missing(a.LastSeen, a.MissingAfter, a.Recovery, now)
 }
 
 // MissingAgents counts the agents missing at now.
@@ -203,45 +193,18 @@ type Run struct {
 
 // Duration returns how long the run took (or has been running).
 func (r Run) Duration() time.Duration {
-	if r.StartedAt == nil {
-		return 0
-	}
-	end := time.Now()
-	if r.FinishedAt != nil {
-		end = *r.FinishedAt
-	}
-	return end.Sub(*r.StartedAt).Round(time.Second)
+	return runstate.Duration(r.StartedAt, r.FinishedAt, time.Now())
 }
 
 // CommandResults decodes the commands before and after the backup.
 func (r Run) CommandResults() []api.CommandResult {
-	var c []api.CommandResult
-	if len(r.Commands) > 0 {
-		_ = json.Unmarshal(r.Commands, &c)
-	}
-	return c
+	return api.CommandResults(r.Commands)
 }
-
-const commandOutputPrefix = "command output: "
 
 // WithoutCommandOutput is the run as users see it who may not see the
 // commands: the output is left out, also from the errors.
 func (r Run) WithoutCommandOutput() Run {
-	if c := r.CommandResults(); len(c) > 0 {
-		for i := range c {
-			c[i].Output = ""
-		}
-		r.Commands, _ = json.Marshal(c)
-	}
-	if slices.ContainsFunc(r.Errors, func(e string) bool { return strings.HasPrefix(e, commandOutputPrefix) }) {
-		errs := make([]string, 0, len(r.Errors))
-		for _, e := range r.Errors {
-			if !strings.HasPrefix(e, commandOutputPrefix) {
-				errs = append(errs, e)
-			}
-		}
-		r.Errors = errs
-	}
+	r.Commands, r.Errors = api.WithoutCommandOutput(r.Commands, r.Errors)
 	return r
 }
 
@@ -261,13 +224,7 @@ type Target struct {
 // UploadCount is the upload count the target uses: its own on S3 and
 // Azure, 4 on a hardened repository and 2 elsewhere.
 func (t Target) UploadCount() int {
-	switch {
-	case (t.Kind == "s3" || t.Kind == "azure") && t.Uploads > 0:
-		return t.Uploads
-	case t.Kind == "s3" || t.Kind == "azure" || t.Kind == "hardened":
-		return 4
-	}
-	return 2
+	return storagecfg.UploadCount(t.Kind, t.Uploads)
 }
 
 // Summary holds the dashboard counters the REST status reads.
@@ -291,18 +248,12 @@ type JobCoverage struct {
 // backup (or, without one, the job itself) older than the RPO misses it.
 // A disabled job never misses.
 func RPO(j Job, c *JobCoverage, now time.Time) (hours int, missed bool, lastGood *time.Time) {
-	hours = j.RPOHours
+	var lastGoodSeen *time.Time
 	if c != nil {
-		lastGood = c.LastOK
+		lastGoodSeen = c.LastOK
 	}
-	if hours <= 0 || !j.Enabled {
-		return hours, false, lastGood
-	}
-	limit := time.Duration(hours) * time.Hour
-	if lastGood == nil {
-		return hours, now.Sub(j.CreatedAt) > limit, lastGood
-	}
-	return hours, now.Sub(*lastGood) > limit, lastGood
+	st := rpo.Evaluate(j.RPOHours, j.Enabled, j.CreatedAt, lastGoodSeen, now)
+	return st.Hours, st.Missed, st.LastGood
 }
 
 // TargetUsage is the space a storage target's repositories take.

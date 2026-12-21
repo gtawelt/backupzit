@@ -457,10 +457,9 @@ func (s *Store) QueueVMwareRestore(ctx context.Context, backupRunID, hostID int6
 		return 0, err
 	}
 	opts, _ := json.Marshal(o)
-	var id int64
-	err = s.db.QueryRow(ctx, `INSERT INTO runs(agent_id, job_id, kind, trigger, repo_url, target_id, snapshot_id, vm_restore, vmware_host_id)
-		VALUES($1,$2,'vm-restore','manual',$3,$4,$5,$6,$7) RETURNING id`,
-		*h.ProxyAgentID, b.JobID, b.RepoURL, b.TargetID, b.SnapshotID, opts, h.ID).Scan(&id)
+	id, err := insertRun(ctx, s.db, runSpec{AgentID: *h.ProxyAgentID, JobID: b.JobID, Kind: api.KindVMRestore,
+		Trigger: "manual", RepoURL: b.RepoURL, TargetID: b.TargetID, SnapshotID: b.SnapshotID,
+		VMRestore: opts, VMwareHost: &h.ID})
 	return id, err
 }
 

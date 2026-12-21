@@ -81,16 +81,3 @@ func (s *Server) addNAS(ctx context.Context, run *Run, ar *api.Run) error {
 	ar.NAS = &api.NASShare{URL: o.NASURL, User: o.NASUser, Domain: o.NASDomain, Password: pw}
 	return nil
 }
-
-// NASText describes the share of a NAS job for the console, e.g.
-// `\\nas01\data` or `nas01:/volume1/data`.
-func (o JobOptions) NASText() string {
-	u, err := url.Parse(o.NASURL)
-	if err != nil {
-		return o.NASURL
-	}
-	if u.Scheme == "nfs" {
-		return u.Host + ":" + u.Path
-	}
-	return `\\` + u.Host + strings.ReplaceAll(strings.TrimRight(u.Path, "/"), "/", `\`)
-}

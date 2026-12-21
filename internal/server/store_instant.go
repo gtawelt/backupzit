@@ -148,10 +148,8 @@ func (s *Store) QueueVMInstant(ctx context.Context, backupRunID, agentID int64, 
 	}
 	o = api.VMRestore{VMID: o.VMID, NewVMID: o.NewVMID, Name: o.Name, Start: true}
 	opts, _ := json.Marshal(o)
-	var id int64
-	err = s.db.QueryRow(ctx, `INSERT INTO runs(agent_id, job_id, kind, trigger, repo_url, target_id, snapshot_id, vm_restore)
-		VALUES($1,$2,'vm-instant','manual',$3,$4,$5,$6) RETURNING id`,
-		agentID, b.JobID, b.RepoURL, b.TargetID, b.SnapshotID, opts).Scan(&id)
+	id, err := insertRun(ctx, s.db, runSpec{AgentID: agentID, JobID: b.JobID, Kind: api.KindVMInstant,
+		Trigger: "manual", RepoURL: b.RepoURL, TargetID: b.TargetID, SnapshotID: b.SnapshotID, VMRestore: opts})
 	return id, err
 }
 
@@ -200,10 +198,9 @@ func (s *Store) QueueVMwareInstant(ctx context.Context, backupRunID, hostID int6
 	}
 	o = api.VMRestore{VMID: o.VMID, NewVMID: -1, Name: o.Name, Start: true, Node: o.Node}
 	opts, _ := json.Marshal(o)
-	var id int64
-	err = s.db.QueryRow(ctx, `INSERT INTO runs(agent_id, job_id, kind, trigger, repo_url, target_id, snapshot_id, vm_restore, vmware_host_id)
-		VALUES($1,$2,'vm-instant','manual',$3,$4,$5,$6,$7) RETURNING id`,
-		*h.ProxyAgentID, b.JobID, b.RepoURL, b.TargetID, b.SnapshotID, opts, h.ID).Scan(&id)
+	id, err := insertRun(ctx, s.db, runSpec{AgentID: *h.ProxyAgentID, JobID: b.JobID, Kind: api.KindVMInstant,
+		Trigger: "manual", RepoURL: b.RepoURL, TargetID: b.TargetID, SnapshotID: b.SnapshotID,
+		VMRestore: opts, VMwareHost: &h.ID})
 	return id, err
 }
 
@@ -272,10 +269,8 @@ func (s *Store) QueueInstantEnd(ctx context.Context, instantRunID int64, finish 
 		hostID = &host.ID
 	}
 	opts, _ := json.Marshal(o)
-	var id int64
-	err = s.db.QueryRow(ctx, `INSERT INTO runs(agent_id, job_id, kind, trigger, repo_url, target_id, snapshot_id, vm_restore, vmware_host_id)
-		VALUES($1,$2,$3,'manual',$4,$5,$6,$7,$8) RETURNING id`,
-		ir.AgentID, ir.JobID, kind, ir.RepoURL, ir.TargetID, ir.SnapshotID, opts, hostID).Scan(&id)
+	id, err := insertRun(ctx, s.db, runSpec{AgentID: ir.AgentID, JobID: ir.JobID, Kind: kind, Trigger: "manual",
+		RepoURL: ir.RepoURL, TargetID: ir.TargetID, SnapshotID: ir.SnapshotID, VMRestore: opts, VMwareHost: hostID})
 	return id, err
 }
 

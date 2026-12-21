@@ -12,7 +12,7 @@ scheitern.
 | **CLI** | `cmd/backupzit-agent`, `cmd/backupzit-repo` | Befehle für Admins und Skripte; arbeitet lokal auf Repository und Agent |
 | **GUI** | Web-Konsole in `internal/server` (`templates/`, `static/`, `i18n/`, `web_*.go`), `cmd/backupzit-tray`, GUI von `cmd/backupzit-recovery` | Bedienoberflächen, ohne eigene Backup-Logik |
 | **API** | `internal/api` (Protokoll Agent ↔ Server), REST `/api/v1` in `internal/server/restapi` (`openapi.json` im Server-Paket) | Die definierte Schnittstelle, über die Dienste und Oberflächen sprechen |
-| **Recovery** | `internal/recovery`, `cmd/backupzit-recovery` | Wiederherstellung von nacktem Blech aus WinPE/Live-Medium; bewusst schlank |
+| **Recovery** | `internal/recovery`, `cmd/backupzit-recovery` (Windows/WinPE), `internal/linuxrecovery`, `cmd/backupzit-recovery-linux` (Linux-System-Restore) | Wiederherstellung von nacktem Blech aus WinPE/Live-Medium; beide Frontends nutzen den gemeinsamen Storage-/Repository-Core, aber weder Konsole noch API |
 
 ## Schichten (von unten nach oben)
 
@@ -20,20 +20,24 @@ Ein Paket darf nur Pakete der eigenen oder einer tieferen Schicht importieren.
 
 | # | Schicht | Pakete |
 |---|---|---|
-| 0 | Grundlagen (kennen keine Backups) | `units`, `schedule`, `cloudflare`, `syslogsend`, `totp`, `samlcheck`, `markdown`, `fsutil`, `tlsutil`, `logfile`, `leftover`, `localipc`, `netcfg`, `agentcap`, `hypinv`, `nbd`, `vmlock`, `vss`, `winenc`, `macperm`, `launchd`, `hardened`, `trayhide`, `uilang`, `uicheck`, `imaging/ntfsresize` |
-| 1 | Speicher | `backend` (Objektspeicher), `repo` (Repository-Format) |
+| 0 | Grundlagen (kennen keine Backups) | `units`, `schedule`, `cloudflare`, `syslogsend`, `totp`, `samlcheck`, `markdown`, `fsutil`, `tlsutil`, `logfile`, `leftover`, `localipc`, `netcfg`, `agentcap`, `hypinv`, `nbd`, `vmlock`, `vss`, `winenc`, `macperm`, `launchd`, `hardened`, `trayhide`, `uilang`, `uicheck`, `imaging/ntfsresize`, `apierr` (stabile REST-Fehlercodes); dazu die reinen, UI- und speicherfreien Regeln `domain/runstate`, `domain/agentstate`, `domain/rpo`, `domain/authz` |
+| 1 | Speicher | `accesspkg` (verschlüsseltes Zugangspaket), `backend` (Objektspeicher), `repo` (Repository-Format), `storagecfg` (Abbildung gespeicherter Zugangsdaten auf Backend-Optionen) |
 | 2 | Engine | `archiver`, `restorer`, `imaging`, `diskimg`, `checker`, `runinfo`, `apfssnap`, `instantnfs`, `vmspec` (neutrale VM-Beschreibung, nutzt `repo`) |
-| 3 | Workloads | `hyperv`, `vmware`, `vmfs`, `pve`, `m365`, `mssql`, `mysqldb`, `pgsql`, `sysbackup`, `recovery`, `update` |
-| 4 | Protokoll | `api` (Drahtformat Agent ↔ Server), `anomaly` |
-| 5 | Dienste | `agent`, `server`, `server/scheduler` (reine Scheduler-Zeitlogik), `server/retention` (reine Retention-Politik: Form->`repo.RetentionPolicy`, Vergleiche; Plan-Kern bleibt in `repo`/`agent`), `server/auditchain` (reine Audit-Hash-/Kettenlogik; `AppendAudit` mit Lock/Head bleibt in `server`), `server/approvals` (reine Freigaben-Politik: `Policy`/`Expires`, Titel, `ChangeKey`, fail-closed-Lesen der fourEyes-Einstellung; Aufzeichnen/Entscheiden/Ausführen bleibt in `server`), `server/report` (reine Berichts-Periodenlogik: `ResolvePeriod`, Presets, `WeekStart`; Datenzugriff, PDF und Mail bleiben in `server`), `server/core` (Dienst-Kern: REST-DTOs, gemeinsame Fehler/Perms und reine Helfer; einziger Import der Handler, Vertrag `Store`/`Backend` — die Implementierung ist der bestehende Server-`Store` hinter einem Adapter, weil seine Typen und Methoden in 77 Server-Dateien leben), `server/restapi` (REST-Handler nur über `server/core`; das `s.api(Perm...)`-Gate bleibt im Server-Paket), `server/web` (Web-Handler der Netzwerk-, VMware- und Update-Seiten nur über `server/core` und Deps-Callbacks; Templates/Static/i18n-Embeds und das Rendern bleiben im Server-Paket) |
+| 3 | Workloads | `hyperv`, `vmware`, `vmfs`, `pve`, `m365`, `mssql`, `mysqldb`, `pgsql`, `sysbackup`, `linuxrecovery`, `recovery`, `update` |
+| 4 | Protokoll | `api` (Drahtformat Agent ↔ Server), `jobopts` (gemeinsamer Job-Optionskern), `anomaly` |
+| 5 | Dienste | `agent`, `server`, `server/scheduler` (reine Scheduler-Zeitlogik), `server/retention` (reine Retention-Politik: Form->`repo.RetentionPolicy`, Vergleiche; Plan-Kern bleibt in `repo`/`agent`), `server/auditchain` (reine Audit-Hash-/Kettenlogik; `AppendAudit` mit Lock/Head bleibt in `server`), `server/approvals` (reine Freigaben-Politik: `Policy`/`Expires`, Titel, `ChangeKey`, fail-closed-Lesen der fourEyes-Einstellung; Aufzeichnen/Entscheiden/Ausführen bleibt in `server`), `server/report` (reine Berichts-Periodenlogik: `ResolvePeriod`, Presets, `WeekStart`; Datenzugriff, PDF und Mail bleiben in `server`), `server/core` (Dienst-Kern: REST-DTOs, gemeinsame Fehler/Perms und reine Helfer; einziger Import der Handler, Vertrag `Store`/`Backend` — die Implementierung ist der bestehende Server-`Store` hinter einem Adapter, weil seine Typen und Methoden in 77 Server-Dateien leben), `server/restapi` (REST-Handler nur über `server/core`; das `s.api(Perm...)`-Gate bleibt im Server-Paket), `server/web` (Web-Handler der Netzwerk-, VMware- und Update-Seiten nur über `server/core` und Deps-Callbacks; Templates/Static/i18n-Embeds und das Rendern bleiben im Server-Paket), `server/runs` (Schreiben von Run-Zeilen: Spaltenmodell, Defaults, Insert und Einmaligkeitsprüfung; keine HTTP- oder Konfigurationslogik), `server/targets` (Storage-Zielmodell mit reinen Eigenschaften wie lokal, unveränderlich, Uploadanzahl; Datenbank und Formulare bleiben in `server`) |
 | 6 | Frontends | `cmd/*` |
 
 Zusätzliche Regeln:
 
 - `agent` und `server` kennen sich nie; sie sprechen nur über `internal/api`.
+- Die Konsole hängt nicht von `recovery` ab. Das gemeinsam verwendete Zugangspaket-Format liegt in `accesspkg`.
 - `recovery` und `cmd/backupzit-recovery` importieren keine Dienste, kein
   `api` und keine Workload-Konnektoren (WinPE-Image bleibt klein, Wiederherstellung
   hängt nicht von Server oder Hypervisor-Code ab).
+- `linuxrecovery` und `cmd/backupzit-recovery-linux` sind der eigenständige
+  Linux-System-Restore: Sie dürfen `sysbackup` verwenden, aber weder `server`,
+  `agent`, `api` noch `localipc` importieren.
 - `cmd/backupzit-server` kennt `agent` nicht, `cmd/backupzit-agent` kennt `server`
   nicht, `cmd/backupzit-tray` spricht nur über `localipc`/`api` mit dem Agent und
   nie direkt mit Repository oder Backend.
@@ -134,6 +138,46 @@ Schritten:
 
 Jeder Schritt ändert weder Repository-Format noch Verhalten und bringt seine
 Tests grün durch.
+
+## Umsetzungsstand der Architektur-Konsolidierung
+
+Die begonnenen Schritte wurden verhaltensneutral fortgesetzt:
+
+- Reine Regeln liegen in `internal/domain`: Run-Werte,
+  Agent-Präsenz, RPO, Berechtigungen/Rollen sowie Konto- und Login-Schutzregeln.
+- `internal/jobopts` besitzt den vollständigen Job-Optionskern mit Validierung,
+  Defaults, Laufzeitübertragung an Agenten und Backup-Fensterregeln; Formulare
+  und Freigaben bleiben in der Konsole.
+- `internal/storagecfg` bündelt gespeicherte Zugangsdaten, Zielvalidierung,
+  lokale Zielarten und Uploadregeln; `internal/accesspkg` besitzt das
+  `.bzaccess`-Format unabhängig von der Recovery-Ausführung.
+- `internal/recovery` enthält die gemeinsame Image-Planung (`AutoLayoutOptions`,
+  `SuggestImageLayout`, `PreferredLayoutMode`, `LayoutNeeded`). Der WinPE-Wizard
+  und der Agent-Flow verwenden sie.
+- `internal/recovery` schreibt außerdem ein hash-verkettetes JSONL-Journal für
+  Offline-Restores und Clones; WinPE und der Linux-Einstieg nutzen dieselbe
+  Append-/Verify-Funktion, ohne Konsole oder Datenbank. Bei verschlüsselten
+  Repositories wird die Kette zusätzlich mit einem aus dem Repositorieschlüssel
+  abgeleiteten HMAC authentifiziert; unkeyed-Journale bleiben als Altformat
+  lesbar, werden aber nicht still als authentifiziert akzeptiert.
+- Der Linux-Recovery-Einstieg ist eigenständig:
+  `internal/linuxrecovery` prüft Snapshots und Ziele, `cmd/backupzit-recovery-linux`
+  öffnet Zugangspakete und Repositories direkt und ruft `sysbackup.Restore` ohne
+  Konsole, Agent oder Datenbank auf. `cmd/backupzit-recovery` bleibt der
+  Windows/WinPE-Pfad; die getrennten Frontends halten `sysbackup` aus dem
+  WinPE-Binary heraus.
+- `internal/server/runs` besitzt Run-Inserts und die zentralen Statusübergänge
+  (Abschluss, Abbruch, Probe-Claim, Timeout, Korrekturen). `internal/server/targets`
+  besitzt das Target-Modell mit reinen Eigenschaften. `internal/apierr` liefert
+  stabile REST-Fehlercodes; OpenAPI-Schema-Prüfungen laufen gegen echte
+  GET-Antworten.
+
+Offen für die nächsten Scheiben bleiben: die weitere Zerlegung von Identitäts-,
+Flotten- und Storage-Datenzugriff aus `internal/server`, optional signierte Zugangspakete
+und der destruktive Linux-Restore-Lauf in
+einer Einweg-VM. Die bestehende Konsolen-API und die Datenbankschemata wurden
+durch diese Schritte nicht geändert.
+
 ## Repository-Format 2 (Associated Data)
 
 `internal/repo`: jedes versiegelte Objekt bindet Typ und Name als AES-GCM-Associated-Data.

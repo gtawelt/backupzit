@@ -15,6 +15,7 @@ import (
 
 	"github.com/max-zit/backupzit/internal/agentcap"
 	"github.com/max-zit/backupzit/internal/api"
+	runstore "github.com/max-zit/backupzit/internal/server/runs"
 )
 
 // VMware connections through the proxy agent (V-3, #51): the proxy checks
@@ -48,10 +49,9 @@ func (s *Store) queueVMwareProbe(ctx context.Context, h VMwareHost, trigger stri
 	if err != nil {
 		return 0, err
 	}
-	id, err := s.insertRunOnce(ctx, fmt.Sprintf("vmware-probe:%d", h.ID), `INSERT INTO runs(agent_id, kind, trigger, repo_url, notified, chat_notified, vmware_host_id, paths)
-		SELECT $1,'vmware-probe',$3,'',true,true,$2,'{}'
-		WHERE NOT EXISTS (SELECT 1 FROM runs WHERE vmware_host_id=$2 AND kind='vmware-probe' AND status IN ('queued','running'))
-		RETURNING id`, a.ID, h.ID, trigger)
+	id, err := s.insertRunOnceSpec(ctx, fmt.Sprintf("vmware-probe:%d", h.ID),
+		runSpec{AgentID: a.ID, Kind: api.KindVMwareProbe, Trigger: trigger, Notified: true, ChatNotify: true, VMwareHost: &h.ID},
+		runConflict{Kinds: []string{api.KindVMwareProbe}, VMwareHost: &h.ID, MatchVMwareHost: true})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, errProbeQueued
 	}
@@ -103,11 +103,8 @@ func (s *Store) applyVMwareProbe(ctx context.Context, run Run, res api.RunResult
 // storage connection test (#63): it takes a few seconds and must not wait
 // for hours behind a long backup.
 func (s *Store) claimProbe(ctx context.Context, agentID int64) (*Run, error) {
-	var id int64
-	err := s.db.QueryRow(ctx, `UPDATE runs SET status='running', started_at=now()
-		WHERE id = (SELECT id FROM runs WHERE agent_id=$1 AND status='queued' AND kind IN ('vmware-probe','target-test') ORDER BY queued_at LIMIT 1 FOR UPDATE SKIP LOCKED)
-		RETURNING id`, agentID).Scan(&id)
-	if errors.Is(err, pgx.ErrNoRows) {
+	id, found, err := runstore.ClaimProbe(ctx, s.db, agentID)
+	if !found && err == nil {
 		return nil, nil
 	}
 	if err != nil {
@@ -224,10 +221,8 @@ func (s *Server) createVMwareViaProxy(w http.ResponseWriter, r *http.Request, h 
 // key of address (no VMware host record yet: the run's paths carry the
 // address).
 func (s *Store) queueFingerprintProbe(ctx context.Context, agentID int64, address string) (int64, error) {
-	var id int64
-	err := s.db.QueryRow(ctx, `INSERT INTO runs(agent_id, kind, trigger, repo_url, notified, chat_notified, paths)
-		VALUES($1,'vmware-probe','manual','',true,true,$2) RETURNING id`, agentID, []string{fingerprintProbe, address}).Scan(&id)
-	return id, err
+	return insertRun(ctx, s.db, runSpec{AgentID: agentID, Kind: api.KindVMwareProbe, Trigger: "manual",
+		Paths: []string{fingerprintProbe, address}, Notified: true, ChatNotify: true})
 }
 
 // fingerprintProbe marks a probe run that only reads fingerprints.

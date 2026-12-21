@@ -67,11 +67,11 @@ func TestLoginGuard(t *testing.T) {
 
 	// Settings.
 	x := defaultLoginProtection
-	if x.Validate() != nil || x.blockFor(1) != 30*time.Minute || x.blockFor(3) != 2*time.Hour || x.blockFor(20) != maxBlock {
+	if x.Validate() != nil || x.BlockFor(1) != 30*time.Minute || x.BlockFor(3) != 2*time.Hour || x.BlockFor(20) != maxBlock {
 		t.Error("progressive blocks wrong")
 	}
 	x.Progressive = false
-	if x.blockFor(5) != 30*time.Minute {
+	if x.BlockFor(5) != 30*time.Minute {
 		t.Error("non-progressive block grows")
 	}
 	for _, bad := range []LoginProtection{

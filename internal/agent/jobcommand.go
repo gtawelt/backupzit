@@ -83,7 +83,7 @@ func commandOutput(out []byte) []string {
 	if s == "" {
 		return nil
 	}
-	return []string{"command output: " + s}
+	return []string{api.CommandOutputPrefix + s}
 }
 
 // commandResult reports a command's outcome and output to the console, so

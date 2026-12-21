@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/max-zit/backupzit/internal/accesspkg"
 	"github.com/max-zit/backupzit/internal/api"
-	"github.com/max-zit/backupzit/internal/recovery"
 	"github.com/max-zit/backupzit/internal/server"
 )
 
@@ -154,10 +154,10 @@ func TestAccessPackageCreate(t *testing.T) {
 
 	const pass = "Zgrada na Dorćolu 1934"
 	code, h, body := post(pass, "")
-	if code != 200 || !strings.Contains(h.Get("Content-Disposition"), recovery.AccessPackageExt) {
+	if code != 200 || !strings.Contains(h.Get("Content-Disposition"), accesspkg.AccessPackageExt) {
 		t.Fatalf("create: %d %q", code, h.Get("Content-Disposition"))
 	}
-	p, err := recovery.OpenAccessPackage([]byte(body), pass)
+	p, err := accesspkg.OpenAccessPackage([]byte(body), pass)
 	if err != nil {
 		t.Fatal(err)
 	}

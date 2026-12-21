@@ -7,6 +7,7 @@ import (
 
 	"strings"
 
+	"github.com/max-zit/backupzit/internal/domain/authz"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -99,7 +100,7 @@ func hashNewPassword(password string) (string, error) {
 // checkNewUser validates a user to create, before it is requested.
 func (s *Store) checkNewUser(ctx context.Context, u *User, password string) (string, error) {
 	u.Username = strings.TrimSpace(u.Username)
-	if !validUsername.MatchString(u.Username) {
+	if !authz.ValidUsername(u.Username) {
 		return "", errors.New("username may contain letters, digits, '.', '_', '-' and '@' (max. 64)")
 	}
 	if _, ok := roleByKey(u.Role); !ok {

@@ -517,10 +517,10 @@ func insertImportedRuns(ctx context.Context, tx pgx.Tx, agentID, targetID int64,
 			if paths == nil {
 				paths = []string{}
 			}
-			if _, err := tx.Exec(ctx, `INSERT INTO runs(agent_id, job_name, kind, status, trigger, repo_url, target_id, paths, snapshot_id,
-					queued_at, started_at, finished_at, stats, errors, message, details)
-				VALUES($1,$2,$3,$4,'imported',$5,$6,$7,$8,$9,$9,$10,$11,$12,$13,$14)`,
-				agentID, g.name, kind, status, url, targetID, paths, sn.ID.String(), sn.Time, sn.Time.Add(sn.Stats.Duration), stats, errs, msg, det); err != nil {
+			if err := insertImportedRun(ctx, tx, importedRunRow{AgentID: agentID, TargetID: targetID,
+				JobName: g.name, Kind: kind, Status: status, RepoURL: url, Paths: paths, SnapshotID: sn.ID.String(),
+				At: sn.Time, FinishedAt: sn.Time.Add(sn.Stats.Duration), Stats: stats, Details: det,
+				Errors: errs, Message: msg}); err != nil {
 				return 0, err
 			}
 			added++

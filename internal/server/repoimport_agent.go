@@ -22,7 +22,7 @@ import (
 // search the storage (a repo-scan run) and shows what it found.
 
 // localTarget: a disk of an agent's computer.
-func localTarget(t Target) bool { return t.Kind == "local" || t.Kind == "usb" }
+func localTarget(t Target) bool { return t.Local() }
 
 // agentSearched: Find backups on t runs on an agent, since the console
 // cannot reach the storage.
@@ -41,9 +41,8 @@ func (s *Store) QueueRepoScan(ctx context.Context, t Target, agentID int64) (int
 	if !localTarget(t) && agentOlder(a, agentcap.TargetTest) {
 		return 0, textError{"the agent on %s (%s) cannot search network storage yet; update it to %s or newer", []any{a.Hostname, a.Version, agentcap.TargetTest}}
 	}
-	var id int64
-	err = s.db.QueryRow(ctx, `INSERT INTO runs(agent_id, kind, trigger, repo_url, target_id, notified) VALUES($1,'repo-scan','manual','',$2,true) RETURNING id`,
-		agentID, t.ID).Scan(&id)
+	id, err := insertRun(ctx, s.db, runSpec{AgentID: agentID, Kind: api.KindRepoScan, Trigger: "manual",
+		TargetID: &t.ID, Notified: true})
 	return id, err
 }
 

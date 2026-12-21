@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/max-zit/backupzit/internal/accesspkg"
 	"golang.org/x/sys/windows/registry"
 )
 
@@ -30,7 +31,7 @@ func BootMediumPaths() []string {
 		}
 		_ = k.Close()
 	}
-	for _, root := range DriveRoots() {
+	for _, root := range accesspkg.DriveRoots() {
 		for _, f := range []string{`sources\boot.wim`, `backupzit\recovery.json`} {
 			if _, err := os.Stat(filepath.Join(root, f)); err == nil {
 				add(root)

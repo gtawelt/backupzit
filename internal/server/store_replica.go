@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/max-zit/backupzit/internal/api"
+	"github.com/max-zit/backupzit/internal/domain/runstate"
 	"github.com/max-zit/backupzit/internal/hypinv"
 	"github.com/max-zit/backupzit/internal/pve"
 )
@@ -154,11 +155,10 @@ func (s *Store) QueueReplica(ctx context.Context, backup Run) (int64, error) {
 	if err := s.refuseUserMode(ctx, j.Options.ReplicaAgentID, api.KindVMReplica); err != nil {
 		return 0, err
 	}
-	var id int64
-	err = s.db.QueryRow(ctx, `INSERT INTO runs(agent_id, job_id, kind, trigger, repo_url, target_id, snapshot_id)
-		SELECT $1,$2,'vm-replica','after-backup',$3,$4,$5
-		WHERE NOT EXISTS (SELECT 1 FROM runs WHERE job_id=$2 AND kind='vm-replica' AND status='queued')
-		RETURNING id`, j.Options.ReplicaAgentID, j.ID, backup.RepoURL, backup.TargetID, backup.SnapshotID).Scan(&id)
+	id, err := s.insertRunOnceSpec(ctx, fmt.Sprintf("vm-replica:%d", j.ID),
+		runSpec{AgentID: j.Options.ReplicaAgentID, JobID: &j.ID, Kind: api.KindVMReplica, Trigger: "after-backup",
+			RepoURL: backup.RepoURL, TargetID: backup.TargetID, SnapshotID: backup.SnapshotID},
+		runConflict{JobID: &j.ID, Kinds: []string{api.KindVMReplica}, Statuses: []string{runstate.StatusQueued}})
 	if errors.Is(err, pgx.ErrNoRows) {
 		// One is already waiting: let it replicate the newest backup.
 		_, err = s.db.Exec(ctx, `UPDATE runs SET snapshot_id=$2, repo_url=$3, target_id=$4 WHERE job_id=$1 AND kind='vm-replica' AND status='queued'`,
@@ -200,9 +200,8 @@ func (s *Store) QueueReplicaStart(ctx context.Context, jobID int64, vmid int) (i
 		return 0, err
 	}
 	opts, _ := json.Marshal(api.ReplicaRun{Guests: []api.ReplicaState{{VMID: vmid, ReplicaVMID: rep.ReplicaVMID}}})
-	var id int64
-	err = s.db.QueryRow(ctx, `INSERT INTO runs(agent_id, job_id, kind, trigger, repo_url, vm_restore) VALUES($1,$2,'vm-replica-start','manual','',$3) RETURNING id`,
-		agentID, jobID, opts).Scan(&id)
+	id, err := insertRun(ctx, s.db, runSpec{AgentID: agentID, JobID: &jobID, Kind: api.KindVMReplicaStart,
+		Trigger: "manual", VMRestore: opts})
 	return id, err
 }
 

@@ -816,11 +816,7 @@ func trimResult(res api.RunResult) api.RunResult {
 // is written to a temporary file for the SFTP client; cleanup removes it
 // once the storage is closed.
 func backendOptions(rs api.Repository) (opts backend.Options, cleanup func(), err error) {
-	opts = backend.Options{SFTPPassword: rs.SFTPPassword, SFTPHostKey: rs.SFTPHostKey,
-		S3AccessKey: rs.S3AccessKey, S3SecretKey: rs.S3SecretKey, S3Region: rs.S3Region, S3LockDays: rs.S3LockDays,
-		SMBPassword: rs.SMBPassword, SMBDomain: rs.SMBDomain,
-		HardenedKey: rs.HardenedKey, HardenedFingerprint: rs.HardenedFingerprint,
-		AzureKey: rs.AzureKey, AzureSAS: rs.AzureSAS, Uploads: rs.Uploads}
+	opts = rs.StorageCredentials().Options()
 	cleanup = func() {}
 	if rs.SFTPKey != "" {
 		f, err := os.CreateTemp("", "bz-key-*")

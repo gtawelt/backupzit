@@ -157,13 +157,7 @@ func (c *repoCache) repo(ctx context.Context, t Target, url string) (*repo.Repos
 	key := url
 	// The repository is used for many requests; do not tie it to one.
 	open := func() (backend.Backend, error) {
-		return backend.Open(context.WithoutCancel(ctx), url, backend.Options{
-			SFTPPassword: t.SFTPPassword, SFTPKeyFile: "", SFTPHostKey: t.SFTPHostKey,
-			S3AccessKey: t.S3AccessKey, S3SecretKey: t.S3SecretKey, S3Region: t.S3Region, S3LockDays: t.S3LockDays,
-			SMBPassword: t.SMBPassword, SMBDomain: t.SMBDomain,
-			HardenedKey: t.HardenedKey, HardenedFingerprint: t.HardenedFingerprint,
-			AzureKey: t.AzureKey, AzureSAS: t.AzureSAS, Uploads: t.Uploads,
-		})
+		return backend.Open(context.WithoutCancel(ctx), url, consoleBackendOptions(t))
 	}
 	// Storage reachable by agents only is read through an agent (#63), under
 	// a key of its own: a repository cached from before the target was
@@ -418,10 +412,9 @@ func (s *Store) QueueImageFileRestore(ctx context.Context, backupRunID, agentID 
 			return 0, errAgentConfig
 		}
 	}
-	var id int64
-	err = s.db.QueryRow(ctx, `INSERT INTO runs(agent_id, job_id, kind, trigger, repo_url, target_id, snapshot_id, paths, restore_target, image_partitions)
-		VALUES($1,$2,'image-file-restore','manual',$3,$4,$5,$6,$7,$8) RETURNING id`,
-		agentID, b.JobID, b.RepoURL, b.TargetID, b.SnapshotID, clean, target, []int{part}).Scan(&id)
+	id, err := insertRun(ctx, s.db, runSpec{AgentID: agentID, JobID: b.JobID, Kind: api.KindImageFileRestore,
+		Trigger: "manual", RepoURL: b.RepoURL, TargetID: b.TargetID, SnapshotID: b.SnapshotID,
+		Paths: clean, RestoreTarget: target, ImagePartitions: []int{part}})
 	return id, err
 }
 

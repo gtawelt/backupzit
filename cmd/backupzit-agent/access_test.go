@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/max-zit/backupzit/internal/accesspkg"
 	"github.com/max-zit/backupzit/internal/backend"
-	"github.com/max-zit/backupzit/internal/recovery"
 	"github.com/max-zit/backupzit/internal/repo"
 )
 
@@ -33,10 +33,10 @@ func TestAccessCreate(t *testing.T) {
 	out := filepath.Join(outDir, "stick")
 	args := []string{"--repo", dir, "--password", "repo-pw", "--out", out}
 	t.Setenv("BACKUPZIT_ACCESS_PASSPHRASE", "aaaaaaaaaaaaaaaaaaaaaaaa")
-	if err := cmdAccessCreate(ctx, args); !errors.Is(err, recovery.ErrPassphrasePredictable) {
+	if err := cmdAccessCreate(ctx, args); !errors.Is(err, accesspkg.ErrPassphrasePredictable) {
 		t.Fatalf("weak passphrase: %v", err)
 	}
-	if _, err := os.Stat(out + recovery.AccessPackageExt); !os.IsNotExist(err) {
+	if _, err := os.Stat(out + accesspkg.AccessPackageExt); !os.IsNotExist(err) {
 		t.Fatal("package written with a weak passphrase")
 	}
 
@@ -49,11 +49,11 @@ func TestAccessCreate(t *testing.T) {
 	if err := cmdAccessCreate(ctx, args); err != nil {
 		t.Fatal(err)
 	}
-	b, err := recovery.ReadAccessPackageFile(out + recovery.AccessPackageExt)
+	b, err := accesspkg.ReadAccessPackageFile(out + accesspkg.AccessPackageExt)
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := recovery.OpenAccessPackage(b, pass)
+	p, err := accesspkg.OpenAccessPackage(b, pass)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -42,6 +42,9 @@ func TestAPIMore(t *testing.T) {
 
 	view := apiToken(t, admin, "viewer")
 	op := apiToken(t, admin, "operator")
+	for _, path := range []string{"/api/v1/status", "/api/v1/agents", "/api/v1/jobs", "/api/v1/runs", "/api/v1/targets", "/api/v1/storage", "/api/v1/zit/info"} {
+		assertAPIResponseMatchesSchema(t, e, view, path)
+	}
 	if code, body := apiCall(t, e, view, "GET", fmt.Sprintf("/api/v1/agents/%d", agents[0].ID)); code != 200 || !strings.Contains(body, `"online":true`) {
 		t.Errorf("agent: %d %s", code, body)
 	}

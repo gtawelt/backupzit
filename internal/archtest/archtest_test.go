@@ -30,7 +30,7 @@ const (
 )
 
 var layerOf = map[string]int{
-	"agentcap": lFoundation, "fsutil": lFoundation, "hardened": lFoundation,
+	"agentcap": lFoundation, "apierr": lFoundation, "fsutil": lFoundation, "hardened": lFoundation,
 	"hypinv": lFoundation, "launchd": lFoundation, "leftover": lFoundation,
 	"localipc": lFoundation, "logfile": lFoundation, "macperm": lFoundation,
 	"nbd": lFoundation, "netcfg": lFoundation, "tlsutil": lFoundation,
@@ -38,8 +38,10 @@ var layerOf = map[string]int{
 	"uicheck":  lFoundation, "uilang": lFoundation, "units": lFoundation,
 	"vmlock": lFoundation, "vss": lFoundation, "winenc": lFoundation,
 	"imaging/ntfsresize": lFoundation, "schedule": lFoundation, "cloudflare": lFoundation, "syslogsend": lFoundation, "totp": lFoundation, "samlcheck": lFoundation, "markdown": lFoundation, "uilang/uilangtest": lFoundation,
+	"domain/agentstate": lFoundation, "domain/authz": lFoundation,
+	"domain/rpo": lFoundation, "domain/runstate": lFoundation,
 
-	"backend": lStorage, "repo": lStorage,
+	"accesspkg": lStorage, "backend": lStorage, "repo": lStorage, "storagecfg": lStorage,
 	"vmspec": lEngine,
 
 	"apfssnap": lEngine, "archiver": lEngine, "checker": lEngine,
@@ -48,12 +50,12 @@ var layerOf = map[string]int{
 
 	"hyperv": lWorkload, "m365": lWorkload, "mssql": lWorkload,
 	"mysqldb": lWorkload, "pgsql": lWorkload, "pve": lWorkload,
-	"recovery": lWorkload, "sysbackup": lWorkload, "update": lWorkload,
+	"linuxrecovery": lWorkload, "recovery": lWorkload, "sysbackup": lWorkload, "update": lWorkload,
 	"vmfs": lWorkload, "vmware": lWorkload,
 
-	"api": lProtocol, "anomaly": lProtocol,
+	"api": lProtocol, "anomaly": lProtocol, "jobopts": lProtocol,
 
-	"agent": lService, "server": lService, "server/scheduler": lService, "server/retention": lService, "server/auditchain": lService, "server/approvals": lService, "server/report": lService, "server/core": lService, "server/restapi": lService, "server/web": lService,
+	"agent": lService, "server": lService, "server/scheduler": lService, "server/retention": lService, "server/auditchain": lService, "server/approvals": lService, "server/report": lService, "server/core": lService, "server/restapi": lService, "server/web": lService, "server/runs": lService, "server/targets": lService,
 
 	// Test helpers and end-to-end tests may reach across layers.
 	"testutil": -1, "e2e": -1,
@@ -65,7 +67,7 @@ var layerOf = map[string]int{
 var forbidden = map[string][]string{
 	// The two services never know each other: they talk through internal/api.
 	"internal/agent":  {"internal/server"},
-	"internal/server": {"internal/agent"},
+	"internal/server": {"internal/agent", "internal/recovery"},
 	// The REST handlers reach the data only through the service core
 	// (D-11): no server (except the core itself), repo or backend imports.
 	// The core itself never imports the server package.
@@ -82,6 +84,10 @@ var forbidden = map[string][]string{
 		"internal/hyperv", "internal/vmware", "internal/pve", "internal/vmfs",
 		"internal/m365", "internal/mssql", "internal/mysqldb", "internal/pgsql",
 		"internal/sysbackup"},
+	// The Linux recovery frontend is also standalone: it may use the Linux
+	// system engine, but never a console, agent protocol or local IPC.
+	"internal/linuxrecovery":       {"internal/agent", "internal/server", "internal/api", "internal/localipc"},
+	"cmd/backupzit-recovery-linux": {"internal/agent", "internal/server", "internal/api", "internal/localipc"},
 	// Each front end only talks to its own service.
 	"cmd/backupzit-server": {"internal/agent"},
 	"cmd/backupzit-agent":  {"internal/server"},
@@ -95,11 +101,12 @@ var forbidden = map[string][]string{
 // baseline); every extraction that moves logic out of a cmd package must
 // remove the entries it makes unused, and a new import fails TestLayering.
 var cmdAllowed = map[string][]string{
-	"cmd/backupzit-agent":    {"internal/agent", "internal/api", "internal/archiver", "internal/backend", "internal/checker", "internal/hardened", "internal/hyperv", "internal/imaging", "internal/imaging/ntfsresize", "internal/launchd", "internal/leftover", "internal/localipc", "internal/logfile", "internal/mssql", "internal/mysqldb", "internal/nbd", "internal/pgsql", "internal/pve", "internal/recovery", "internal/repo", "internal/restorer", "internal/sysbackup", "internal/trayhide", "internal/uilang", "internal/units", "internal/vmfs", "internal/vmware"},
-	"cmd/backupzit-recovery": {"internal/backend", "internal/imaging", "internal/recovery", "internal/repo", "internal/uilang", "internal/units", "internal/winenc"},
-	"cmd/backupzit-repo":     {"internal/hardened", "internal/tlsutil"},
-	"cmd/backupzit-server":   {"internal/backend", "internal/logfile", "internal/netcfg", "internal/repo", "internal/server", "internal/tlsutil", "internal/update"},
-	"cmd/backupzit-tray":     {"internal/api", "internal/localipc", "internal/macperm", "internal/trayhide", "internal/units"},
+	"cmd/backupzit-agent":          {"internal/accesspkg", "internal/agent", "internal/api", "internal/archiver", "internal/backend", "internal/checker", "internal/hardened", "internal/hyperv", "internal/imaging", "internal/imaging/ntfsresize", "internal/launchd", "internal/leftover", "internal/localipc", "internal/logfile", "internal/mssql", "internal/mysqldb", "internal/nbd", "internal/pgsql", "internal/pve", "internal/recovery", "internal/repo", "internal/restorer", "internal/sysbackup", "internal/trayhide", "internal/uilang", "internal/units", "internal/vmfs", "internal/vmware"},
+	"cmd/backupzit-recovery":       {"internal/accesspkg", "internal/backend", "internal/imaging", "internal/recovery", "internal/repo", "internal/uilang", "internal/units", "internal/winenc"},
+	"cmd/backupzit-recovery-linux": {"internal/accesspkg", "internal/linuxrecovery", "internal/recovery", "internal/repo", "internal/restorer", "internal/sysbackup", "internal/units"},
+	"cmd/backupzit-repo":           {"internal/hardened", "internal/tlsutil"},
+	"cmd/backupzit-server":         {"internal/backend", "internal/logfile", "internal/netcfg", "internal/repo", "internal/server", "internal/tlsutil", "internal/update"},
+	"cmd/backupzit-tray":           {"internal/api", "internal/localipc", "internal/macperm", "internal/trayhide", "internal/units"},
 	// The icon generator imports no internal package at all.
 	"cmd/backupzit-tray/icons": {},
 }

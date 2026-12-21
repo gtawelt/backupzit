@@ -2,67 +2,20 @@ package server
 
 import (
 	"context"
-	"errors"
 	"net/http"
-	"strconv"
-	"strings"
 
-	"github.com/max-zit/backupzit/internal/backend"
+	"github.com/max-zit/backupzit/internal/storagecfg"
 )
 
-// objectStore tells whether a target kind takes several uploads at once
-// whose count the user may set (Target.Uploads).
-func objectStore(kind string) bool { return kind == "s3" || kind == "azure" }
+var errUploadsRange = storagecfg.ErrUploadsRange
+var errUploadsKind = storagecfg.ErrUploadsKind
 
-// errUploadsRange names backend.MaxUploads (checked by a test).
-var errUploadsRange = errors.New("uploads at once must be 2 to 16")
-
-// errUploadsKind: SFTP, SMB, local and USB disks take uploads one after
-// another; a hardened repository has its own count.
-var errUploadsKind = errors.New("the upload count is set on S3 and Azure storage only")
-
-// checkUploads validates the upload count of a target of that kind: 0 or
-// the default count mean "default".
 func checkUploads(kind string, n int) (int, error) {
-	if !objectStore(kind) {
-		return 0, nil
-	}
-	if n == 1 || n < 0 || n > backend.MaxUploads {
-		return 0, errUploadsRange
-	}
-	if n == defaultUploads {
-		return 0, nil
-	}
-	return n, nil
+	return storagecfg.CheckUploads(kind, n)
 }
 
-// defaultUploads is what an object store target uses when it sets nothing.
-const defaultUploads = 4
-
-// UploadCount is the upload count the target uses (storage list, API):
-// its own on S3 and Azure, 4 on a hardened repository and 2 on SFTP, SMB,
-// local and USB disks (backend.UploadConcurrency).
-func (t Target) UploadCount() int {
-	switch {
-	case objectStore(t.Kind) && t.Uploads > 0:
-		return t.Uploads
-	case objectStore(t.Kind) || t.Kind == "hardened":
-		return defaultUploads
-	}
-	return 2
-}
-
-// parseUploads reads an upload count field; empty means the default.
 func parseUploads(v string) (int, error) {
-	v = strings.TrimSpace(v)
-	if v == "" {
-		return 0, nil
-	}
-	n, err := strconv.Atoi(v)
-	if err != nil || n < 2 {
-		return 0, errUploadsRange
-	}
-	return n, nil
+	return storagecfg.ParseUploads(v)
 }
 
 // SetTargetUploads changes the upload count of an S3 or Azure target. The
@@ -72,7 +25,7 @@ func (s *Store) SetTargetUploads(ctx context.Context, id int64, n int) error {
 	if err != nil {
 		return err
 	}
-	if !objectStore(t.Kind) {
+	if !storagecfg.ObjectStore(t.Kind) {
 		return errUploadsKind
 	}
 	if n, err = checkUploads(t.Kind, n); err != nil {

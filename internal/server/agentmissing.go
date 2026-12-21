@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/max-zit/backupzit/internal/domain/agentstate"
 )
 
 // Agents that are not always on (#84). An agent that has not contacted the
@@ -20,38 +22,27 @@ import (
 // backups.
 
 const (
-	defaultMissingAfter = 15 * time.Minute
-	missingNever        = -1
-	maxMissingHours     = 720
-	maxMissingDays      = 365
+	missingNever    = -1
+	maxMissingHours = 720
+	maxMissingDays  = 365
 )
 
 // MissingThreshold is how long the agent may go without contact before it
 // counts as missing; 0 for never. Recovery agents never count: they exist
 // for one restore and are removed automatically.
 func (a Agent) MissingThreshold() time.Duration {
-	switch {
-	case a.MissingAfter < 0 || a.Recovery:
-		return 0
-	case a.MissingAfter == 0:
-		return defaultMissingAfter
-	}
-	return time.Duration(a.MissingAfter) * time.Minute
+	return agentstate.MissingThreshold(a.MissingAfter, a.Recovery)
 }
 
 // AlwaysOn reports whether the agent counts as missing after the default 15
 // minutes (the label always_on of the agent metrics): false for an agent
 // with a threshold of hours, days or never, and for recovery agents.
-func (a Agent) AlwaysOn() bool { return a.MissingAfter == 0 && !a.Recovery }
+func (a Agent) AlwaysOn() bool { return agentstate.AlwaysOn(a.MissingAfter, a.Recovery) }
 
 // Missing reports whether the agent counts as missing at now: not seen for
 // longer than its threshold.
 func (a Agent) Missing(now time.Time) bool {
-	d := a.MissingThreshold()
-	if d == 0 {
-		return false
-	}
-	return a.LastSeen == nil || now.Sub(*a.LastSeen) > d
+	return agentstate.Missing(a.LastSeen, a.MissingAfter, a.Recovery, now)
 }
 
 // MissingUnit is the choice the agent page shows: default, hours, days or

@@ -11,6 +11,7 @@ import (
 
 	"github.com/max-zit/backupzit/internal/backend"
 	"github.com/max-zit/backupzit/internal/repo"
+	"github.com/max-zit/backupzit/internal/storagecfg"
 )
 
 // Deleting a repository without restore points (#130 V4): the Storage
@@ -87,12 +88,19 @@ func (s *Server) emptyRepoRefusal(ctx context.Context, t Target, url string) err
 // consoleBackendOptions are the options the console opens t's storage
 // with (targets with SSH key sign-in are not opened this way).
 func consoleBackendOptions(t Target) backend.Options {
-	return backend.Options{
-		SFTPPassword: t.SFTPPassword, SFTPHostKey: t.SFTPHostKey,
+	return targetStorageCredentials(t).Options()
+}
+
+// targetStorageCredentials maps the target's stored credentials to the
+// shared storage form. Operation-specific options stay with the caller.
+func targetStorageCredentials(t Target) storagecfg.Credentials {
+	return storagecfg.Credentials{
+		SFTPPassword: t.SFTPPassword, SFTPKey: t.SFTPKey, SFTPHostKey: t.SFTPHostKey,
 		S3AccessKey: t.S3AccessKey, S3SecretKey: t.S3SecretKey, S3Region: t.S3Region, S3LockDays: t.S3LockDays,
 		SMBPassword: t.SMBPassword, SMBDomain: t.SMBDomain,
+		AzureKey: t.AzureKey, AzureSAS: t.AzureSAS,
 		HardenedKey: t.HardenedKey, HardenedFingerprint: t.HardenedFingerprint,
-		AzureKey: t.AzureKey, AzureSAS: t.AzureSAS, Uploads: t.Uploads,
+		Uploads: t.Uploads,
 	}
 }
 

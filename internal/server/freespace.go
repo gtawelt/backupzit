@@ -45,13 +45,7 @@ func FreeUnusedSpace(ctx context.Context, store *Store, agentID int64, dryRun, r
 			say(fmt.Sprintf("%s: skipped, reachable by agents only", x.URL))
 			continue
 		}
-		be, err := backend.Open(ctx, x.URL, backend.Options{
-			SFTPPassword: t.SFTPPassword, SFTPHostKey: t.SFTPHostKey,
-			S3AccessKey: t.S3AccessKey, S3SecretKey: t.S3SecretKey, S3Region: t.S3Region, S3LockDays: t.S3LockDays,
-			SMBPassword: t.SMBPassword, SMBDomain: t.SMBDomain,
-			HardenedKey: t.HardenedKey, HardenedFingerprint: t.HardenedFingerprint,
-			AzureKey: t.AzureKey, AzureSAS: t.AzureSAS, Uploads: t.Uploads,
-		})
+		be, err := backend.Open(ctx, x.URL, consoleBackendOptions(t))
 		if err != nil {
 			return fmt.Errorf("%s: %w", x.URL, err)
 		}

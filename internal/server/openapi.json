@@ -175,11 +175,16 @@
       },
       "Error": {
         "properties": {
+          "code": {
+            "description": "Stable machine-readable error code; the human-readable error text may change.",
+            "type": "string"
+          },
           "error": {
             "type": "string"
           }
         },
         "required": [
+          "code",
           "error"
         ],
         "type": "object"

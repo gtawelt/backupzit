@@ -189,20 +189,19 @@ func (s *Store) queueVMwareParts(ctx context.Context, j Job, repoURL string, tar
 		if excludes == nil {
 			excludes = []string{}
 		}
+		spec := runSpec{AgentID: p.agentID, JobID: &j.ID, Kind: api.KindVMBackup, Trigger: trigger, RepoURL: repoURL,
+			TargetID: &targetID, Paths: p.paths, Excludes: excludes, VMwareHost: j.VMwareHostID, Part: partTag(p.agentID)}
 		var id int64
 		if i == 0 {
-			err = tx.QueryRow(ctx, `INSERT INTO runs(agent_id, job_id, kind, trigger, repo_url, target_id, paths, excludes, vmware_host_id, part)
-				SELECT $1,$2,'vm-backup',$3,$4,$5,$6,$7,$8,$9
-				WHERE NOT EXISTS (SELECT 1 FROM runs WHERE job_id=$2 AND kind IN ('backup','image-backup','vm-backup','system-backup','sql-backup','sql-log') AND status IN ('queued','running'))
-				RETURNING id`, p.agentID, j.ID, trigger, repoURL, targetID, p.paths, excludes, j.VMwareHostID, partTag(p.agentID)).Scan(&id)
+			id, err = insertRunOnceInTx(ctx, tx, spec, runConflict{JobID: &j.ID,
+				Kinds: []string{api.KindBackup, api.KindImageBackup, api.KindVMBackup, api.KindSystemBackup, api.KindSQLBackup, api.KindSQLLog}})
 			if errors.Is(err, pgx.ErrNoRows) {
 				return 0, ErrRunActive
 			}
 			first = id
 		} else {
-			err = tx.QueryRow(ctx, `INSERT INTO runs(agent_id, job_id, kind, trigger, repo_url, target_id, paths, excludes, vmware_host_id, part, batch)
-				VALUES($1,$2,'vm-backup',$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
-				p.agentID, j.ID, trigger, repoURL, targetID, p.paths, excludes, j.VMwareHostID, partTag(p.agentID), first).Scan(&id)
+			spec.Batch = &first
+			id, err = insertRun(ctx, tx, spec)
 		}
 		if err != nil {
 			return 0, err
@@ -415,19 +414,18 @@ func (s *Store) queueCopyParts(ctx context.Context, j Job, trigger, repo string,
 	}
 	var first int64
 	for i, part := range parts {
+		spec := runSpec{AgentID: j.AgentID, JobID: &j.ID, Kind: api.KindCopy, Trigger: trigger, RepoURL: repo,
+			TargetID: &targetID, SourceTarget: &srcTargetID, SourceRepoURL: srcRepo, Part: part}
 		var id int64
 		if i == 0 {
-			err = tx.QueryRow(ctx, `INSERT INTO runs(agent_id, job_id, kind, trigger, repo_url, target_id, source_target_id, source_repo_url, part)
-				SELECT $1,$2,'copy',$3,$4,$5,$6,$7,$8
-				WHERE NOT EXISTS (SELECT 1 FROM runs WHERE job_id=$2 AND kind='copy' AND status IN ('queued','running'))
-				RETURNING id`, j.AgentID, j.ID, trigger, repo, targetID, srcTargetID, srcRepo, part).Scan(&id)
+			id, err = insertRunOnceInTx(ctx, tx, spec, runConflict{JobID: &j.ID, Kinds: []string{api.KindCopy}})
 			if errors.Is(err, pgx.ErrNoRows) {
 				return 0, ErrRunActive
 			}
 			first = id
 		} else {
-			err = tx.QueryRow(ctx, `INSERT INTO runs(agent_id, job_id, kind, trigger, repo_url, target_id, source_target_id, source_repo_url, part, batch)
-				VALUES($1,$2,'copy',$3,$4,$5,$6,$7,$8,$9) RETURNING id`, j.AgentID, j.ID, trigger, repo, targetID, srcTargetID, srcRepo, part, first).Scan(&id)
+			spec.Batch = &first
+			id, err = insertRun(ctx, tx, spec)
 		}
 		if err != nil {
 			return 0, err

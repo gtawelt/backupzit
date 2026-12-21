@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/jackc/pgx/v5"
+	runstore "github.com/max-zit/backupzit/internal/server/runs"
 )
 
 // Cancelling runs: a queued run fails at once; a running run is marked and
@@ -28,24 +28,22 @@ var errNotCancellable = errors.New("the run has already finished")
 // the run was still waiting (and so is finished now).
 func (s *Store) CancelRun(ctx context.Context, id int64, by, reason string) (queued bool, err error) {
 	// A cancel by a user sends no failure alert; the time limit does.
-	ct, err := s.db.Exec(ctx, `UPDATE runs SET status=CASE WHEN $3<>'' THEN 'cancelled' ELSE 'failed' END, finished_at=now(), message=$2, cancel_reason=$2, cancel_by=$3, cancel_at=now(), notified=($3<>'')
-		WHERE id=$1 AND status='queued'`, id, reason, by)
+	queued, err = runstore.CancelQueued(ctx, s.db, id, by, reason)
 	if err != nil {
 		return false, err
 	}
-	if ct.RowsAffected() == 1 {
+	if queued {
 		// A cancelled uninstall ends the pending removal of its agent: the
 		// remove page no longer says the agent is uninstalling itself
 		// (0.72 review R2 observation).
 		_, _ = s.db.Exec(ctx, `DELETE FROM agent_removals WHERE run_id=$1`, id)
 		return true, nil
 	}
-	ct, err = s.db.Exec(ctx, `UPDATE runs SET cancel_reason=$2, cancel_by=$3, cancel_at=now()
-		WHERE id=$1 AND status='running' AND kind<>'agent-update' AND cancel_reason IS NULL`, id, reason, by)
+	requested, err := runstore.RequestCancelRunning(ctx, s.db, id, by, reason)
 	if err != nil {
 		return false, err
 	}
-	if ct.RowsAffected() == 0 {
+	if !requested {
 		var status, kind string
 		if err := s.db.QueryRow(ctx, `SELECT status, kind FROM runs WHERE id=$1`, id).Scan(&status, &kind); err != nil {
 			return false, notFound(err)
@@ -119,13 +117,10 @@ func (s *Store) enforceTimeLimits(ctx context.Context, now time.Time) ([]Run, er
 	}
 	// The agent did not stop the run (it may hang in an operation that
 	// cannot be interrupted): fail it so the job can run again.
-	rows, err = s.db.Query(ctx, `UPDATE runs SET status=CASE WHEN cancel_by<>'' THEN 'cancelled' ELSE 'failed' END, finished_at=now(), notified=(cancel_by<>''),
-		message=cancel_reason || ' (the agent did not confirm the stop)'
-		WHERE status='running' AND cancel_reason IS NOT NULL AND cancel_at < now() - make_interval(secs => $1) RETURNING id`, cancelGrace.Seconds())
+	failedIDs, err := runstore.ExpireUnconfirmed(ctx, s.db, cancelGrace)
 	if err != nil {
 		return stopped, err
 	}
-	failedIDs, err := pgx.CollectRows(rows, pgx.RowTo[int64])
 	for _, id := range failedIDs {
 		_, _ = s.chainAfterRun(ctx, id) // cancelled runs are skipped there
 	}

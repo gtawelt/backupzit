@@ -1,12 +1,12 @@
 #!/bin/sh
 # Builds the BackupZit Linux recovery ISO: a small Debian 12 live system
-# (BIOS and UEFI, CD or USB) that starts the agent in recovery mode, with the
+# (BIOS and UEFI, CD or USB) that starts the offline recovery program, with the
 # tools a Linux system restore needs (gdisk, LVM, ext4/XFS/FAT tools) and the
 # guest services of Hyper-V and QEMU/Proxmox, so that the hypervisor shows the
 # live system's IP address (Hyper-V manager, Get-VMNetworkAdapter, Proxmox
 # summary). The services only start in their own hypervisor.
 #
-#   sudo ./build-iso.sh <version> <path/to/backupzit-agent (linux/amd64)>
+#   sudo ./build-iso.sh <version> <backupzit-agent> [<backupzit-recovery-linux>]
 #
 # Runs on Debian 12 (or a Proxmox VE node) with live-build installed:
 #   apt install live-build
@@ -21,6 +21,8 @@ if [ -z "${BZ_ISO_NS:-}" ] && command -v unshare >/dev/null; then
 fi
 VERSION=${1:?usage: build-iso.sh <version> <agent binary>}
 AGENT=${2:?usage: build-iso.sh <version> <agent binary>}
+RECOVERY=${3:-$(dirname "$AGENT")/backupzit-recovery-linux}
+[ -x "$RECOVERY" ] || { echo "offline recovery binary not found or not executable: $RECOVERY" >&2; exit 1; }
 OUT=$(pwd)
 WORK=${WORK:-/var/tmp/backupzit-live}
 SRC=$(cd "$(dirname "$0")" && pwd)
@@ -76,6 +78,7 @@ PKGS
 mkdir -p config/includes.chroot/usr/local/bin config/includes.chroot/etc/systemd/network \
          config/includes.chroot/etc/systemd/system/getty@tty1.service.d config/includes.chroot/etc/profile.d config/hooks/live
 install -m 0755 "$AGENT" config/includes.chroot/usr/local/bin/backupzit-agent
+install -m 0755 "$RECOVERY" config/includes.chroot/usr/local/bin/backupzit-recovery-linux
 install -m 0755 "$SRC/bz-recovery-start" config/includes.chroot/usr/local/bin/bz-recovery-start
 # Where to get the source code of the GPL software, in the live system and on
 # the ISO (the hook below lists the exact Debian packages).

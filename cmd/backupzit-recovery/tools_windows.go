@@ -15,8 +15,8 @@ import (
 	"github.com/lxn/walk"
 	dcl "github.com/lxn/walk/declarative"
 
+	"github.com/max-zit/backupzit/internal/accesspkg"
 	"github.com/max-zit/backupzit/internal/imaging"
-	"github.com/max-zit/backupzit/internal/recovery"
 	"github.com/max-zit/backupzit/internal/winenc"
 )
 
@@ -183,7 +183,7 @@ func backupDir(disks ...int) string {
 			}
 		}
 	}
-	roots := recovery.DriveRoots()
+	roots := accesspkg.DriveRoots()
 	for i, r := range roots {
 		roots[i] = strings.ToUpper(r)
 	}

@@ -64,7 +64,7 @@ func TestVMBlocksCustomIsSticky(t *testing.T) {
 		{JobOptions{VMBlockSizeKiB: 256, VMBlocksCustom: true}, api.KindBackup, false},
 	} {
 		ar := &api.Run{}
-		c.o.apply(ar, c.kind)
+		c.o.Apply(ar, c.kind)
 		if ar.Repository.NeedsVMBlocks != c.need {
 			t.Errorf("%+v %s: NeedsVMBlocks=%v", c.o, c.kind, ar.Repository.NeedsVMBlocks)
 		}
