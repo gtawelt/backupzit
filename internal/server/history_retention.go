@@ -44,7 +44,7 @@ func (s *Store) HistoryRetention(ctx context.Context) (HistoryRetention, error) 
 	err := s.db.QueryRow(ctx, `SELECT days, audit_anchor_id, audit_anchor_hash, audit_anchor_at, audit_anchor_sig FROM history_retention WHERE id=1`).
 		Scan(&h.Days, &h.Anchor.ID, &h.Anchor.Hash, &at, &h.Anchor.Sig)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return h, nil // migration 086 inserts the row; treat a missing row as unlimited
+		return h, nil // no row yet: the default (unlimited, no anchor)
 	}
 	if err != nil {
 		return h, err
