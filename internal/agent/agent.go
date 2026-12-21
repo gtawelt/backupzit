@@ -919,6 +919,10 @@ func (a *Agent) backup(ctx context.Context, run api.Run) api.RunResult {
 		}
 	}
 	skipped = append(skipped, missing...)
+	// The backup's paths carry their long names on Windows (longPaths); the
+	// missing ones and unmatched patterns must match those paths when
+	// retention asks which older backup holds them.
+	skipped = longPathsAny(skipped)
 	useVSS, required := vssChoice(run.VSSMode, a.VSS, runtime.GOOS)
 	res := a.backupPaths(ctx, run, a.withPVEConfigCopy(paths), useVSS, required, strings.Join(notes, " "), skipped)
 	if res.Status == api.StatusSuccess && len(skipped) > 0 {
@@ -935,11 +939,18 @@ func (a *Agent) backup(ctx context.Context, run api.Run) api.RunResult {
 // records the real names and its own configuration is left out by name
 // (X2) also when a job names it by 8.3 short names. A source named twice
 // that way is backed up once.
-func longPaths(paths []string) []string {
+func longPaths(paths []string) []string { return longPathsBy(fsutil.LongPath, paths) }
+
+// longPathsAny is longPaths for sources that are not there (or patterns):
+// their longest existing prefix still gets its long name, so that the
+// retention check matches the long paths an older backup recorded.
+func longPathsAny(paths []string) []string { return longPathsBy(fsutil.LongPathAny, paths) }
+
+func longPathsBy(long func(string) string, paths []string) []string {
 	out := make([]string, 0, len(paths))
 	seen := map[string]bool{}
 	for _, p := range paths {
-		p = fsutil.LongPath(p)
+		p = long(p)
 		if !seen[p] {
 			seen[p] = true
 			out = append(out, p)

@@ -51,4 +51,15 @@ func TestLongPath(t *testing.T) {
 			t.Errorf("LongPath(%s) = %s", p, got)
 		}
 	}
+	// A source that is gone (or a pattern): its longest existing prefix
+	// still gets its long name, as an older backup recorded it.
+	dir := filepath.Dir(short)
+	wantDir := filepath.Dir(want)
+	for _, tail := range []string{"gone", "gone\\*"} {
+		p := filepath.Join(dir, tail)
+		w := filepath.Join(wantDir, tail)
+		if got := LongPathAny(p); !strings.EqualFold(got, w) {
+			t.Errorf("LongPathAny(%s) = %s, want %s", p, got, w)
+		}
+	}
 }
