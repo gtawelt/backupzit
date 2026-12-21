@@ -292,7 +292,7 @@ func (w *BlobWriter) work() {
 	for j := range w.jobs {
 		began := time.Now()
 		if w.ctx.Err() == nil && j.packed != nil {
-			j.stored = w.r.seal(j.packed)
+			j.stored = w.r.sealObject(blobAADKind(j.h.Type), j.h.ID.String(), j.packed)
 			j.packed = nil
 		} else if w.ctx.Err() == nil {
 			var stored []byte
@@ -307,7 +307,7 @@ func (w *BlobWriter) work() {
 			if skip || len(stored) >= len(j.data) {
 				stored, rawLen = j.data, 0
 			}
-			j.stored, j.rawLen = w.r.seal(stored), rawLen
+			j.stored, j.rawLen = w.r.sealObject(blobAADKind(j.h.Type), j.h.ID.String(), stored), rawLen
 		}
 		w.r.compressNanos.Add(int64(time.Since(began)))
 		close(j.ready)

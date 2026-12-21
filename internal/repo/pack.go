@@ -81,13 +81,15 @@ func (p *packBuilder) len() int { return len(p.buf) }
 func (p *packBuilder) hasGuest(g uint64) bool { return slices.Contains(p.guests, g) }
 
 // finish appends the (sealed) header and returns the complete pack. Its ID
-// is the Hash of it, which the upload computes outside the repository lock.
-func (p *packBuilder) finish(seal func([]byte) []byte) ([]byte, []PackedBlob, error) {
+// is the Hash of it (v1) or, in format 2, bodyHash: the hash of everything
+// before the header, which is also the name the header binds as associated
+// data (the pack's own name cannot be known before the header is sealed).
+func (p *packBuilder) finish(seal func(kind, name string, plain []byte) []byte, bodyHash ID) ([]byte, []PackedBlob, error) {
 	hdr, err := json.Marshal(p.blobs)
 	if err != nil {
 		return nil, nil, err
 	}
-	hdr = seal(hdr)
+	hdr = seal("pack-header", bodyHash.String(), hdr)
 	out := append(p.buf, hdr...)
 	out = binary.LittleEndian.AppendUint32(out, uint32(len(hdr))) // #nosec G115 -- a pack holds a few hundred MiB at most, far below 4 GiB
 	return out, p.blobs, nil

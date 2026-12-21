@@ -209,6 +209,7 @@ func TestRetryS3LogsEachRetry(t *testing.T) {
 		t.Errorf("a permanent error was logged as a retry: %s", buf.String())
 	}
 }
+
 // S3R-02: the pause budget of an upload ends the ladder before sleeping past
 // it; the give-up line names attempts, total and the budget.
 func TestRetryS3UploadBudget(t *testing.T) {

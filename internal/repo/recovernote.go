@@ -97,9 +97,9 @@ func (r *Repository) saveRecoverNote(ctx context.Context, n *RecoverNote) (strin
 	if err != nil {
 		return "", err
 	}
-	sealed := r.seal(b)
-	name := recoverNoteDir + "/" + Hash(sealed).String()
-	if err := r.be.Save(ctx, name, sealed); err != nil {
+	id := Hash(b)
+	name := recoverNoteDir + "/" + id.String()
+	if err := r.be.Save(ctx, name, r.sealObject("recover-note", id.String(), b)); err != nil {
 		return "", err
 	}
 	n.Name = name
@@ -158,12 +158,17 @@ func (r *Repository) loadRecoverNote(ctx context.Context, name string) (*Recover
 	if err != nil {
 		return nil, noteStorageError{err}
 	}
-	if base := name[strings.LastIndex(name, "/")+1:]; base != Hash(sealed).String() {
+	base := name[strings.LastIndex(name, "/")+1:]
+	id, perr := ParseID(base)
+	if perr != nil {
 		return nil, errors.New("content hash mismatch")
 	}
-	b, err := r.open(sealed)
+	b, v2, err := r.openObject("recover-note", id.String(), sealed)
 	if err != nil {
 		return nil, err
+	}
+	if (v2 && Hash(b) != id) || (!v2 && Hash(sealed) != id) {
+		return nil, errors.New("content hash mismatch")
 	}
 	var n RecoverNote
 	if err := json.Unmarshal(b, &n); err != nil {

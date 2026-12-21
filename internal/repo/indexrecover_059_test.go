@@ -203,7 +203,7 @@ func TestDamagedIndexCopyIsSealed(t *testing.T) {
 	if bytes.Contains(copied, []byte("secret")) {
 		t.Fatal("the copy is readable")
 	}
-	if plain, err := r.open(copied); err != nil || string(plain) != "root:secret:of the host" {
+	if plain, _, err := r.openObject("index-damaged", strings.Repeat("ab", 32), copied); err != nil || string(plain) != "root:secret:of the host" {
 		t.Fatalf("the copy does not open with the repository key: %q %v", plain, err)
 	}
 }

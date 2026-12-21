@@ -134,3 +134,22 @@ Schritten:
 
 Jeder Schritt ändert weder Repository-Format noch Verhalten und bringt seine
 Tests grün durch.
+## Repository-Format 2 (Associated Data)
+
+`internal/repo`: jedes versiegelte Objekt bindet Typ und Name als AES-GCM-Associated-Data.
+Ein Objekt der Formatversion 2 beginnt mit der Hülle `BZOBJ2\n` + Nonce + Chiffrat+Tag; fehlt sie,
+ist es Format 1 (Nonce+Chiffrat, AAD nil) und bleibt lesbar. Die Hülle entscheidet das Format,
+nie ein erneuter Versuch nach fehlgeschlagener Authentifizierung. AAD = `backupzit object v2\n` + kind + `\n` + name.
+
+| Objekt | kind | name |
+|---|---|---|
+| Blob | `blob:<BlobType>` | Blob-ID (= Hash des Klartexts) |
+| Pack-Header | `pack-header` | Hash des Pack-Inhalts vor dem Header (v2-Pack-ID) |
+| Index, Snapshot, Recover-Note | `index`, `snapshot`, `recover-note` | Hash des Klartexts = Dateiname |
+| Index-damaged-Kopie | `index-damaged` | Pfad-Suffix unter `index-damaged/` |
+| Key-Datei | `key` | leer (fester Typ; kein Name, damit nichts zirkulär wird) |
+
+Verschlüsselte Repositories schreiben neue Objekte als Format 2; die Config sagt `version: 2` (neu angelegt),
+`Open` akzeptiert 1 und 2. v1-Repositories und v1-Objekte (auch die Kompat-Fixtures) bleiben ohne Migration lesbar.
+Unverschlüsselte Repositories speichern Klartext und unverändert (keine Hülle, Namen unverändert).
+Siehe `docs/THREAT_MODEL.md` (Abschnitt „Repository format 2“) und die Release-Notes.
