@@ -10,7 +10,8 @@ CREATE TABLE IF NOT EXISTS history_retention (
     days              INTEGER NOT NULL DEFAULT 0 CHECK (days >= 0),
     audit_anchor_id   BIGINT NOT NULL DEFAULT 0,
     audit_anchor_hash TEXT NOT NULL DEFAULT '',
-    audit_anchor_at   TIMESTAMPTZ
+    audit_anchor_at   TIMESTAMPTZ,
+    audit_anchor_sig  TEXT NOT NULL DEFAULT ''
 );
 
 INSERT INTO history_retention (id) VALUES (1) ON CONFLICT (id) DO NOTHING;

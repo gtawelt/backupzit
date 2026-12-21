@@ -150,7 +150,7 @@ func TestHistoryRetentionPrunesOldEntries(t *testing.T) {
 		t.Errorf("anchor ID = %d, want the last old entry %d", res.Anchor.ID, oldLast)
 	}
 	h, err := e.store.HistoryRetention(ctx)
-	if err != nil || h.Days != 7 || h.Anchor.ID != oldLast || h.Anchor.Hash == "" || h.Anchor.At.IsZero() {
+	if err != nil || h.Days != 7 || h.Anchor.ID != oldLast || h.Anchor.Hash == "" || h.Anchor.At.IsZero() || h.Anchor.Sig == "" {
 		t.Errorf("stored retention/anchor: %+v, %v", h, err)
 	}
 
@@ -202,6 +202,13 @@ func TestHistoryRetentionPrunesOldEntries(t *testing.T) {
 	}
 	if v := e.store.VerifyAudit(ctx); !v.OK {
 		t.Errorf("chain after the second pass: %+v", v)
+	}
+	// A forged anchor (database write without the key) is rejected.
+	if _, err := e.pool.Exec(ctx, `UPDATE history_retention SET audit_anchor_hash='deadbeef' WHERE id=1`); err != nil {
+		t.Fatal(err)
+	}
+	if v := e.store.VerifyAudit(ctx); v.OK || !strings.Contains(v.Problem, "anchor") {
+		t.Errorf("a forged anchor was accepted: %+v", v)
 	}
 }
 

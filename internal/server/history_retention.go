@@ -41,8 +41,8 @@ type HistoryPrune struct {
 func (s *Store) HistoryRetention(ctx context.Context) (HistoryRetention, error) {
 	var h HistoryRetention
 	var at *time.Time
-	err := s.db.QueryRow(ctx, `SELECT days, audit_anchor_id, audit_anchor_hash, audit_anchor_at FROM history_retention WHERE id=1`).
-		Scan(&h.Days, &h.Anchor.ID, &h.Anchor.Hash, &at)
+	err := s.db.QueryRow(ctx, `SELECT days, audit_anchor_id, audit_anchor_hash, audit_anchor_at, audit_anchor_sig FROM history_retention WHERE id=1`).
+		Scan(&h.Days, &h.Anchor.ID, &h.Anchor.Hash, &at, &h.Anchor.Sig)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return h, nil // migration 086 inserts the row; treat a missing row as unlimited
 	}
@@ -90,8 +90,9 @@ func (s *Store) PruneHistory(ctx context.Context, now time.Time) (HistoryPrune, 
 	var anchorID int64
 	var anchorHash string
 	var anchorAt *time.Time
-	err = tx.QueryRow(ctx, `SELECT days, audit_anchor_id, audit_anchor_hash, audit_anchor_at
-		FROM history_retention WHERE id=1 FOR UPDATE`).Scan(&days, &anchorID, &anchorHash, &anchorAt)
+	var anchorSig string
+	err = tx.QueryRow(ctx, `SELECT days, audit_anchor_id, audit_anchor_hash, audit_anchor_at, audit_anchor_sig
+		FROM history_retention WHERE id=1 FOR UPDATE`).Scan(&days, &anchorID, &anchorHash, &anchorAt, &anchorSig)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return res, nil
 	}
@@ -144,6 +145,7 @@ func (s *Store) PruneHistory(ctx context.Context, now time.Time) (HistoryPrune, 
 		return res, err
 	default:
 		anchor.At = at
+		anchor.Sig = auditchain.AnchorSig(s.auditKey, anchor.ID, anchor.Hash, anchor.At)
 	}
 	ct, err = tx.Exec(ctx, `DELETE FROM audit_log WHERE id < $1 AND at < $2`, boundary, cutoff)
 	if err != nil {
@@ -153,8 +155,8 @@ func (s *Store) PruneHistory(ctx context.Context, now time.Time) (HistoryPrune, 
 	if anchor.ID > 0 {
 		res.Anchor = anchor
 		if anchor.ID != anchorID || anchor.Hash != anchorHash {
-			if _, err := tx.Exec(ctx, `UPDATE history_retention SET audit_anchor_id=$1, audit_anchor_hash=$2, audit_anchor_at=$3 WHERE id=1`,
-				anchor.ID, anchor.Hash, anchor.At); err != nil {
+			if _, err := tx.Exec(ctx, `UPDATE history_retention SET audit_anchor_id=$1, audit_anchor_hash=$2, audit_anchor_at=$3, audit_anchor_sig=$4 WHERE id=1`,
+				anchor.ID, anchor.Hash, anchor.At, anchor.Sig); err != nil {
 				return res, fmt.Errorf("write the audit chain anchor: %w", err)
 			}
 		}
