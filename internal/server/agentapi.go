@@ -355,6 +355,7 @@ func (s *Server) toAPIRun(ctx context.Context, run *Run) (*api.Run, error) {
 		ar.RestoreTarget = run.RestoreTarget
 		ar.Includes = run.Paths
 		ar.Verify = run.RestoreVerify
+		ar.RestoreOtherAgent = s.store.restoreOnOtherAgent(ctx, run)
 		if run.RestoreTarget == "" {
 			if err := s.addNAS(ctx, run, ar); err != nil {
 				return nil, err
@@ -624,6 +625,8 @@ func (s *Server) addRetention(ctx context.Context, run *Run, ar *api.Run) {
 	}
 	ar.JobID = j.ID
 	j.Options.apply(ar, run.Kind)
+	// Backups found on storage that may carry this job's tag (G3).
+	s.addForeign(ctx, run, ar)
 	if j.RetentionHold {
 		return // paused after a suspicious backup
 	}

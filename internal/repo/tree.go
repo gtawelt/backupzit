@@ -33,6 +33,13 @@ type Node struct {
 	// Unix holds owner, extended attributes and link information on Unix
 	// systems.
 	Unix *UnixMeta `json:"unix,omitempty"`
+	// CTime is the status change time (st_ctime) of a file on Linux and
+	// macOS, in nanoseconds since 1970: it changes with every write, also
+	// one that sets the modification time back (cp -p, rsync -t, a
+	// VeraCrypt container). The next backup reads a file again when it
+	// differs. Zero (absent from the JSON) on Windows, for other entries
+	// and in snapshots made before 0.78. Restores do not use it.
+	CTime int64 `json:"ctime,omitempty"`
 }
 
 // Tree is the content of a directory, sorted by name.
@@ -137,6 +144,10 @@ type SnapshotStats struct {
 	// Timing says where the time of a VM backup went (Hyper-V, agents
 	// with parallel disk reads); nil in other snapshots.
 	Timing *DiskTiming `json:"timing,omitempty"`
+	// FilesChangedWhileRead counts the files whose size changed while they
+	// were read (no snapshot of their volume): what was read is stored, and
+	// may be inconsistent. A note, not an error.
+	FilesChangedWhileRead uint64 `json:"files_changed_while_read,omitempty"`
 }
 
 // MaxCloudOnlyFolders bounds SnapshotStats.CloudOnly; files of further

@@ -20,6 +20,7 @@ import (
 // jobs, agents, ESXi hosts, storage targets and users, shortening a job's
 // retention, resuming retention after a suspicious backup and turning the
 // approval off again only take effect when a second user approves them.
+// Jobs an API token creates from a template (0.79) wait for one too.
 // A single stolen or misused account then cannot remove the backups'
 // configuration or let retention delete them.
 
@@ -121,23 +122,21 @@ func (s *Store) getApproval(ctx context.Context, id int64) (Approval, error) {
 // pending.
 var errAlreadyRequested = errors.New("this change is already waiting for approval")
 
-// requestApproval records a request. It fails when the same change is
-// already pending.
-func (s *Store) requestApproval(ctx context.Context, a Approval) error {
+// requestApproval records a request and returns its ID. It fails when the
+// same change is already pending.
+func (s *Store) requestApproval(ctx context.Context, a Approval) (int64, error) {
 	s.expireApprovals(ctx)
 	if a.Payload == nil {
 		a.Payload = json.RawMessage(`{}`)
 	}
-	ct, err := s.db.Exec(ctx, `INSERT INTO approvals(action, object_id, object_name, payload, requested_by, change_key)
-		VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT (action, object_id, change_key) WHERE status='pending' DO NOTHING`,
-		a.Action, a.ObjectID, a.ObjectName, a.Payload, a.RequestedBy, approvalChangeKey(a))
-	if err != nil {
-		return err
+	var id int64
+	err := s.db.QueryRow(ctx, `INSERT INTO approvals(action, object_id, object_name, payload, requested_by, change_key)
+		VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT (action, object_id, change_key) WHERE status='pending' DO NOTHING RETURNING id`,
+		a.Action, a.ObjectID, a.ObjectName, a.Payload, a.RequestedBy, approvalChangeKey(a)).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, errAlreadyRequested
 	}
-	if ct.RowsAffected() == 0 {
-		return errAlreadyRequested
-	}
-	return nil
+	return id, err
 }
 
 // approvalChangeKey delegates to approvals.ChangeKey (05-06 extraction).
@@ -184,19 +183,24 @@ func (s *Server) needsApproval(w http.ResponseWriter, r *http.Request, back, act
 		}
 		a.Payload = b
 	}
-	if err := s.store.requestApproval(ctx, a); err != nil {
+	if _, err := s.store.requestApproval(ctx, a); err != nil {
 		redirectErr(w, r, back, err)
 		return true
 	}
 	s.audit(r, "approval.request", "%s: %s", a.Title(), objectName)
+	s.mailApproval(ctx, a)
+	redirectMsg(w, r, back, "Waiting for approval: another user must approve this change under Approvals.")
+	return true
+}
+
+// mailApproval tells the administrators that a request waits for them.
+func (s *Server) mailApproval(ctx context.Context, a Approval) {
 	s.mailAdmins(ctx, func(l *language) (string, string) {
 		return "BackupZit: " + l.T("approval needed — %s", l.T(a.Title())),
-			l.T("%s requested: %s (%s).", me.Username, l.T(a.Title()), objectName) + "\n\n" +
+			l.T("%s requested: %s (%s).", a.RequestedBy, l.T(a.Title()), a.ObjectName) + "\n\n" +
 				l.T("Another user must approve or reject it in the console under Approvals:") + "\n" + s.ConsoleURL() + "/approvals\n\n" +
 				l.T("The request expires after 7 days.")
 	})
-	redirectMsg(w, r, back, "Waiting for approval: another user must approve this change under Approvals.")
-	return true
 }
 
 // executeApproval carries out an approved change.
@@ -273,6 +277,8 @@ func (s *Server) executeApproval(ctx context.Context, a Approval) error {
 		return s.executeEmptyRepoDelete(ctx, a)
 	case "job.m365_ignore":
 		return s.executeM365Ignore(ctx, a)
+	case "job.from_template":
+		return s.executeJobFromTemplate(ctx, a)
 	case "missing.forget":
 		return s.executeForgetMissing(ctx, a)
 	case "user.delete":
@@ -359,6 +365,10 @@ func (s *Server) handleApprovalDecision(w http.ResponseWriter, r *http.Request, 
 			redirectErr(w, r, "/approvals", errors.New("a different user with the right role, whose account existed before the request, must decide"))
 			return
 		}
+		if !s.store.requesterActive(ctx, a.RequestedBy) {
+			redirectErr(w, r, "/approvals", errRequesterGone)
+			return
+		}
 		if a.DeletesBackups() {
 			if err := s.confirmIdentity(r); err != nil {
 				redirectErr(w, r, "/approvals", err)
@@ -373,6 +383,11 @@ func (s *Server) handleApprovalDecision(w http.ResponseWriter, r *http.Request, 
 		if err := s.executeApproval(ctx, a); err != nil {
 			_, _ = s.store.db.Exec(ctx, `UPDATE approvals SET status='failed', note=$2 WHERE id=$1`, id, err.Error())
 			s.audit(r, "approval.failed", "%s: %s: %v", a.Title(), a.ObjectName, err)
+			if errors.Is(err, errUserChangedMeanwhile) {
+				// A fixed text: translated (X9); it says what to do.
+				redirectErr(w, r, "/approvals", err)
+				return
+			}
 			redirectErr(w, r, "/approvals", fmt.Errorf("approved, but the change failed: %w", err))
 			return
 		}
@@ -420,4 +435,16 @@ func (s *Server) handleSettingsFourEyes(w http.ResponseWriter, r *http.Request, 
 // keeps; it delegates to retention.ShorterRetention (05-05 extraction).
 func shorterRetention(old, cur repo.RetentionPolicy) bool {
 	return retention.ShorterRetention(old, cur)
+}
+
+// errRequesterGone refuses to approve a request of a user who was disabled
+// or deleted after making it (0.78 F1).
+var errRequesterGone = errors.New("the requester was disabled or deleted; the request can no longer be approved")
+
+// requesterActive tells whether the user who made a request still exists
+// and is enabled.
+func (s *Store) requesterActive(ctx context.Context, username string) bool {
+	var ok bool
+	err := s.db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE lower(username)=lower($1) AND NOT disabled)`, username).Scan(&ok)
+	return err == nil && ok
 }

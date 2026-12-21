@@ -207,6 +207,9 @@ func (s *Server) restapiDeps() restapi.Deps {
 				ReportedAt: p.ReportedAt,
 			}
 		},
+		LastTests: func(ctx context.Context) (map[int64]*core.LastTest, error) {
+			return s.store.lastRestoreTests(ctx, 0)
+		},
 		CanCommands: canCommands,
 		CancelRun: func(r *http.Request, id int64) (bool, bool, error) {
 			queued, err := s.cancelRun(r, id)

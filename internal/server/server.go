@@ -28,6 +28,7 @@ import (
 
 	"github.com/max-zit/backupzit/internal/agentcap"
 	"github.com/max-zit/backupzit/internal/api"
+	"github.com/max-zit/backupzit/internal/fsutil"
 	"github.com/max-zit/backupzit/internal/hypinv"
 	"github.com/max-zit/backupzit/internal/imaging"
 	"github.com/max-zit/backupzit/internal/markdown"
@@ -59,6 +60,9 @@ type Server struct {
 	// consoleBackupMu: one console backup at a time (the daily one and
 	// Backup now share the staging folder, S13).
 	consoleBackupMu sync.Mutex
+	// apiJobsMu: one job from a template at a time through the API, so the
+	// daily limit and the Idempotency-Key hold (jobtemplates.go).
+	apiJobsMu sync.Mutex
 	// ldapTokens caches the directory checks of API tokens (B8).
 	ldapTokens ldapTokenCache
 	seen       seenURL // the address users open the console with (ConsoleURL)
@@ -183,6 +187,15 @@ var funcs = template.FuncMap{
 		return "+" + humanBytes(uint64(f))
 	},
 	"join": strings.Join,
+	// lockeduntil is when restore points of t whose job last backed up at
+	// newest stay locked at least (S3 Object Lock days; zero: not known, as
+	// on a hardened repository, whose period only its server knows; B2).
+	"lockeduntil": func(t Target, newest time.Time) time.Time {
+		if t.S3LockDays <= 0 {
+			return time.Time{}
+		}
+		return newest.AddDate(0, 0, t.S3LockDays)
+	},
 	"days": days,
 	"sub":  func(a, b int) int { return a - b },
 	"pct":  func(f float64) string { return fmt.Sprintf("%.1f", f) },
@@ -512,10 +525,16 @@ func (s *Server) handler(main bool) http.Handler {
 	mux.HandleFunc("GET /targets/{id}/scan", s.ui(PermStorage, s.handleTargetScan))
 	mux.HandleFunc("POST /targets/{id}/scan", s.ui(PermStorage, s.handleTargetScanStart))
 	mux.HandleFunc("POST /targets/{id}/import", s.ui(PermStorage, s.handleTargetImport))
+	mux.HandleFunc("POST /targets/{id}/reactivate", s.ui(PermStorage, s.handleTargetReactivate))
 	mux.HandleFunc("POST /targets/{id}/recovery-key", s.ui(PermStorage, s.handleRecoveryKey))
 	mux.HandleFunc("POST /targets/{id}/recovery-sheet", s.ui(PermStorage, s.handleRecoverySheet))
 	mux.HandleFunc("GET /jobs", s.ui(PermView, s.handleJobs))
 	mux.HandleFunc("POST /jobs", s.ui(PermJobs, s.handleJobCreate))
+	// Job templates are administrators': jobs made from them through the
+	// API get their storage and retention.
+	mux.HandleFunc("GET /job-templates", s.ui(PermSettings, s.handleJobTemplates))
+	mux.HandleFunc("POST /job-templates/{id}/delete", s.ui(PermSettings, s.handleJobTemplateDelete))
+	mux.HandleFunc("POST /jobs/{id}/template", s.ui(PermSettings, s.handleJobTemplateCreate))
 	mux.HandleFunc("GET /job-groups/{id}", s.ui(PermView, s.handleGroup))
 	mux.HandleFunc("GET /job-groups/{id}/edit", s.ui(PermJobs, s.handleGroupEditPage))
 	mux.HandleFunc("POST /job-groups/{id}/edit", s.ui(PermJobs, s.handleGroupEdit))
@@ -585,6 +604,7 @@ func (s *Server) handler(main bool) http.Handler {
 	mux.HandleFunc("POST /account/password", s.ui("", s.handleAccountPassword))
 	mux.HandleFunc("POST /account/tokens", s.ui(PermView, s.handleTokenCreate))
 	mux.HandleFunc("POST /account/tokens/{id}/delete", s.ui(PermView, s.handleTokenDelete))
+	mux.HandleFunc("POST /account/tokens/{id}/create-jobs-off", s.ui(PermView, s.handleTokenCreateJobsOff))
 	mux.HandleFunc("GET /account/2fa", s.ui("", s.handleAccount2FA))
 	mux.HandleFunc("POST /account/2fa/enable", s.ui("", s.handleAccount2FAEnable))
 	mux.HandleFunc("POST /account/2fa/codes", s.ui("", s.handleAccount2FACodes))
@@ -724,6 +744,9 @@ type pageData struct {
 	DownloadOK bool
 }
 
+// autoRefreshCookie marks the automatic reload of a page with active runs.
+const autoRefreshCookie = "bz_autorefresh"
+
 // ui requires a signed-in user whose role has perm, and rejects
 // cross-site form posts.
 func (s *Server) ui(perm Perm, h func(w http.ResponseWriter, r *http.Request, user string)) http.HandlerFunc {
@@ -733,7 +756,14 @@ func (s *Server) ui(perm Perm, h func(w http.ResponseWriter, r *http.Request, us
 			http.Redirect(w, r, loginURL(r), http.StatusSeeOther)
 			return
 		}
-		u, left, err := s.store.sessionUserLeft(r.Context(), c.Value, s.sessionSettings(r.Context()).Idle())
+		// The automatic reload of a page with active runs (app.js) marks
+		// itself with a cookie: it is not the user's activity (0.78 F1).
+		auto := false
+		if _, err := r.Cookie(autoRefreshCookie); err == nil {
+			auto = r.Method == http.MethodGet
+			http.SetCookie(w, &http.Cookie{Name: autoRefreshCookie, Value: "", Path: "/", MaxAge: -1, Secure: s.guard.Secure(r), SameSite: http.SameSiteStrictMode}) // #nosec G124 -- clears the marker app.js sets (not HttpOnly by design: the page script sets it); holds no secret
+		}
+		u, left, err := s.store.sessionUserLeft(r.Context(), c.Value, s.sessionSettings(r.Context()).Idle(), !auto)
 		if err != nil {
 			http.Redirect(w, r, loginURL(r), http.StatusSeeOther)
 			return
@@ -884,11 +914,14 @@ func formID(r *http.Request, name string) int64 {
 	return id
 }
 
-// lines splits a textarea into trimmed, non-empty lines.
+// lines splits a textarea into trimmed, non-empty lines, without the
+// invisible characters a line copied from a web page or a code block may
+// carry at its start or end (a BOM, zero-width characters, no-break
+// spaces: #188); inside a name they stay (X6).
 func lines(s string) []string {
 	var out []string
 	for _, l := range strings.Split(s, "\n") {
-		if l = strings.TrimSpace(l); l != "" {
+		if l = fsutil.CleanSource(l); l != "" {
 			out = append(out, l)
 		}
 	}
@@ -1707,6 +1740,12 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request, user string) 
 		"Instant": runInstant(run), "InstantStorage": s.instantStorage(r.Context(), run), "BootTests": bootTests(run),
 		"DeletePoint": deletablePoint(run), "Recover": s.recoverOffer(r.Context(), run), "RecoverRun": s.recoverRunData(r.Context(), run), "M365Errors": s.m365ErrorLines(r.Context(), run)} {
 		data[k] = v
+	}
+	// Deleted on immutable storage: hidden there until its lock ends (B2).
+	if run.Expired {
+		if until := s.store.hiddenUntil(r.Context(), run.ID); !until.IsZero() {
+			data["HiddenUntil"] = until
+		}
 	}
 	// A VM backup that a boot test showed booting (0.61): marked "verified".
 	if run.Kind == api.KindVMBackup {

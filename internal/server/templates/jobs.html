@@ -1,6 +1,9 @@
 {{define "content"}}
 <div class="pagehead"><h1>{{T "Backup jobs"}}</h1>
-  {{if $.Me.Can "jobs"}}<div class="actions"><a class="btn" href="#newjob" data-open="#newjob">{{template "icon" "plus"}}{{T "New backup job"}}</a></div>{{end}}
+  <div class="actions">
+    {{if .Me.Can "settings"}}<a class="btn secondary-link" href="/job-templates">{{T "Job templates"}}</a>{{end}}
+    {{if $.Me.Can "jobs"}}<a class="btn" href="#newjob" data-open="#newjob">{{template "icon" "plus"}}{{T "New backup job"}}</a>{{end}}
+  </div>
 </div>
 {{if .Data.Groups}}<div class="panel">
   <h2>{{T "Jobs for several agents"}}</h2>

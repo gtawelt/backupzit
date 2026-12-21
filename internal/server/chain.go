@@ -284,22 +284,27 @@ const jobWindowClosedTmpl = `(COALESCE((j.options->>'window')::boolean, false)
 		ELSE $H >= COALESCE((j.options->>'window_from')::int,0) OR $H < COALESCE((j.options->>'window_to')::int,0) END))`
 
 // windowClosedTmpl is an SQL condition on runs r joined with jobs j: the
-// run waits for its job's backup window (scheduled and chained runs only;
-// $H stands for the parameter with the console's current hour). The window
+// run waits for its job's backup window (scheduled and chained runs and the
+// repeats of cut-off backups (0.78 F1) only; $H stands for the parameter
+// with the console's current hour). The window
 // is for the job's backups and copies (MED 9): SQL log backups keep
 // point-in-time restore going all day, a replica follows its backup, and
 // restore tests and data checks are queued while the window is open
 // instead; none of them waits for the window or is cancelled by it.
-const windowClosedTmpl = `(r.trigger IN ('schedule','after-job','after-backup')
+const windowClosedTmpl = `(r.trigger IN ('schedule','after-job','after-backup','catch-up')
 	AND r.kind IN ('backup','image-backup','vm-backup','system-backup','sql-backup','copy') AND ` + jobWindowClosedTmpl + `)`
 
 // expireWindowRuns cancels scheduled and chained backups and copies that
 // could not start within their job's backup window (queued over a minute
-// ago, window closed now), so they do not start during working hours.
+// ago, window closed now), so they do not start during working hours. The
+// repeat of a cut-off backup (catch-up) is not cancelled: it is queued
+// whenever the backup was cut off, also outside the window, and waits for
+// the window to open instead (X3); cancelling it would send a notice of a
+// missed window for a job that missed nothing.
 func (s *Store) expireWindowRuns(ctx context.Context, now time.Time) ([]int64, error) {
 	rows, err := s.db.Query(ctx, `UPDATE runs r SET status='cancelled', finished_at=now(), notified=true,
 		message=format('Not started: the backup window %s:00–%s:00 closed', lpad(COALESCE(j.options->>'window_from','0'),2,'0'), lpad(COALESCE(j.options->>'window_to','0'),2,'0'))
-		FROM jobs j WHERE j.id=r.job_id AND r.status='queued' AND r.queued_at < $2 AND `+windowClosed(1)+`
+		FROM jobs j WHERE j.id=r.job_id AND r.status='queued' AND r.queued_at < $2 AND r.trigger<>'catch-up' AND `+windowClosed(1)+`
 		RETURNING r.job_id`,
 		now.Hour(), now.Add(-time.Minute))
 	if err != nil {

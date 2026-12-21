@@ -104,6 +104,9 @@ func TestChangeKey(t *testing.T) {
 	if got := ChangeKey("job.delete", "x", payload); got != "" {
 		t.Errorf("other actions: got %q, want empty", got)
 	}
+	if got, want := ChangeKey("job.from_template", "tpl", json.RawMessage(`{"agent_id":42,"template_id":7}`)), "42"; got != want {
+		t.Errorf("job.from_template: got %q, want %q", got, want)
+	}
 }
 
 // TestTitle pins every action title and permission of the former
@@ -136,6 +139,7 @@ func TestTitle(t *testing.T) {
 		"storage.repo_delete":   {"Delete a repository without restore points", "storage"},
 		"missing.forget":        {"Remove backups missing from immutable storage from the console", "jobs"},
 		"job.m365_ignore":       {"Ignore a Microsoft 365 item on later runs", "jobs"},
+		"job.from_template":     {"Create backup job from template (API)", "jobs"},
 	}
 	if len(Actions) != len(want) {
 		t.Errorf("Actions has %d entries, want %d", len(Actions), len(want))

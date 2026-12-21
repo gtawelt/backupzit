@@ -539,6 +539,17 @@ func (b *backup) files(ctx context.Context, at string, items []item, ptree *repo
 							continue
 						}
 						b.addItemError(at+"/"+it.name, err)
+						// The version the previous backup holds stays in
+						// this snapshot, as for an ignored item: otherwise
+						// each failed run drops it, and ignoring the item
+						// later (#182) would find nothing to keep.
+						if ptree != nil {
+							if p := ptree.Find(it.name); p != nil && p.Type == repo.NodeFile && b.allKnown(p.Content) {
+								nodes[i].Content, nodes[i].Size, nodes[i].ModTime = p.Content, p.Size, p.ModTime
+								ok[i] = true
+								b.count(func(s *repo.SnapshotStats) { s.Files++; s.FilesSkipped++; s.Bytes += p.Size })
+							}
+						}
 						continue
 					}
 					nodes[i].Content, nodes[i].Size = content, size
@@ -593,12 +604,17 @@ func (e *repoError) Error() string { return e.err.Error() }
 
 // store downloads one item into the repository.
 func (b *backup) store(ctx context.Context, it item, buf []byte) ([]repo.ID, uint64, error) {
-	rc, err := it.open(ctx)
+	// The download has its own context: a stalled one is cancelled alone
+	// (#190), the run goes on with the next item.
+	dctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	rc, err := it.open(dctx)
 	if err != nil {
 		return nil, 0, err
 	}
-	defer rc.Close()
-	chk := chunker.New(rc, b.r.ChunkerPolynomial())
+	g := guardDownload(dctx, cancel, rc)
+	defer g.Close()
+	chk := chunker.New(g, b.r.ChunkerPolynomial())
 	var ids []repo.ID
 	var size uint64
 	for {
