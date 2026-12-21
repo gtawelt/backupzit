@@ -108,7 +108,7 @@ func keygen(privatePath, publicPath string) error {
 }
 
 func writeNew(path string, data []byte, perm os.FileMode) error {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, perm)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, perm) // #nosec G304 -- key path named by the operator
 	if err != nil {
 		return err
 	}

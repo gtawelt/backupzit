@@ -7,7 +7,6 @@ import (
 	"github.com/max-zit/backupzit/internal/storagecfg"
 )
 
-var errUploadsRange = storagecfg.ErrUploadsRange
 var errUploadsKind = storagecfg.ErrUploadsKind
 
 func checkUploads(kind string, n int) (int, error) {

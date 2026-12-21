@@ -191,17 +191,15 @@ func (s *Store) queueVMwareParts(ctx context.Context, j Job, repoURL string, tar
 		}
 		spec := runSpec{AgentID: p.agentID, JobID: &j.ID, Kind: api.KindVMBackup, Trigger: trigger, RepoURL: repoURL,
 			TargetID: &targetID, Paths: p.paths, Excludes: excludes, VMwareHost: j.VMwareHostID, Part: partTag(p.agentID)}
-		var id int64
 		if i == 0 {
-			id, err = insertRunOnceInTx(ctx, tx, spec, runConflict{JobID: &j.ID,
+			first, err = insertRunOnceInTx(ctx, tx, spec, runConflict{JobID: &j.ID,
 				Kinds: []string{api.KindBackup, api.KindImageBackup, api.KindVMBackup, api.KindSystemBackup, api.KindSQLBackup, api.KindSQLLog}})
 			if errors.Is(err, pgx.ErrNoRows) {
 				return 0, ErrRunActive
 			}
-			first = id
 		} else {
 			spec.Batch = &first
-			id, err = insertRun(ctx, tx, spec)
+			_, err = insertRun(ctx, tx, spec)
 		}
 		if err != nil {
 			return 0, err
@@ -416,16 +414,14 @@ func (s *Store) queueCopyParts(ctx context.Context, j Job, trigger, repo string,
 	for i, part := range parts {
 		spec := runSpec{AgentID: j.AgentID, JobID: &j.ID, Kind: api.KindCopy, Trigger: trigger, RepoURL: repo,
 			TargetID: &targetID, SourceTarget: &srcTargetID, SourceRepoURL: srcRepo, Part: part}
-		var id int64
 		if i == 0 {
-			id, err = insertRunOnceInTx(ctx, tx, spec, runConflict{JobID: &j.ID, Kinds: []string{api.KindCopy}})
+			first, err = insertRunOnceInTx(ctx, tx, spec, runConflict{JobID: &j.ID, Kinds: []string{api.KindCopy}})
 			if errors.Is(err, pgx.ErrNoRows) {
 				return 0, ErrRunActive
 			}
-			first = id
 		} else {
 			spec.Batch = &first
-			id, err = insertRun(ctx, tx, spec)
+			_, err = insertRun(ctx, tx, spec)
 		}
 		if err != nil {
 			return 0, err
