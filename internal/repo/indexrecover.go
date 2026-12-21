@@ -463,7 +463,7 @@ func (r *Repository) copyAside(ctx context.Context, name string) (bool, error) {
 	// back readable (0.59 review).
 	suffix := strings.TrimPrefix(name, "index/")
 	to := damagedIndexDir + "/" + suffix
-	if err := r.be.Save(ctx, to, r.sealObject("index-damaged", suffix, data)); err != nil {
+	if err := r.saveNamed(ctx, "index-damaged", to, data); err != nil {
 		return false, fmt.Errorf("copy %s to %s: %w", name, to, err)
 	}
 	return true, nil

@@ -1,11 +1,14 @@
 package repo
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 // FMT-01: a repository written now says format version 2 and every sealed
@@ -136,5 +139,62 @@ func TestFormatV2UnencryptedKeepsPlainStore(t *testing.T) {
 		if strings.HasPrefix(n, "index/") && isV2(b) {
 			t.Errorf("unencrypted index file %s carries a v2 envelope", n)
 		}
+	}
+}
+
+// immutableMemBackend refuses different bytes under a name that exists,
+// as a hardened repository (or Object Lock storage) does.
+type immutableMemBackend struct{ *memBackend }
+
+func (b *immutableMemBackend) Save(ctx context.Context, name string, data []byte) error {
+	if old, ok := b.objs[name]; ok && !bytes.Equal(old, data) {
+		return errors.New("save " + name + ": file already exists with different content")
+	}
+	b.objs[name] = data
+	return nil
+}
+
+// Saving the same snapshot, index content or recover note again must not fail
+// on an immutable storage: a format 2 name is the hash of the plain text, so
+// a second save would be different bytes (a fresh nonce) under that name.
+func TestFormatV2SavingSameContentAgainIsIdempotent(t *testing.T) {
+	ctx := context.Background()
+	be := &immutableMemBackend{memBackend: newMemBackend()}
+	r := newTestRepo(t, be, 64<<10, Password("pw"))
+	sn := saveTestSnapshot(t, r)
+	name := "snapshots/" + sn.ID.String()
+	first := be.objs[name]
+	if _, err := r.SaveSnapshot(ctx, sn); err != nil {
+		t.Fatalf("saving the same snapshot again: %v", err)
+	}
+	if !bytes.Equal(first, be.objs[name]) {
+		t.Error("the snapshot was sealed again instead of keeping the stored object")
+	}
+	// An index rebuild writes the same index content again.
+	for n, raw := range be.objects("index/") {
+		f, err := r.parseIndexFile(n, raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := r.saveIndexFile(ctx, f.Packs)
+		if err != nil {
+			t.Fatalf("saving the same index content again: %v", err)
+		}
+		if got != n {
+			t.Errorf("index name %s, want %s", got, n)
+		}
+	}
+	// A recover note saved twice (its Written time is kept on the first save).
+	note := &RecoverNote{Run: 1, Hostname: "pc1", Started: time.Now().UTC().Truncate(time.Second), Paths: []string{"/data"}}
+	n1, err := r.saveRecoverNote(ctx, note)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nraw := be.objs[n1]
+	if n2, err := r.saveRecoverNote(ctx, note); err != nil || n2 != n1 {
+		t.Fatalf("saving the same recover note again: %s %v", n2, err)
+	}
+	if !bytes.Equal(nraw, be.objs[n1]) {
+		t.Error("the recover note was sealed again instead of keeping the stored object")
 	}
 }
