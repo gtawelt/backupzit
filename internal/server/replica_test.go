@@ -102,7 +102,7 @@ func TestReplication(t *testing.T) {
 		Details: json.RawMessage(`{"replicas":[{"vmid":100,"replica_vmid":1100,"name":"web-replica","error":"write failed"}]}`)})
 
 	// Overview: the job list names the protected VMs, the job page lists them.
-	if _, _, list := admin.do("GET", "/jobs", nil); !strings.Contains(list, "1 VM: web") || !strings.Contains(list, ">Virtual machines <small>1</small>") {
+	if _, _, list := admin.do("GET", "/jobs", nil); !strings.Contains(list, "1 VM: web") || !strings.Contains(list, ">Virtual machines (1)</option>") {
 		t.Error("job list lacks the protected VMs or the kind filter")
 	}
 	if _, _, dash := admin.do("GET", "/", nil); !strings.Contains(dash, "with at least one successful backup") || !strings.Contains(dash, `class="health`) || !strings.Contains(dash, "Replication") {
