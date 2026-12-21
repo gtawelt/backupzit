@@ -56,9 +56,7 @@ func (f *flakyS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func TestS3RetriesTransientErrors(t *testing.T) {
-	old := s3Backoff
-	s3Backoff = []time.Duration{10 * time.Millisecond, 10 * time.Millisecond, 10 * time.Millisecond}
-	defer func() { s3Backoff = old }()
+	fastRetries(t)
 
 	srv, err := testutil.StartS3Server("bkt")
 	if err != nil {
@@ -76,10 +74,14 @@ func TestS3RetriesTransientErrors(t *testing.T) {
 	}
 	data := bytes.Repeat([]byte("backupzit"), 50000)
 
-	// More failures than minio-go retries by itself: only our retry saves it.
-	flaky.putFails.Store(s3ClientRetries + 1)
+	// More failures than minio-go retries by itself in one attempt: only
+	// our retry saves it. minio-go makes s3ClientRetries PUTs per attempt
+	// (reqRetry attempts, not retries). This many failed PUTs outlasts the
+	// read ladder (len(s3Backoff)+1 attempts) but fits the upload ladder
+	// (len(s3UploadBackoff)+1): a Save on the short ladder would give up.
+	flaky.putFails.Store(int32(s3ClientRetries*(len(s3Backoff)+1) + 1))
 	if err := be.Save(ctx, "data/aa/pack", data); err != nil {
-		t.Fatalf("save with transient errors: %v", err)
+		t.Fatalf("save with transient errors on the upload ladder: %v", err)
 	}
 	if n := flaky.puts.Load(); n < s3ClientRetries+2 {
 		t.Errorf("only %d PUT attempts", n)
@@ -143,10 +145,21 @@ func TestTransientS3WindowsResetText(t *testing.T) {
 	for _, msg := range []string{
 		"read tcp 10.0.0.5:63115->10.0.0.9:443: wsarecv: An existing connection was forcibly closed by the remote host.",
 		"write tcp 10.0.0.5:63115->10.0.0.9:443: wsasend: An established connection was aborted by the software in your host machine.",
+		// The German texts the Windows agent reported (#120, run #36).
+		"write tcp 10.0.0.5:63115->10.0.0.9:443: wsasend: Eine vorhandene Verbindung wurde vom Remotehost geschlossen.",
+		"read tcp 10.0.0.5:63115->10.0.0.9:443: wsarecv: Eine bestehende Verbindung wurde softwaregesteuert durch den Hostcomputer abgebrochen.",
 	} {
 		if !transientS3(ctx, errors.New(msg)) {
 			t.Errorf("not transient: %s", msg)
 		}
+	}
+	if transientS3(ctx, errors.New("access denied")) {
+		t.Error("a non-transient text is transient")
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if transientS3(cancelled, errors.New("wsarecv: Eine vorhandene Verbindung wurde vom Remotehost geschlossen.")) {
+		t.Error("retrying a transient text after the caller cancelled")
 	}
 }
 
@@ -194,5 +207,88 @@ func TestRetryS3LogsEachRetry(t *testing.T) {
 	retryS3(context.Background(), "load data/ef/efg", func() error { return errors.New("access denied") })
 	if buf.Len() != 0 {
 		t.Errorf("a permanent error was logged as a retry: %s", buf.String())
+	}
+}
+// S3R-02: the pause budget of an upload ends the ladder before sleeping past
+// it; the give-up line names attempts, total and the budget.
+func TestRetryS3UploadBudget(t *testing.T) {
+	fastRetries(t)
+	oldLadder, oldBudget := s3UploadBackoff, s3UploadBudget
+	s3UploadBackoff = []time.Duration{50 * time.Millisecond, 50 * time.Millisecond, 50 * time.Millisecond}
+	s3UploadBudget = 60 * time.Millisecond
+	t.Cleanup(func() { s3UploadBackoff, s3UploadBudget = oldLadder, oldBudget })
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	calls := 0
+	start := time.Now()
+	err := retryS3Upload(context.Background(), "save data/aa/pack", func() error {
+		calls++
+		return errors.New("connection reset by peer")
+	})
+	if err == nil {
+		t.Fatal("no error after the budget ran out")
+	}
+	if calls != 2 {
+		t.Errorf("%d attempts, want 2 (the third pause would exceed the budget)", calls)
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Errorf("the budget took %v", d)
+	}
+	out := buf.String()
+	if !strings.Contains(out, "budget") || !strings.Contains(out, "failed after retries") || !strings.Contains(out, "total=") {
+		t.Errorf("give-up line without budget/total: %s", out)
+	}
+}
+
+// S3R-02: the 15-minute wall clock bounds an upload even when the server
+// accepts and stays silent; the ladder alone would allow much longer.
+func TestRetryS3UploadWallClock(t *testing.T) {
+	fastRetries(t)
+	oldWall, oldLadder := s3UploadWallClock, s3UploadBackoff
+	s3UploadWallClock = 50 * time.Millisecond
+	ladder := make([]time.Duration, 20)
+	for i := range ladder {
+		ladder[i] = 10 * time.Millisecond
+	}
+	s3UploadBackoff = ladder
+	t.Cleanup(func() { s3UploadWallClock, s3UploadBackoff = oldWall, oldLadder })
+	calls := 0
+	start := time.Now()
+	err := retryS3Upload(context.Background(), "save data/aa/pack", func() error {
+		calls++
+		return errors.New("connection reset by peer")
+	})
+	if err == nil {
+		t.Fatal("no error after the wall clock ran out")
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Errorf("the wall clock took %v", d)
+	}
+	if calls < 2 || calls >= len(ladder)+1 {
+		t.Errorf("%d attempts, want fewer than the %d the ladder allows", calls, len(ladder)+1)
+	}
+}
+
+// D-12/D-19: WithShortRetry runs a pack upload on the short read ladder, so
+// the repository's rescue attempt cannot wait for the long upload window.
+func TestRetryS3UploadShortRetry(t *testing.T) {
+	fastRetries(t)
+	oldBackoff, oldUpload := s3Backoff, s3UploadBackoff
+	s3Backoff = []time.Duration{time.Millisecond, time.Millisecond}
+	s3UploadBackoff = []time.Duration{time.Millisecond, time.Millisecond, time.Millisecond, time.Millisecond, time.Millisecond}
+	t.Cleanup(func() { s3Backoff, s3UploadBackoff = oldBackoff, oldUpload })
+	transient := errors.New("connection reset by peer")
+	count := func(ctx context.Context) int {
+		n := 0
+		_ = retryS3Upload(ctx, "save data/aa/pack", func() error { n++; return transient })
+		return n
+	}
+	if got := count(WithShortRetry(context.Background())); got != len(s3Backoff)+1 {
+		t.Errorf("short retry: %d attempts, want %d", got, len(s3Backoff)+1)
+	}
+	if got := count(context.Background()); got != len(s3UploadBackoff)+1 {
+		t.Errorf("upload ladder: %d attempts, want %d", got, len(s3UploadBackoff)+1)
 	}
 }

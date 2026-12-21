@@ -20,6 +20,7 @@ type slowStore struct {
 	backend.Backend
 	delay    time.Duration
 	failPack int32 // fail the n-th pack upload (1-based), 0: never
+	failFrom int32 // fail the n-th pack upload and every later attempt (1-based), 0: never
 
 	packs   atomic.Int32
 	now     atomic.Int32
@@ -49,7 +50,7 @@ func (s *slowStore) Save(ctx context.Context, name string, data []byte) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-	if n == s.failPack {
+	if n == s.failPack || (s.failFrom > 0 && n >= s.failFrom) {
 		return errors.New("503 SlowDown")
 	}
 	return s.Backend.Save(ctx, name, data)
@@ -115,30 +116,25 @@ func TestParallelPackUploads(t *testing.T) {
 	}
 }
 
-// A failed background upload fails the writes after it and Flush, so no
-// snapshot can be saved that names blobs which never reached the storage;
-// the failed pack never appears in an index.
+// A background upload that fails for good no longer stops the run: later
+// packs are indexed, the failed packs never reach the index, and Flush
+// reports the run as incomplete (D-10/D-14).
 func TestParallelPackUploadFailure(t *testing.T) {
 	local, err := backend.OpenLocal(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	be := &slowStore{Backend: local, delay: 10 * time.Millisecond, failPack: 3}
+	be := &slowStore{Backend: local, delay: 10 * time.Millisecond, failFrom: 3}
 	r := newTestRepo(t, be, 64<<10)
 	ctx := context.Background()
-	var saveErr error
 	for _, b := range randomBlobs(80, 16<<10) {
 		if _, _, err := r.SaveBlob(ctx, DataBlob, b); err != nil {
-			saveErr = err
-			break
+			t.Fatalf("save: %v", err)
 		}
 	}
 	err = r.Flush(ctx)
-	if err == nil || !strings.Contains(err.Error(), "SlowDown") {
-		t.Fatalf("Flush after a failed upload: %v", err)
-	}
-	if saveErr != nil && !strings.Contains(saveErr.Error(), "SlowDown") {
-		t.Errorf("save error: %v", saveErr)
+	if !errors.Is(err, ErrIncomplete) {
+		t.Fatalf("Flush after lost uploads: %v, want ErrIncomplete", err)
 	}
 	r.Close()
 	r2, err := Open(ctx, local)

@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"slices"
 )
 
 // Pack file layout:
@@ -42,6 +43,9 @@ const maxStoredBlob = maxBlobRaw + 1<<20
 type packBuilder struct {
 	buf   []byte
 	blobs []PackedBlob
+	// guests are the guest epochs of the blobs in this pack (D-11): at
+	// most one or two, in the order they were added, no duplicates.
+	guests []uint64
 	// size is the pack size the repository fills up to: the buffer is made
 	// that large (plus room for the last blob and the header) on the first
 	// blob, as growing it cost about a tenth of a backup's CPU time, all of
@@ -54,9 +58,12 @@ type packBuilder struct {
 // MiB, a larger one grows the buffer once).
 func packRoom(size int) int { return size/4 + 64<<10 }
 
-func (p *packBuilder) add(t BlobType, id ID, stored []byte, rawLen int) {
+func (p *packBuilder) add(t BlobType, id ID, stored []byte, rawLen int, guest uint64) {
 	if p.buf == nil && p.size > 0 {
 		p.buf = make([]byte, 0, p.size+packRoom(p.size))
+	}
+	if guest != 0 && (len(p.guests) == 0 || p.guests[len(p.guests)-1] != guest) {
+		p.guests = append(p.guests, guest)
 	}
 	p.blobs = append(p.blobs, PackedBlob{
 		Type:   t,
@@ -69,6 +76,9 @@ func (p *packBuilder) add(t BlobType, id ID, stored []byte, rawLen int) {
 }
 
 func (p *packBuilder) len() int { return len(p.buf) }
+
+// hasGuest reports whether the pack holds a blob of guest epoch g.
+func (p *packBuilder) hasGuest(g uint64) bool { return slices.Contains(p.guests, g) }
 
 // finish appends the (sealed) header and returns the complete pack. Its ID
 // is the Hash of it, which the upload computes outside the repository lock.

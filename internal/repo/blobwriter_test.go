@@ -19,12 +19,15 @@ import (
 )
 
 // memBackend keeps objects in memory. failPacks > 0 makes the n-th pack
-// upload (1-based) and every later one fail; discard drops pack contents.
+// upload (1-based) and every later one fail; failNext fails exactly the next
+// n pack uploads, then works again (the repo-side counterpart of
+// testutil.S3Server.TruncateNextPuts); discard drops pack contents.
 type memBackend struct {
 	mu        sync.Mutex
 	objs      map[string][]byte
 	packs     int
 	failPacks int
+	failNext  int
 	discard   bool
 }
 
@@ -37,6 +40,10 @@ func (m *memBackend) Save(_ context.Context, name string, data []byte) error {
 	defer m.mu.Unlock()
 	if strings.HasPrefix(name, "data/") {
 		m.packs++
+		if m.failNext > 0 {
+			m.failNext--
+			return errUpload
+		}
 		if m.failPacks > 0 && m.packs >= m.failPacks {
 			return errUpload
 		}
@@ -342,7 +349,12 @@ func TestBlobWriterUploadError(t *testing.T) {
 		t.Fatal("Save after Close succeeded")
 	}
 	waitGoroutines(t, before)
-	// Blobs after the failed pack must not be considered stored.
+	// Blobs after the failed pack must not be considered stored: the first
+	// Flush after the loss uploads the open pack (it fails here again) and
+	// releases its blobs; the run ends incomplete (D-10/D-14).
+	if err := r.Flush(ctx); !errors.Is(err, ErrIncomplete) {
+		t.Fatalf("Flush after the lost packs: %v, want ErrIncomplete", err)
+	}
 	last := blobs[len(blobs)-1]
 	r.mu.Lock()
 	_, pending := r.pending[BlobHandle{Type: DataBlob, ID: Hash(last)}]

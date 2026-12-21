@@ -21,6 +21,9 @@ type heldShare struct {
 	release chan struct{}
 	stuck   map[int32]chan struct{}
 	fail    map[int32]bool
+	// failContains fails every upload whose bytes contain it, so one pack can
+	// fail for good while later ones succeed.
+	failContains []byte
 
 	packs, now, maxSeen, done atomic.Int32
 }
@@ -49,7 +52,7 @@ func (h *heldShare) Save(ctx context.Context, name string, data []byte) error {
 		<-h.release
 	}
 	defer h.done.Add(1)
-	if h.fail[n] {
+	if h.fail[n] || (len(h.failContains) > 0 && bytes.Contains(data, h.failContains)) {
 		return errors.New("pack upload failed")
 	}
 	return h.Backend.Save(ctx, name, data)
@@ -121,19 +124,28 @@ func TestShareUploadsInBackground(t *testing.T) {
 }
 
 // A later pack may finish first: packs are indexed in the order they were
-// filled, and after a failed upload no later pack is indexed and Flush
-// reports the failure.
+// filled. If the first pack is lost for good, the later packs are still
+// indexed (the chain runs past the hole) and Flush reports the loss.
 func TestUploadsIndexedInOrder(t *testing.T) {
 	for _, fail := range []bool{false, true} {
 		h := newHeldShare(t)
 		first := make(chan struct{})
 		h.stuck = map[int32]chan struct{}{1: first}
-		h.fail = map[int32]bool{1: fail}
 		close(h.release)
 		r := newTestRepo(t, h, 64<<10)
+		if fail {
+			if err := r.SetCompression(CompressionOff); err != nil {
+				t.Fatal(err)
+			}
+			h.failContains = []byte("FAIL-PACK-ONE-MARKER")
+		}
 		ctx := context.Background()
 		var ids []ID
-		for _, b := range randomBlobs(9, 16<<10) { // two full packs, one partial
+		blobs := randomBlobs(9, 16<<10) // two full packs, one partial
+		if fail {
+			copy(blobs[0], h.failContains)
+		}
+		for _, b := range blobs {
 			id, _, err := r.SaveBlob(ctx, DataBlob, b)
 			if err != nil {
 				t.Fatal(err)
@@ -149,11 +161,18 @@ func TestUploadsIndexedInOrder(t *testing.T) {
 		close(first)
 		err := r.Flush(ctx)
 		if fail {
-			if err == nil || !strings.Contains(err.Error(), "pack upload failed") {
-				t.Fatalf("Flush after a failed first upload: %v", err)
+			if !errors.Is(err, ErrIncomplete) {
+				t.Fatalf("Flush after a lost first upload: %v, want ErrIncomplete", err)
 			}
-			if r.Index().Has(BlobHandle{Type: DataBlob, ID: ids[4]}) {
-				t.Error("a pack filled after the failed one was indexed")
+			if !r.Index().Has(BlobHandle{Type: DataBlob, ID: ids[4]}) {
+				t.Error("a pack filled after the lost one was not indexed: the chain must run past the hole")
+			}
+			lp := lostPackOf(t, r)
+			if _, ok := r.Index().Packs()[lp.id]; ok {
+				t.Error("the lost pack is in the index")
+			}
+			if n := len(r.Index().Packs()); n != 2 {
+				t.Errorf("%d packs indexed, want the 2 good ones", n)
 			}
 		} else if err != nil || len(r.Index().Packs()) != 3 || len(r.unindexed) != 0 {
 			t.Fatalf("Flush: %v, %d packs indexed, %d not in an index file", err, len(r.Index().Packs()), len(r.unindexed))

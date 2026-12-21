@@ -107,6 +107,83 @@ func (sn *Snapshot) UnreadableBytes() uint64 {
 	return n
 }
 
+// DropUnreferencedImages removes the disk images no guest refers to: a guest
+// that failed or was dropped leaves its images in Snapshot.Images, and their
+// block maps can point at blobs of a lost pack, which the data check would
+// report as a missing blob (D-22). Every GuestDisk.Image is remapped; -1
+// (a volume stored as files) stays -1. It returns how many images were
+// dropped and is a no-op once every image is referenced.
+func (sn *Snapshot) DropUnreferencedImages() int {
+	used := make([]bool, len(sn.Images))
+	for _, g := range sn.Guests {
+		for _, d := range g.Disks {
+			if d.Image >= 0 && d.Image < len(used) {
+				used[d.Image] = true
+			}
+		}
+	}
+	all := true
+	for _, u := range used {
+		if !u {
+			all = false
+			break
+		}
+	}
+	if all {
+		return 0
+	}
+	remap := make([]int, len(sn.Images))
+	images := make([]DiskImage, 0, len(sn.Images))
+	for i, img := range sn.Images {
+		if !used[i] {
+			remap[i] = -1
+			continue
+		}
+		remap[i] = len(images)
+		images = append(images, img)
+	}
+	sn.Images = images
+	for gi := range sn.Guests {
+		for di := range sn.Guests[gi].Disks {
+			if idx := sn.Guests[gi].Disks[di].Image; idx >= 0 && idx < len(remap) {
+				sn.Guests[gi].Disks[di].Image = remap[idx]
+			}
+		}
+	}
+	return len(used) - len(images)
+}
+
+// DropGuests removes the guests for which drop is true, with their parallel
+// Paths entries, and returns the removed names (D-22). Stats.Files is
+// reduced by the number removed: each guest was counted as a file when the
+// snapshot statistics were gathered.
+func (sn *Snapshot) DropGuests(drop func(Guest) bool) []string {
+	guests := make([]Guest, 0, len(sn.Guests))
+	paths := make([]string, 0, len(sn.Paths))
+	var removed []string
+	for i, g := range sn.Guests {
+		if drop(g) {
+			removed = append(removed, g.Name)
+			continue
+		}
+		guests = append(guests, g)
+		if i < len(sn.Paths) {
+			paths = append(paths, sn.Paths[i])
+		}
+	}
+	if len(removed) == 0 {
+		return nil
+	}
+	sn.Guests = guests
+	sn.Paths = paths
+	if uint64(len(removed)) <= sn.Stats.Files {
+		sn.Stats.Files -= uint64(len(removed))
+	} else {
+		sn.Stats.Files = 0
+	}
+	return removed
+}
+
 // SaveBlockMap stores the block IDs of a partition as map blobs.
 func (r *Repository) SaveBlockMap(ctx context.Context, ids []ID) ([]ID, error) {
 	var maps []ID

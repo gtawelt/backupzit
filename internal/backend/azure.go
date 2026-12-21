@@ -3,6 +3,7 @@ package backend
 import (
 	"bytes"
 	"context"
+	"crypto/md5" // #nosec G501 -- transport checksum, not a security hash (MISC-01)
 	"errors"
 	"fmt"
 	"io"
@@ -13,9 +14,11 @@ import (
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/streaming"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/blob"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/bloberror"
+	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/blockblob"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/container"
 )
 
@@ -136,11 +139,15 @@ func azNotFound(name string, err error) error {
 	return shortAzureErr(err)
 }
 
-// Save uploads a block blob; it becomes visible only when complete.
+// Save uploads a block blob in one Put Blob; it becomes visible only when
+// complete. The whole payload carries a Content-MD5 transport checksum, like
+// an S3 PUT (MISC-01). One PUT replaces the multipart upload because the SDK
+// refuses a prepared MD5 on a multi-block upload (UnsupportedChecksum); the
+// service checks the checksum and refuses a corrupted body, which is retried.
 func (a *Azure) Save(ctx context.Context, name string, data []byte) error {
-	_, err := a.c.NewBlockBlobClient(a.key(name)).UploadBuffer(ctx, data, &azblob.UploadBufferOptions{
-		BlockSize: 8 << 20, Concurrency: 4,
-	})
+	sum := md5.Sum(data) // #nosec G401 -- transport checksum, not a security hash (MISC-01)
+	_, err := a.c.NewBlockBlobClient(a.key(name)).Upload(ctx, streaming.NopCloser(bytes.NewReader(data)),
+		&blockblob.UploadOptions{TransactionalValidation: blob.TransferValidationTypeMD5(sum[:])})
 	if err != nil {
 		return fmt.Errorf("azure put %s: %w", name, shortAzureErr(err))
 	}

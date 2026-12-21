@@ -31,9 +31,38 @@ const s3HeaderTimeout = 5 * time.Minute
 // s3ClientRetries are minio-go's own attempts per request; ours come on top.
 const s3ClientRetries = 3
 
-// s3Backoff are the pauses before our retries of a request (a variable for
-// tests).
+// s3Backoff are the pauses before our retries of a read request (a variable
+// for tests).
 var s3Backoff = []time.Duration{5 * time.Second, 20 * time.Second, time.Minute}
+
+// s3UploadBackoff are the pauses before our retries of a pack upload: a
+// reset that outlasted the 1.5-minute read window cost run #36 a 65-minute
+// backup (S3R-02). Only pack uploads get this long ladder; reads and
+// keep-restore-points keep the short one (D-23).
+var s3UploadBackoff = []time.Duration{5 * time.Second, 20 * time.Second, time.Minute, 2 * time.Minute, 5 * time.Minute}
+
+// s3UploadBudget bounds the sum of the pauses of one upload (D-07): checked
+// before sleeping, the upload gives up instead of waiting on.
+var s3UploadBudget = 10 * time.Minute
+
+// s3UploadWallClock bounds one upload even when a server accepts and stays
+// silent: an attempt may wait up to s3HeaderTimeout (5 min), so the pause
+// budget alone would allow roughly 30 minutes (D-09a).
+var s3UploadWallClock = 15 * time.Minute
+
+type shortRetryKey struct{}
+
+// WithShortRetry makes a pack upload under ctx run on the short read ladder
+// without the upload pause budget: the repository's rescue attempt takes a
+// few minutes rather than the full upload window (D-12, D-19).
+func WithShortRetry(ctx context.Context) context.Context {
+	return context.WithValue(ctx, shortRetryKey{}, true)
+}
+
+func shortRetryFrom(ctx context.Context) bool {
+	v, _ := ctx.Value(shortRetryKey{}).(bool)
+	return v
+}
 
 // s3Transport is minio-go's default transport with the longer header
 // timeout.
@@ -81,8 +110,14 @@ func transientS3(ctx context.Context, err error) bool {
 	}
 	msg := err.Error()
 	for _, s := range []string{"timeout awaiting response headers", "connection reset", "broken pipe",
-		// Windows (#120): WSAECONNRESET and WSAECONNABORTED.
-		"forcibly closed by the remote host", "established connection was aborted", "TLS handshake timeout", "unexpected EOF", "server closed idle connection", "did not respond in time"} {
+		// Windows (#120): WSAECONNRESET and WSAECONNABORTED. The German
+		// texts are the ones that reached the agent in the field: a relayed
+		// or server-forwarded error can arrive as text with no syscall.Errno
+		// and must still be retried (D-02/D-04).
+		"forcibly closed by the remote host", "established connection was aborted",
+		"Eine vorhandene Verbindung wurde vom Remotehost geschlossen",
+		"Eine bestehende Verbindung wurde softwaregesteuert durch den Hostcomputer abgebrochen",
+		"TLS handshake timeout", "unexpected EOF", "server closed idle connection", "did not respond in time"} {
 		if strings.Contains(msg, s) {
 			return true
 		}
@@ -90,30 +125,57 @@ func transientS3(ctx context.Context, err error) bool {
 	return false
 }
 
-// retryS3 runs f until it succeeds, fails for good or the retries are used
+// retryS3 runs f on the short read ladder until it succeeds, fails for good
+// or the retries are used up. Only pack uploads use the long ladder
+// (retryS3Upload); reads and keep-restore-points stay here (D-23).
+func retryS3(ctx context.Context, what string, f func() error) error {
+	return retryWith(ctx, what, s3Backoff, 0, f)
+}
+
+// retryS3Upload runs a pack upload on the long upload ladder, bounded by the
+// pause budget and the wall clock. With WithShortRetry in ctx (the
+// repository's rescue attempt) it uses the short read ladder and no budget.
+func retryS3Upload(ctx context.Context, what string, f func() error) error {
+	if shortRetryFrom(ctx) {
+		return retryWith(ctx, what, s3Backoff, 0, f)
+	}
+	ctx, cancel := context.WithTimeout(ctx, s3UploadWallClock)
+	defer cancel()
+	return retryWith(ctx, what, s3UploadBackoff, s3UploadBudget, f)
+}
+
+// retryWith runs f until it succeeds, fails for good or the retries are used
 // up, pausing (with some jitter) between attempts. Each retry and a final
 // give-up are logged (#120): a caught reset, or a network path going bad,
 // shows in the agent log before the retries run out. what names the
-// operation and object, never credentials.
-func retryS3(ctx context.Context, what string, f func() error) error {
+// operation and object, never credentials. A budget > 0 bounds the sum of
+// the pauses: the give-up is logged and returned before sleeping past it.
+func retryWith(ctx context.Context, what string, ladder []time.Duration, budget time.Duration, f func() error) error {
+	start := time.Now()
+	var paused time.Duration
 	for i := 0; ; i++ {
 		err := f()
 		if err == nil || !transientS3(ctx, err) {
 			return err
 		}
-		if i == len(s3Backoff) {
-			slog.Warn("storage request failed after retries", "op", what, "attempts", i+1, "err", err)
+		if i == len(ladder) {
+			slog.Warn("storage request failed after retries", "op", what, "attempts", i+1, "total", time.Since(start).Round(time.Second), "err", err)
 			return err
 		}
-		d := s3Backoff[i]
+		d := ladder[i]
 		d += time.Duration(rand.Int64N(int64(d)/5 + 1)) // #nosec G404 -- jitter, not security
-		slog.Warn("storage request failed, retrying", "op", what, "attempt", i+1, "of", len(s3Backoff)+1, "pause", d.Round(time.Millisecond), "err", err)
+		if budget > 0 && paused+d > budget {
+			slog.Warn("storage request failed after retries", "op", what, "attempts", i+1, "total", time.Since(start).Round(time.Second), "budget", budget, "err", err)
+			return err
+		}
+		slog.Warn("storage request failed, retrying", "op", what, "attempt", i+1, "of", len(ladder)+1, "pause", d.Round(time.Millisecond), "err", err)
 		t := time.NewTimer(d)
 		select {
 		case <-ctx.Done():
 			t.Stop()
 			return err
 		case <-t.C:
+			paused += d
 		}
 	}
 }

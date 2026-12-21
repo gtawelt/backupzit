@@ -818,7 +818,7 @@ func (r *Repository) addStoredBlob(ctx context.Context, t BlobType, id ID, store
 	if _, ok := r.pending[h]; ok {
 		return nil
 	}
-	r.pack.add(t, id, stored, int(raw))
+	r.pack.add(t, id, stored, int(raw), 0) // a prune repack belongs to no guest
 	r.pending[h] = struct{}{}
 	if r.pack.len() >= r.cfg.PackSize {
 		return r.flushPackLocked(ctx)

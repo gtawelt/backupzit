@@ -119,10 +119,13 @@ type Repository struct {
 	// disks), so the next pack fills while one is on its way. They are
 	// indexed in the order they were filled, whichever upload ends first,
 	// and the blobs of a pack stay in pending until it is indexed: the
-	// index only ever names packs that exist, and after a failed upload
-	// nothing more is indexed. uploading counts the Save calls running (the
-	// slots), inflight the packs not indexed yet; upDone (on mu) is
-	// signalled when either changes; upErr keeps the first failure.
+	// index only ever names packs that exist. A failed pack upload is no
+	// longer sticky: its blobs leave pending and the pack is never indexed,
+	// so later saves and later guests continue, and the run ends with
+	// ErrIncomplete (D-10, D-14). uploading counts the Save calls running
+	// (the slots), inflight the packs not indexed yet; upDone (on mu) is
+	// signalled when either changes; upErr keeps only an index-write
+	// failure (the index chain is broken: nothing more is indexed).
 	//
 	// An upload runs on the caller's context without its cancellation (a
 	// caller may end its context as soon as its blobs are saved, while the
@@ -139,6 +142,19 @@ type Repository struct {
 	upReady    map[uint64]uploadedPack // uploaded, waiting for earlier packs
 	upDone     *sync.Cond
 	upErr      error
+	// lostPacks are packs whose upload failed (D-10/D-14), in completion
+	// order; lostSeq numbers them so a BlobWriter can report the losses
+	// after it opened. data is kept for a bounded rescue attempt only.
+	lostPacks []lostPack
+	lostSeq   uint64
+	lostBytes int
+	// Guest epochs: the pack builder is global and BlobWriter.Close does
+	// not flush, so one pack can hold blobs of two guests; a lost pack
+	// carries their epochs instead of blaming "the writer that was open"
+	// (D-11).
+	guestSeq   uint64
+	curGuest   uint64
+	lostGuests map[uint64]bool
 	idxWriting bool // an index file is being written (writeIndexInBackgroundLocked)
 	upStop     context.Context
 	upCancel   context.CancelFunc
@@ -154,6 +170,52 @@ type uploadedPack struct {
 	blobs []PackedBlob
 	ok    bool // false: the upload failed
 }
+
+// ErrIncomplete marks a run that lost packs: a snapshot may never reference
+// a pack that does not exist (D-13, D-14).
+var ErrIncomplete = errors.New("run incomplete")
+
+// IncompleteError names the packs a run lost and carries their upload
+// errors, so both errors.Is(err, ErrIncomplete) and errors.Is(err, errUpload)
+// hold (D-13a).
+type IncompleteError struct {
+	Packs []ID
+	errs  []error
+}
+
+func (e *IncompleteError) Error() string {
+	ids := make([]string, len(e.Packs))
+	for i, id := range e.Packs {
+		ids[i] = id.Short()
+	}
+	return fmt.Sprintf("run incomplete: %d pack(s) missing: %s", len(e.Packs), strings.Join(ids, ", "))
+}
+
+func (e *IncompleteError) Unwrap() []error {
+	out := make([]error, 0, len(e.errs)+1)
+	out = append(out, e.errs...)
+	out = append(out, ErrIncomplete)
+	return out
+}
+
+// lostPack is a pack whose upload failed and that is never indexed.
+type lostPack struct {
+	id     ID
+	seq    uint64
+	data   []byte // kept for the rescue attempt while the caps allow it
+	blobs  []PackedBlob
+	guests []uint64
+	err    error
+}
+
+// A lost pack keeps its bytes for a bounded rescue attempt: each pack is
+// 16-24 MiB, so a run holds at most 4 lost packs / 96 MiB of payload for it.
+// Beyond the caps the pack is lost at once and only its ID, blobs and error
+// are kept (D-20). Fixed on purpose: no configuration knob.
+const (
+	maxLostPacks = 4
+	maxLostBytes = 96 << 20
+)
 
 // maxWaitingPacks bounds the packs per upload slot that are uploaded but
 // wait for an earlier, slower one before they are indexed. A waiting pack
@@ -350,6 +412,7 @@ func newRepository(be backend.Backend, cfg Config, polStr string, key []byte) (*
 		uploads:    backend.UploadConcurrency(be),
 		maxReads:   backend.ReadConcurrency(be),
 		upReady:    map[uint64]uploadedPack{},
+		lostGuests: map[uint64]bool{},
 	}
 	r.upDone = sync.NewCond(&r.mu)
 	r.upStop, r.upCancel = context.WithCancel(context.Background())
@@ -565,7 +628,7 @@ func (r *Repository) SaveBlob(ctx context.Context, t BlobType, data []byte) (ID,
 		stored, rawLen = data, 0
 	}
 	stored = r.seal(stored)
-	r.pack.add(t, id, stored, rawLen)
+	r.pack.add(t, id, stored, rawLen, r.curGuest)
 	r.pending[h] = struct{}{}
 	r.stats.NewBlobs++
 	r.stats.RawBytes += uint64(len(data))
@@ -580,6 +643,8 @@ func (r *Repository) SaveBlob(ctx context.Context, t BlobType, data []byte) (ID,
 }
 
 func (r *Repository) flushPackLocked(ctx context.Context) error {
+	// upErr is sticky: it means the index chain is broken (an index-write
+	// failure). Its blobs stay pending; a lost pack upload does not set it.
 	if r.upErr != nil {
 		return r.upErr
 	}
@@ -590,6 +655,7 @@ func (r *Repository) flushPackLocked(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	guests := r.pack.guests
 	r.pack = &packBuilder{size: r.cfg.PackSize}
 	// Wait for a free upload slot (Wait releases mu meanwhile, so other
 	// writers keep filling the next pack).
@@ -602,9 +668,8 @@ func (r *Repository) flushPackLocked(ctx context.Context) error {
 		r.stats.UploadWait += time.Since(waited)
 	}
 	if r.upErr != nil {
-		// Sticky: the blobs of the failed pack stay pending, so a later save
-		// of the same data would count as stored (a later VM of the run
-		// saved without it). Nothing more can be saved.
+		// Sticky: the index chain is broken (the blobs of the failed index
+		// write stay pending). Nothing more is indexed or saved.
 		return r.upErr
 	}
 	if r.uploading == 0 {
@@ -623,6 +688,12 @@ func (r *Repository) flushPackLocked(ctx context.Context) error {
 		// the next pack fills.
 		packID := Hash(data)
 		err := r.be.Save(uctx, packName(packID), data)
+		if err != nil {
+			// D-19: one immediate rescue attempt on the short read ladder.
+			if rerr := r.be.Save(backend.WithShortRetry(uctx), packName(packID), data); rerr == nil {
+				err = nil
+			}
+		}
 		if err == nil {
 			r.noteWrote(packName(packID))
 		}
@@ -633,8 +704,21 @@ func (r *Repository) flushPackLocked(ctx context.Context) error {
 		if r.uploading == 0 {
 			r.stats.UploadBusy += time.Since(r.busySince)
 		}
-		if err != nil && r.upErr == nil {
-			r.upErr = fmt.Errorf("upload pack %s: %w", packID.Short(), err)
+		if err != nil {
+			// D-10/D-14: the pack is never indexed and its blobs leave
+			// pending, so a later save of the same data stores it again.
+			for _, b := range blobs {
+				delete(r.pending, BlobHandle{Type: b.Type, ID: b.ID})
+			}
+			r.lostSeq++
+			lp := lostPack{id: packID, seq: r.lostSeq, blobs: blobs, guests: guests, err: err}
+			kept := len(r.lostPacks) < maxLostPacks && r.lostBytes+len(data) <= maxLostBytes
+			if kept {
+				lp.data = data
+				r.lostBytes += len(data)
+			}
+			r.lostPacks = append(r.lostPacks, lp)
+			slog.Warn("pack upload failed; its blobs are released and the run will be incomplete", "pack", packID.Short(), "err", err, "rescue", kept)
 		}
 		r.upReady[seq] = uploadedPack{id: packID, blobs: blobs, ok: err == nil}
 		for {
@@ -646,7 +730,7 @@ func (r *Repository) flushPackLocked(ctx context.Context) error {
 			r.upNext++
 			r.inflight--
 			if !p.ok || r.upErr != nil {
-				continue // after a failed upload nothing more is indexed
+				continue // a lost pack is not indexed; after a broken chain nothing more is
 			}
 			r.packUploadedLocked(p.id, p.blobs)
 		}
@@ -676,9 +760,11 @@ func (r *Repository) packUploadedLocked(packID ID, blobs []PackedBlob) {
 // the order the packs were indexed, and none after a failure: an index file
 // never names a pack whose earlier packs are not in an index file, as a
 // tree saved later may need their data. inflight counts the write, so Flush
-// and Unlock wait for it.
+// and Unlock wait for it. No index file is written while a pack is lost: a
+// pack rescued later must not land behind newer packs in a later index file
+// (that would break the same chain rule, D-18).
 func (r *Repository) writeIndexInBackgroundLocked(ctx context.Context) {
-	for !r.idxWriting && r.upErr == nil && (len(r.unindexed) >= indexFlushPacks || r.unindexedBlobs >= maxIndexFileBlobs) {
+	for !r.idxWriting && r.upErr == nil && len(r.lostPacks) == 0 && (len(r.unindexed) >= indexFlushPacks || r.unindexedBlobs >= maxIndexFileBlobs) {
 		batch := r.unindexed
 		r.unindexed, r.unindexedBlobs = nil, 0
 		r.idxWriting = true
@@ -712,17 +798,136 @@ func (r *Repository) waitUploadsLocked() error {
 // once UploadErr is set.
 var ErrNotStarted = errors.New("not started: an earlier upload failed")
 
-// UploadErr returns the first failed pack upload (or index write) of this
-// Repository, or nil. It stays set for the rest of the run (a run opens its
-// own Repository), and the final Flush fails with it, so nothing a run
-// reads after it can be saved: a run over several VMs starts no further VM
-// (ErrNotStarted) instead of reading it and failing it with the error of a
-// VM before. Uploads still in flight are not waited for, so an upload that
-// fails while the next VM is read still fails that VM.
+// UploadErr returns the index-write failure of this Repository (the index
+// chain is broken), or nil. A lost pack upload does not set it: that run
+// goes on and ends with ErrIncomplete from Flush. It stays set for the rest
+// of the run (a run opens its own Repository), and the final Flush fails
+// with it, so nothing a run reads after it can be saved: a run over several
+// VMs starts no further VM (ErrNotStarted) instead of reading it and failing
+// it with the error of a VM before.
 func (r *Repository) UploadErr() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.upErr
+}
+
+// BeginGuest starts the epoch of a guest (a VM, a database, ...) and returns
+// it: a pack holds the epochs of the blobs it carries (D-11).
+func (r *Repository) BeginGuest() uint64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.guestSeq++
+	r.curGuest = r.guestSeq
+	return r.curGuest
+}
+
+// GuestDone ends the guest's epoch and reports every lost pack the guest's
+// blobs were in (D-11). It does not flush the open pack: that would add pack
+// boundaries (D-11); a pack filled after GuestDone is caught by Flush.
+func (r *Repository) GuestDone(ctx context.Context) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	werr := r.waitUploadsLocked()
+	g := r.curGuest
+	var packs []ID
+	var errs []error
+	for _, p := range r.lostPacks {
+		if slices.Contains(p.guests, g) {
+			packs = append(packs, p.id)
+			if p.err != nil {
+				errs = append(errs, p.err)
+			}
+		}
+	}
+	r.curGuest = 0
+	if len(packs) > 0 {
+		r.lostGuests[g] = true
+		return &IncompleteError{Packs: packs, errs: errs}
+	}
+	return werr
+}
+
+// IncompleteGuests returns the guest epochs of all currently lost packs
+// (ascending; epoch 0 means a pack that belongs to no guest).
+func (r *Repository) IncompleteGuests() []uint64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	seen := map[uint64]bool{}
+	var out []uint64
+	for _, p := range r.lostPacks {
+		for _, g := range p.guests {
+			if !seen[g] {
+				seen[g] = true
+				out = append(out, g)
+			}
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// incompleteLocked is the Flush error for the packs this run lost, or nil.
+func (r *Repository) incompleteLocked() error { return r.incompleteSinceLocked(0) }
+
+// incompleteSinceLocked is the error for the packs lost after seq (a
+// BlobWriter.Close checks the losses after it opened).
+func (r *Repository) incompleteSinceLocked(since uint64) error {
+	var packs []ID
+	var errs []error
+	for _, p := range r.lostPacks {
+		if p.seq > since {
+			packs = append(packs, p.id)
+			if p.err != nil {
+				errs = append(errs, p.err)
+			}
+		}
+	}
+	if len(packs) == 0 {
+		return nil
+	}
+	return &IncompleteError{Packs: packs, errs: errs}
+}
+
+// rescueLostPacksLocked gives the packs still held for a rescue attempt one
+// more try on the short read ladder. Called with r.mu held; the lock is
+// released across every upload (be.Save is never called under r.mu). A
+// rescued pack is put in front of r.unindexed: it was filled before the
+// packs already listed there, and no index file was written since the loss
+// (D-18).
+func (r *Repository) rescueLostPacksLocked(ctx context.Context) {
+	seqs := make([]uint64, 0, len(r.lostPacks))
+	for _, p := range r.lostPacks {
+		if p.data != nil {
+			seqs = append(seqs, p.seq)
+		}
+	}
+	slices.Sort(seqs)
+	for _, seq := range seqs {
+		i := slices.IndexFunc(r.lostPacks, func(p lostPack) bool { return p.seq == seq })
+		if i < 0 || r.lostPacks[i].data == nil {
+			continue
+		}
+		p := r.lostPacks[i]
+		r.mu.Unlock()
+		err := r.be.Save(backend.WithShortRetry(ctx), packName(p.id), p.data)
+		r.mu.Lock()
+		i = slices.IndexFunc(r.lostPacks, func(p lostPack) bool { return p.seq == seq })
+		if i < 0 {
+			continue
+		}
+		if err != nil {
+			r.lostPacks[i].err = err
+			continue
+		}
+		r.noteWrote(packName(p.id))
+		r.idx.addPack(p.id, p.blobs)
+		r.unindexed = append([]indexPack{{ID: p.id, Blobs: p.blobs}}, r.unindexed...)
+		r.unindexedBlobs += len(p.blobs)
+		r.stats.PacksUploaded++
+		r.lostBytes -= len(p.data)
+		r.lostPacks = append(r.lostPacks[:i], r.lostPacks[i+1:]...)
+		r.upDone.Broadcast()
+	}
 }
 
 // waitUploads waits until no pack upload is in flight (Lock.Unlock, Close).
@@ -751,19 +956,25 @@ func (r *Repository) writeIndexLocked(ctx context.Context) error {
 }
 
 // Flush uploads the current pack and writes an index for all new packs.
-// It must be called before a snapshot referencing new blobs is saved.
+// It must be called before a snapshot referencing new blobs is saved. Good
+// packs are indexed even when a pack is lost (D-18: the next prune would
+// treat them as garbage otherwise); then the loss is returned as
+// *IncompleteError, so the run ends red.
 func (r *Repository) Flush(ctx context.Context) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	err := r.flushPackLocked(ctx)
-	// Packs still uploading must be in the index before it is written.
-	if werr := r.waitUploadsLocked(); err == nil {
-		err = werr
-	}
-	if err != nil {
+	if err := r.flushPackLocked(ctx); err != nil {
 		return err
 	}
-	return r.writeIndexLocked(ctx)
+	// Packs still uploading must be in the index before it is written.
+	if err := r.waitUploadsLocked(); err != nil {
+		return err
+	}
+	r.rescueLostPacksLocked(ctx)
+	if err := r.writeIndexLocked(ctx); err != nil {
+		return err
+	}
+	return r.incompleteLocked()
 }
 
 // LoadBlob reads, decompresses and verifies a blob.

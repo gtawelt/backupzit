@@ -5,7 +5,6 @@ import (
 	"context"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/max-zit/backupzit/internal/testutil"
 )
@@ -13,9 +12,7 @@ import (
 // A storage that answers success but keeps a shorter object (seen at a
 // provider, #38): the upload checks the stored size and uploads again.
 func TestS3UploadAgainWhenStoredShort(t *testing.T) {
-	old := s3Backoff
-	s3Backoff = []time.Duration{10 * time.Millisecond, 10 * time.Millisecond, 10 * time.Millisecond}
-	defer func() { s3Backoff = old }()
+	fastRetries(t)
 	srv, err := testutil.StartS3Server("bkt")
 	if err != nil {
 		t.Fatal(err)

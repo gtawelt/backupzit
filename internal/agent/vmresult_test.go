@@ -64,3 +64,25 @@ func TestVMBackupResultCancelled(t *testing.T) {
 		t.Fatalf("%s %q retention=%v snapshot=%q", res.Status, res.Message, retention, res.SnapshotID)
 	}
 }
+
+// D-13/D-13a: a run with a lost pack is red, runs no retention, keeps its
+// snapshot and names the pack count, a pack ID and the failed guest.
+func TestVMBackupResultIncomplete(t *testing.T) {
+	sn := &repo.Snapshot{
+		Guests: make([]repo.Guest, 4),
+		Stats: repo.SnapshotStats{
+			Failed: []string{"vm-E"},
+			Errors: []string{"run incomplete: 2 pack(s) missing: ab12cd34, ef56ab78"},
+		},
+	}
+	err := fmt.Errorf("%w: 2 pack(s) missing: ab12cd34, ef56ab78", repo.ErrIncomplete)
+	res, retention := vmBackupResult(sn, err)
+	if res.Status != api.StatusFailed || retention || res.SnapshotID == "" {
+		t.Fatalf("%s retention=%v snapshot=%q", res.Status, retention, res.SnapshotID)
+	}
+	for _, want := range []string{"run incomplete", "2 pack(s) missing", "ab12cd34", "No backup of vm-E"} {
+		if !strings.Contains(res.Message, want) {
+			t.Errorf("message %q does not contain %q", res.Message, want)
+		}
+	}
+}

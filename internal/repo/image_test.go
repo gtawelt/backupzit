@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -137,5 +138,62 @@ func TestPartitionImageBitLockerJSON(t *testing.T) {
 	}
 	if old.BitLocker != nil {
 		t.Errorf("old snapshot: BitLocker %v, want not known", *old.BitLocker)
+	}
+}
+
+// D-22: images no guest refers to are dropped and the disk indexes remapped;
+// -1 disks (a volume stored as files) stay -1, and a second call is a no-op.
+func TestDropUnreferencedImages(t *testing.T) {
+	sn := &repo.Snapshot{
+		Images: []repo.DiskImage{{Number: 1}, {Number: 2}, {Number: 3}},
+		Guests: []repo.Guest{
+			{Name: "a", Disks: []repo.GuestDisk{{Image: 0}, {Image: -1}}},
+			{Name: "b", Disks: []repo.GuestDisk{{Image: 2}}},
+		},
+	}
+	if n := sn.DropUnreferencedImages(); n != 1 {
+		t.Fatalf("dropped %d images, want 1", n)
+	}
+	if len(sn.Images) != 2 || sn.Images[0].Number != 1 || sn.Images[1].Number != 3 {
+		t.Fatalf("remaining images: %+v", sn.Images)
+	}
+	if got := sn.Guests[0].Disks[0].Image; got != 0 {
+		t.Errorf("guest a disk 0 image index = %d, want 0", got)
+	}
+	if got := sn.Guests[0].Disks[1].Image; got != -1 {
+		t.Errorf("guest a disk 1 image index = %d, want -1 (files)", got)
+	}
+	if got := sn.Guests[1].Disks[0].Image; got != 1 {
+		t.Errorf("guest b disk 0 image index = %d, want 1", got)
+	}
+	before := append([]repo.DiskImage(nil), sn.Images...)
+	if n := sn.DropUnreferencedImages(); n != 0 {
+		t.Errorf("second call dropped %d images, want 0", n)
+	}
+	if !reflect.DeepEqual(sn.Images, before) {
+		t.Errorf("second call changed the images: %+v", sn.Images)
+	}
+}
+
+// D-22: dropping a guest keeps Guests and Paths index-parallel and lowers
+// Stats.Files by the number removed; the removed names are returned.
+func TestDropGuests(t *testing.T) {
+	sn := &repo.Snapshot{
+		Paths:  []string{"ga", "gb", "gc"},
+		Guests: []repo.Guest{{Name: "a"}, {Name: "b"}, {Name: "c"}},
+		Stats:  repo.SnapshotStats{Files: 3},
+	}
+	removed := sn.DropGuests(func(g repo.Guest) bool { return g.Name == "b" })
+	if len(removed) != 1 || removed[0] != "b" {
+		t.Fatalf("removed %v, want [b]", removed)
+	}
+	if len(sn.Guests) != 2 || sn.Guests[0].Name != "a" || sn.Guests[1].Name != "c" {
+		t.Errorf("guests: %+v", sn.Guests)
+	}
+	if len(sn.Paths) != 2 || sn.Paths[0] != "ga" || sn.Paths[1] != "gc" {
+		t.Errorf("paths: %v", sn.Paths)
+	}
+	if sn.Stats.Files != 2 {
+		t.Errorf("Stats.Files = %d, want 2", sn.Stats.Files)
 	}
 }

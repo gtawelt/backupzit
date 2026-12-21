@@ -36,6 +36,9 @@ type BlobWriter struct {
 	ctx     context.Context // for pack uploads
 	cancel  context.CancelFunc
 	workers int
+	// lostAtOpen is the repository's loss sequence when the writer opened:
+	// Close reports the packs lost after it.
+	lostAtOpen uint64
 
 	enc        *zstd.Encoder
 	noCompress bool
@@ -64,6 +67,7 @@ type blobJob struct {
 	// SavePacked, so that the worker only seals it.
 	packed []byte
 	size   int // plain bytes counted in the statistics when packed is set
+	guest  uint64
 	ready  chan struct{}
 }
 
@@ -76,12 +80,13 @@ func NewBlobWriter(ctx context.Context, r *Repository, workers int) (*BlobWriter
 		workers = DefaultWriteWorkers()
 	}
 	w := &BlobWriter{r: r, workers: workers}
+	r.mu.Lock()
+	lvl, off := r.encLevel, r.noCompress
+	w.lostAtOpen = r.lostSeq
+	r.mu.Unlock()
 	if workers == 1 {
 		return w, nil
 	}
-	r.mu.Lock()
-	lvl, off := r.encLevel, r.noCompress
-	r.mu.Unlock()
 	if lvl == 0 {
 		lvl = zstd.SpeedDefault
 	}
@@ -170,9 +175,10 @@ func (w *BlobWriter) SaveHashed(ctx context.Context, t BlobType, id ID, data []b
 	r.pending[h] = struct{}{}
 	r.stats.NewBlobs++
 	r.stats.RawBytes += uint64(len(data))
+	guest := r.curGuest
 	r.mu.Unlock()
 
-	j := &blobJob{h: h, data: append([]byte(nil), data...), ready: make(chan struct{})}
+	j := &blobJob{h: h, data: append([]byte(nil), data...), guest: guest, ready: make(chan struct{})}
 	select {
 	case w.order <- j:
 		w.jobs <- j // never blocks, see NewBlobWriter
@@ -231,9 +237,10 @@ func (w *BlobWriter) SavePacked(ctx context.Context, t BlobType, id ID, data, pa
 		size = len(packed)
 	}
 	r.stats.RawBytes += uint64(size) // #nosec G115 -- a blob size, never negative
+	guest := r.curGuest
 	r.mu.Unlock()
 
-	j := &blobJob{h: h, packed: append([]byte(nil), packed...), rawLen: rawLen, size: size, ready: make(chan struct{})}
+	j := &blobJob{h: h, packed: append([]byte(nil), packed...), rawLen: rawLen, size: size, guest: guest, ready: make(chan struct{})}
 	select {
 	case w.order <- j:
 		w.jobs <- j // never blocks, see NewBlobWriter
@@ -324,7 +331,7 @@ func (w *BlobWriter) commit() {
 			continue
 		}
 		r.mu.Lock()
-		r.pack.add(j.h.Type, j.h.ID, j.stored, j.rawLen)
+		r.pack.add(j.h.Type, j.h.ID, j.stored, j.rawLen, j.guest)
 		r.stats.StoredBytes += uint64(len(j.stored))
 		var err error
 		if r.pack.len() >= r.cfg.PackSize {
@@ -340,12 +347,17 @@ func (w *BlobWriter) commit() {
 
 // Close waits until every saved blob is in the repository's current pack
 // (or an uploaded pack) and stops the writer's goroutines. It returns the
-// first error. It does not flush the repository.
+// first error, including a pack lost after the writer opened (*IncompleteError,
+// on the sequential path too). It does not flush the repository.
 func (w *BlobWriter) Close() error {
-	if w.workers == 1 {
-		return nil
-	}
 	w.closeOnce.Do(func() {
+		if w.workers == 1 {
+			w.r.mu.Lock()
+			_ = w.r.waitUploadsLocked()
+			w.closeErr = w.r.incompleteSinceLocked(w.lostAtOpen)
+			w.r.mu.Unlock()
+			return
+		}
 		w.submitMu.Lock()
 		close(w.order)
 		close(w.jobs)
@@ -362,6 +374,9 @@ func (w *BlobWriter) Close() error {
 		w.r.mu.Lock()
 		if err := w.r.waitUploadsLocked(); err != nil && w.closeErr == nil {
 			w.closeErr = err
+		}
+		if lerr := w.r.incompleteSinceLocked(w.lostAtOpen); lerr != nil && w.closeErr == nil {
+			w.closeErr = lerr
 		}
 		w.r.mu.Unlock()
 		w.cancel()
