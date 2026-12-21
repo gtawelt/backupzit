@@ -246,7 +246,7 @@ func (s *S3) Save(ctx context.Context, name string, data []byte) error {
 		opts.Mode = minio.Compliance
 		opts.RetainUntilDate = until
 	}
-	if err := retryS3(ctx, "save "+name, func() error {
+	if err := retryS3Upload(ctx, "save "+name, func() error {
 		if _, err := s.client.PutObject(ctx, s.bucket, s.key(name), bytes.NewReader(data), int64(len(data)), opts); err != nil {
 			return err
 		}

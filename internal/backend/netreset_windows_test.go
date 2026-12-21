@@ -17,7 +17,6 @@ import (
 	"sync/atomic"
 	"syscall"
 	"testing"
-	"time"
 
 	"github.com/max-zit/backupzit/internal/testutil"
 )
@@ -100,9 +99,7 @@ func TestTransientS3RealReset(t *testing.T) {
 
 	// Step 2: the retry path stores the pack after the first PUT is reset.
 	resetArmed.Store(true)
-	old := s3Backoff
-	s3Backoff = []time.Duration{10 * time.Millisecond, 10 * time.Millisecond, 10 * time.Millisecond}
-	t.Cleanup(func() { s3Backoff = old })
+	fastRetries(t)
 	be, err := Open(ctx, "s3://"+strings.TrimPrefix(wrapper.URL, "http://")+"/bkt/p?tls=false", Options{S3AccessKey: "k", S3SecretKey: "s"})
 	if err != nil {
 		t.Fatal(err)

@@ -147,10 +147,10 @@ func (f *throttlingS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // the reads still succeed (retried), and the number recovers after reads
 // that go through; uploads are not limited by it.
 func TestS3ReadsAtOnceFollowRefusals(t *testing.T) {
-	oldB, oldR := s3Backoff, s3ReadsRaiseAfter
-	s3Backoff = []time.Duration{10 * time.Millisecond, 10 * time.Millisecond, 10 * time.Millisecond}
+	fastRetries(t)
+	oldR := s3ReadsRaiseAfter
 	s3ReadsRaiseAfter = 1
-	t.Cleanup(func() { s3Backoff, s3ReadsRaiseAfter = oldB, oldR })
+	t.Cleanup(func() { s3ReadsRaiseAfter = oldR })
 
 	srv, err := testutil.StartS3Server("bkt")
 	if err != nil {

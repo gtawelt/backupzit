@@ -37,10 +37,17 @@ func TestTransientS3SeesWrappedErrors(t *testing.T) {
 	}
 }
 
+// fastRetries shortens both retry ladders and lifts the pause budget for a
+// test, so no test waits for a real pause (D-09b). The read ladder has 3
+// entries, the upload ladder 5: a call on the wrong ladder shows up in the
+// request counts.
 func fastRetries(t *testing.T) {
-	old := s3Backoff
+	t.Helper()
+	oldBackoff, oldUpload, oldBudget := s3Backoff, s3UploadBackoff, s3UploadBudget
 	s3Backoff = []time.Duration{time.Millisecond, time.Millisecond, time.Millisecond}
-	t.Cleanup(func() { s3Backoff = old })
+	s3UploadBackoff = []time.Duration{time.Millisecond, time.Millisecond, time.Millisecond, time.Millisecond, time.Millisecond}
+	s3UploadBudget = time.Hour
+	t.Cleanup(func() { s3Backoff, s3UploadBackoff, s3UploadBudget = oldBackoff, oldUpload, oldBudget })
 }
 
 // One object that keeps failing does not stop the others from getting their
@@ -109,8 +116,11 @@ func TestExtendLocksGivesUpWhenStorageIsDown(t *testing.T) {
 		t.Fatalf("error %v, want to stop", err)
 	}
 	// keepWorkers objects are asked at a time: at most those in flight when
-	// the storage was given up, never all 50.
-	per := int32(len(s3Backoff) + 1)
+	// the storage was given up, never all 50. "keep restore points" runs
+	// batches of up to 2000 names on the read ladder on purpose (D-23): a
+	// ten-minute upload window per batch would be wrong. fastRetries makes
+	// the upload ladder longer (5 entries), so a switch to it shows here.
+	per := int32(len(s3Backoff) + 1) // read ladder: 3 requests per name, not 6
 	if max := int32(keepGiveUp+keepWorkers) * per; calls.Load() < int32(keepGiveUp)*per || calls.Load() > max {
 		t.Errorf("%d requests, want %d to %d", calls.Load(), int32(keepGiveUp)*per, max)
 	}
