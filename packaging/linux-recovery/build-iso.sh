@@ -23,6 +23,8 @@ VERSION=${1:?usage: build-iso.sh <version> <agent binary>}
 AGENT=${2:?usage: build-iso.sh <version> <agent binary>}
 RECOVERY=${3:-$(dirname "$AGENT")/backupzit-recovery-linux}
 [ -x "$RECOVERY" ] || { echo "offline recovery binary not found or not executable: $RECOVERY" >&2; exit 1; }
+SIGNER=${4:-$(dirname "$RECOVERY")/backupzit-recovery-journal}
+[ -x "$SIGNER" ] || { echo "recovery journal signer not found or not executable: $SIGNER" >&2; exit 1; }
 OUT=$(pwd)
 WORK=${WORK:-/var/tmp/backupzit-live}
 SRC=$(cd "$(dirname "$0")" && pwd)
@@ -79,6 +81,7 @@ mkdir -p config/includes.chroot/usr/local/bin config/includes.chroot/etc/systemd
          config/includes.chroot/etc/systemd/system/getty@tty1.service.d config/includes.chroot/etc/profile.d config/hooks/live
 install -m 0755 "$AGENT" config/includes.chroot/usr/local/bin/backupzit-agent
 install -m 0755 "$RECOVERY" config/includes.chroot/usr/local/bin/backupzit-recovery-linux
+install -m 0755 "$SIGNER" config/includes.chroot/usr/local/bin/backupzit-recovery-journal
 install -m 0755 "$SRC/bz-recovery-start" config/includes.chroot/usr/local/bin/bz-recovery-start
 # Where to get the source code of the GPL software, in the live system and on
 # the ISO (the hook below lists the exact Debian packages).

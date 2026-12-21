@@ -9,7 +9,7 @@ cd "$(dirname "$0")/../.."
 # The license texts of all bundled components ship with every package.
 go run ./tools/licenses > THIRD_PARTY_LICENSES.txt
 rm -rf bin/linux && mkdir -p bin/linux dist
-for cmd in backupzit-agent backupzit-server backupzit-repo backupzit-recovery-linux; do
+for cmd in backupzit-agent backupzit-server backupzit-repo backupzit-recovery-linux backupzit-recovery-journal; do
     CGO_ENABLED=0 GOOS=linux GOARCH=$ARCH go build -trimpath \
         -ldflags "-s -w -X main.version=$VERSION" -o "bin/linux/$cmd" "./cmd/$cmd"
 done

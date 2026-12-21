@@ -101,12 +101,13 @@ var forbidden = map[string][]string{
 // baseline); every extraction that moves logic out of a cmd package must
 // remove the entries it makes unused, and a new import fails TestLayering.
 var cmdAllowed = map[string][]string{
-	"cmd/backupzit-agent":          {"internal/accesspkg", "internal/agent", "internal/api", "internal/archiver", "internal/backend", "internal/checker", "internal/hardened", "internal/hyperv", "internal/imaging", "internal/imaging/ntfsresize", "internal/launchd", "internal/leftover", "internal/localipc", "internal/logfile", "internal/mssql", "internal/mysqldb", "internal/nbd", "internal/pgsql", "internal/pve", "internal/recovery", "internal/repo", "internal/restorer", "internal/sysbackup", "internal/trayhide", "internal/uilang", "internal/units", "internal/vmfs", "internal/vmware"},
-	"cmd/backupzit-recovery":       {"internal/accesspkg", "internal/backend", "internal/imaging", "internal/recovery", "internal/repo", "internal/uilang", "internal/units", "internal/winenc"},
-	"cmd/backupzit-recovery-linux": {"internal/accesspkg", "internal/linuxrecovery", "internal/recovery", "internal/repo", "internal/restorer", "internal/sysbackup", "internal/units"},
-	"cmd/backupzit-repo":           {"internal/hardened", "internal/tlsutil"},
-	"cmd/backupzit-server":         {"internal/backend", "internal/logfile", "internal/netcfg", "internal/repo", "internal/server", "internal/tlsutil", "internal/update"},
-	"cmd/backupzit-tray":           {"internal/api", "internal/localipc", "internal/macperm", "internal/trayhide", "internal/units"},
+	"cmd/backupzit-agent":            {"internal/accesspkg", "internal/agent", "internal/api", "internal/archiver", "internal/backend", "internal/checker", "internal/hardened", "internal/hyperv", "internal/imaging", "internal/imaging/ntfsresize", "internal/launchd", "internal/leftover", "internal/localipc", "internal/logfile", "internal/mssql", "internal/mysqldb", "internal/nbd", "internal/pgsql", "internal/pve", "internal/recovery", "internal/repo", "internal/restorer", "internal/sysbackup", "internal/trayhide", "internal/uilang", "internal/units", "internal/vmfs", "internal/vmware"},
+	"cmd/backupzit-recovery":         {"internal/accesspkg", "internal/backend", "internal/imaging", "internal/recovery", "internal/repo", "internal/uilang", "internal/units", "internal/winenc"},
+	"cmd/backupzit-recovery-linux":   {"internal/accesspkg", "internal/linuxrecovery", "internal/recovery", "internal/repo", "internal/restorer", "internal/sysbackup", "internal/units"},
+	"cmd/backupzit-recovery-journal": {"internal/recovery"},
+	"cmd/backupzit-repo":             {"internal/hardened", "internal/tlsutil"},
+	"cmd/backupzit-server":           {"internal/backend", "internal/logfile", "internal/netcfg", "internal/repo", "internal/server", "internal/tlsutil", "internal/update"},
+	"cmd/backupzit-tray":             {"internal/api", "internal/localipc", "internal/macperm", "internal/trayhide", "internal/units"},
 	// The icon generator imports no internal package at all.
 	"cmd/backupzit-tray/icons": {},
 }

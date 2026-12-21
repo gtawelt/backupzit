@@ -159,7 +159,9 @@ Die begonnenen Schritte wurden verhaltensneutral fortgesetzt:
   Append-/Verify-Funktion, ohne Konsole oder Datenbank. Bei verschlüsselten
   Repositories wird die Kette zusätzlich mit einem aus dem Repositorieschlüssel
   abgeleiteten HMAC authentifiziert; unkeyed-Journale bleiben als Altformat
-  lesbar, werden aber nicht still als authentifiziert akzeptiert.
+  lesbar, werden aber nicht still als authentifiziert akzeptiert. Optional
+  signiert `backupzit-recovery-journal` die gesamte Journaldatei mit Ed25519;
+  die Prüfung pinnt den öffentlichen Schlüssel außerhalb der Journaldatei.
 - Der Linux-Recovery-Einstieg ist eigenständig:
   `internal/linuxrecovery` prüft Snapshots und Ziele, `cmd/backupzit-recovery-linux`
   öffnet Zugangspakete und Repositories direkt und ruft `sysbackup.Restore` ohne
@@ -174,7 +176,7 @@ Die begonnenen Schritte wurden verhaltensneutral fortgesetzt:
 
 Offen für die nächsten Scheiben bleiben: die weitere Zerlegung von Identitäts-,
 Flotten- und Storage-Datenzugriff aus `internal/server`, optional signierte Zugangspakete
-und der destruktive Linux-Restore-Lauf in
+und der komplette ISO-Start ohne Konsole in
 einer Einweg-VM. Die bestehende Konsolen-API und die Datenbankschemata wurden
 durch diese Schritte nicht geändert.
 
