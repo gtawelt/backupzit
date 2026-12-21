@@ -2987,10 +2987,7 @@
   "Chat ID": "Sohbet kimliği",
   "such as -1001234567890 for a group or channel, or @channelname; add the bot to the chat first": "bir grup veya kanal için -1001234567890 gibi bir sayı ya da @kanaladi; önce botu sohbete ekleyin",
   "Webhook URLs and tokens are stored encrypted like passwords.": "Webhook URL'leri ve belirteçler parolalar gibi şifreli saklanır.",
-  "Discord": "Discord",
-  "ntfy": "ntfy",
   "Gotify": "Gotify",
-  "Telegram": "Telegram",
   "Attach the report of the run to its email": "Çalıştırmanın raporunu e-postasına ekle",
   "the email about each backup or copy run of this job gets the run's report as PDF and CSV, for virtual machines also the CSV of the VMs, like a report of the job for that run. Sent only when the run is emailed (Settings → Email notifications); a file over 5 MB is left out.": "bu işin her yedekleme veya kopyalama çalıştırmasının e-postası, çalıştırmanın raporunu PDF ve CSV olarak alır; sanal makinelerde ayrıca VM'lerin CSV'sini de alır, o çalıştırma için işin raporu gibi. Yalnızca çalıştırma e-postayla bildirildiğinde gönderilir (Ayarlar → E-posta bildirimleri); 5 MB'tan büyük bir dosya eklenmez.",
   "the requester was disabled or deleted; the request can no longer be approved": "talep sahibi devre dışı bırakıldı veya silindi; talep artık onaylanamaz",
@@ -3041,5 +3038,10 @@
   "The token can no longer create jobs.": "Belirteç artık iş oluşturamaz.",
   "Create backup job from template (API)": "Şablondan yedekleme işi oluştur (API)",
   "A template keeps this job's settings without its agent: storage, folders, schedule, retention and options, never commands. An API token that may create jobs makes jobs from templates only.": "Şablon bu işin ayarlarını aracısı olmadan saklar: depolama, klasörler, zamanlama, saklama ve seçenekler, asla komutlar değil. İş oluşturabilen bir API belirteci yalnızca şablonlardan iş oluşturur.",
-  "a job with commands before or after the backup cannot be a template: jobs made from it through the API would run the commands on any agent; remove the commands first": "yedeklemeden önce veya sonra komut içeren bir iş şablon olamaz: ondan API üzerinden oluşturulan işler komutları herhangi bir aracıda çalıştırırdı; önce komutları kaldırın"
+  "a job with commands before or after the backup cannot be a template: jobs made from it through the API would run the commands on any agent; remove the commands first": "yedeklemeden önce veya sonra komut içeren bir iş şablon olamaz: ondan API üzerinden oluşturulan işler komutları herhangi bir aracıda çalıştırırdı; önce komutları kaldırın",
+  "History retention": "Geçmiş saklama",
+  "Runs and audit log": "Çalıştırmalar ve denetim günlüğü",
+  "How long finished runs and audit log entries are kept. Older entries are deleted daily; 0 keeps everything.": "Tamamlanan çalıştırmaların ve denetim günlüğü kayıtlarının ne kadar süre saklanacağı. Daha eski kayıtlar günlük olarak silinir; 0 her şeyi saklar.",
+  "Keep for (days)": "Saklama (gün)",
+  "Audit entries up to #%d were removed by the history retention; the chain check starts at that anchor.": "#%d numarasına kadar denetim kayıtları geçmiş saklama tarafından kaldırıldı; zincir denetimi bu çıpada başlar."
 }

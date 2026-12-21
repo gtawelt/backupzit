@@ -2987,10 +2987,7 @@
   "Chat ID": "ID chat-a",
   "such as -1001234567890 for a group or channel, or @channelname; add the bot to the chat first": "na primer -1001234567890 za grupu ili kanal, ili @imekanala; prvo dodajte bota u chat",
   "Webhook URLs and tokens are stored encrypted like passwords.": "Webhook URL-ovi i tokeni se čuvaju šifrovano, kao lozinke.",
-  "Discord": "Discord",
-  "ntfy": "ntfy",
   "Gotify": "Gotify",
-  "Telegram": "Telegram",
   "Attach the report of the run to its email": "Priloži izveštaj o pokretanju uz njegov email",
   "the email about each backup or copy run of this job gets the run's report as PDF and CSV, for virtual machines also the CSV of the VMs, like a report of the job for that run. Sent only when the run is emailed (Settings → Email notifications); a file over 5 MB is left out.": "email o svakom pokretanju bekapa ili kopije ovog posla dobija izveštaj o pokretanju kao PDF i CSV, za virtuelne mašine i CSV sa VM-ovima, kao izveštaj posla za to pokretanje. Šalje se samo kada se o pokretanju šalje email (Podešavanja → Email obaveštenja); fajl veći od 5 MB se izostavlja.",
   "the requester was disabled or deleted; the request can no longer be approved": "podnosilac zahteva je isključen ili obrisan; zahtev više ne može da se odobri",
@@ -3041,5 +3038,10 @@
   "The token can no longer create jobs.": "Token više ne može da pravi poslove.",
   "Create backup job from template (API)": "Napravi posao bekapa iz šablona (API)",
   "A template keeps this job's settings without its agent: storage, folders, schedule, retention and options, never commands. An API token that may create jobs makes jobs from templates only.": "Šablon čuva podešavanja ovog posla bez njegovog agenta: skladište, foldere, raspored, čuvanje i opcije, nikad komande. API token koji sme da pravi poslove pravi ih samo iz šablona.",
-  "a job with commands before or after the backup cannot be a template: jobs made from it through the API would run the commands on any agent; remove the commands first": "posao sa komandama pre ili posle bekapa ne može biti šablon: poslovi napravljeni iz njega preko API-ja pokretali bi komande na bilo kom agentu; prvo uklonite komande"
+  "a job with commands before or after the backup cannot be a template: jobs made from it through the API would run the commands on any agent; remove the commands first": "posao sa komandama pre ili posle bekapa ne može biti šablon: poslovi napravljeni iz njega preko API-ja pokretali bi komande na bilo kom agentu; prvo uklonite komande",
+  "History retention": "Čuvanje istorije",
+  "Runs and audit log": "Pokretanja i revizijski dnevnik",
+  "How long finished runs and audit log entries are kept. Older entries are deleted daily; 0 keeps everything.": "Koliko dugo se čuvaju završena pokretanja i stavke revizijskog dnevnika. Starije stavke se brišu svakog dana; 0 čuva sve.",
+  "Keep for (days)": "Čuvati (dana)",
+  "Audit entries up to #%d were removed by the history retention; the chain check starts at that anchor.": "Stavke revizije do #%d su uklonjene čuvanjem istorije; provera lanca počinje na tom ankeru."
 }

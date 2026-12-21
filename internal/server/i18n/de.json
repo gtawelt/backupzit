@@ -2987,10 +2987,7 @@
   "Chat ID": "Chat-ID",
   "such as -1001234567890 for a group or channel, or @channelname; add the bot to the chat first": "etwa -1001234567890 für eine Gruppe oder einen Kanal, oder @kanalname; fügen Sie den Bot zuerst dem Chat hinzu",
   "Webhook URLs and tokens are stored encrypted like passwords.": "Webhook-URLs und Tokens werden wie Passwörter verschlüsselt gespeichert.",
-  "Discord": "Discord",
-  "ntfy": "ntfy",
   "Gotify": "Gotify",
-  "Telegram": "Telegram",
   "Attach the report of the run to its email": "Bericht des Laufs an seine E-Mail anhängen",
   "the email about each backup or copy run of this job gets the run's report as PDF and CSV, for virtual machines also the CSV of the VMs, like a report of the job for that run. Sent only when the run is emailed (Settings → Email notifications); a file over 5 MB is left out.": "die E-Mail zu jedem Sicherungs- oder Kopierlauf dieses Auftrags erhält den Bericht des Laufs als PDF und CSV, bei virtuellen Maschinen auch die CSV der VMs, wie ein Bericht des Auftrags für diesen Lauf. Nur wenn der Lauf per E-Mail gemeldet wird (Einstellungen → E-Mail-Benachrichtigungen); eine Datei über 5 MB wird weggelassen.",
   "the requester was disabled or deleted; the request can no longer be approved": "der Antragsteller wurde deaktiviert oder gelöscht; die Anfrage kann nicht mehr freigegeben werden",
@@ -3041,5 +3038,10 @@
   "The token can no longer create jobs.": "Das Token kann keine Aufträge mehr erstellen.",
   "Create backup job from template (API)": "Sicherungsauftrag aus Vorlage erstellen (API)",
   "A template keeps this job's settings without its agent: storage, folders, schedule, retention and options, never commands. An API token that may create jobs makes jobs from templates only.": "Eine Vorlage behält die Einstellungen dieses Auftrags ohne seinen Agenten: Speicher, Ordner, Zeitplan, Aufbewahrung und Optionen, nie Befehle. Ein API-Token, das Aufträge erstellen darf, erstellt Aufträge nur aus Vorlagen.",
-  "a job with commands before or after the backup cannot be a template: jobs made from it through the API would run the commands on any agent; remove the commands first": "ein Auftrag mit Befehlen vor oder nach der Sicherung kann keine Vorlage sein: daraus über die API erstellte Aufträge würden die Befehle auf jedem beliebigen Agenten ausführen; entfernen Sie zuerst die Befehle"
+  "a job with commands before or after the backup cannot be a template: jobs made from it through the API would run the commands on any agent; remove the commands first": "ein Auftrag mit Befehlen vor oder nach der Sicherung kann keine Vorlage sein: daraus über die API erstellte Aufträge würden die Befehle auf jedem beliebigen Agenten ausführen; entfernen Sie zuerst die Befehle",
+  "History retention": "Aufbewahrung der Historie",
+  "Runs and audit log": "Läufe und Audit-Protokoll",
+  "How long finished runs and audit log entries are kept. Older entries are deleted daily; 0 keeps everything.": "Wie lange abgeschlossene Läufe und Einträge des Audit-Protokolls aufbewahrt werden. Ältere Einträge werden täglich gelöscht; 0 behält alles.",
+  "Keep for (days)": "Aufbewahren für (Tage)",
+  "Audit entries up to #%d were removed by the history retention; the chain check starts at that anchor.": "Audit-Einträge bis #%d wurden durch die Aufbewahrung der Historie entfernt; die Kettenprüfung beginnt an diesem Anker."
 }

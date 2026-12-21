@@ -106,6 +106,14 @@ func (s *Scheduler) Tick(ctx context.Context, now time.Time) {
 	if err := s.store.pruneAgentLogs(ctx); err != nil {
 		s.log.Error("prune agent logs", "err", err)
 	}
+	if pruned, err := s.store.PruneHistory(ctx, now); err != nil {
+		s.log.Error("history retention", "err", err)
+	} else if pruned.Runs > 0 || pruned.Audit > 0 {
+		s.log.Info("history retention removed entries", "runs", pruned.Runs, "audit", pruned.Audit, "days", pruned.Days)
+		if _, err := s.store.AppendAudit(ctx, "", "history.retention", fmt.Sprintf("removed %d runs and %d audit entries older than %d days", pruned.Runs, pruned.Audit, pruned.Days), ""); err != nil {
+			s.log.Error("audit log", "err", err)
+		}
+	}
 	if ids, err := s.store.expireWindowRuns(ctx, now); err != nil {
 		s.log.Error("expire runs outside their backup window", "err", err)
 	} else if len(ids) > 0 {

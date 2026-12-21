@@ -119,7 +119,19 @@ func (s *Store) VerifyAudit(ctx context.Context) AuditIntegrity {
 		return fail(0, "cannot read the audit log: %v", err)
 	}
 	head, headOK := s.readAuditHead()
-	return auditchain.Verify(s.auditKey, entries, head, headOK, res.Legacy, stray, res.Checked)
+	// The retention cleanup leaves an anchor: the last entry it removed. The
+	// chain check starts there, so trimming does not look like a deletion.
+	var anchor auditchain.Anchor
+	var anchorAt *time.Time
+	err = s.db.QueryRow(ctx, `SELECT audit_anchor_id, audit_anchor_hash, audit_anchor_at FROM history_retention WHERE id=1`).
+		Scan(&anchor.ID, &anchor.Hash, &anchorAt)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return fail(0, "cannot read the audit chain anchor: %v", err)
+	}
+	if anchorAt != nil {
+		anchor.At = *anchorAt
+	}
+	return auditchain.Verify(s.auditKey, entries, head, headOK, anchor, res.Legacy, stray, res.Checked)
 }
 
 // writeAuditHead records h as the newest entry unless the file already

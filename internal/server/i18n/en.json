@@ -2087,5 +2087,10 @@
   "this kind of job needs root, and the agent runs without it (user mode)": "this kind of job needs root, and the agent runs without it (user mode)",
   "in %d days": "in %d day|in %d days",
   "Reactivate %d restore points": "Reactivate %d restore point|Reactivate %d restore points",
-  "%d restore points reactivated: they can be restored again.": "%d restore point reactivated: it can be restored again.|%d restore points reactivated: they can be restored again."
+  "%d restore points reactivated: they can be restored again.": "%d restore point reactivated: it can be restored again.|%d restore points reactivated: they can be restored again.",
+  "History retention": "History retention",
+  "Runs and audit log": "Runs and audit log",
+  "How long finished runs and audit log entries are kept. Older entries are deleted daily; 0 keeps everything.": "How long finished runs and audit log entries are kept. Older entries are deleted daily; 0 keeps everything.",
+  "Keep for (days)": "Keep for (days)",
+  "Audit entries up to #%d were removed by the history retention; the chain check starts at that anchor.": "Audit entries up to #%d were removed by the history retention; the chain check starts at that anchor."
 }

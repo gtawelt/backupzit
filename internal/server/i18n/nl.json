@@ -2987,10 +2987,7 @@
   "Chat ID": "Chat-ID",
   "such as -1001234567890 for a group or channel, or @channelname; add the bot to the chat first": "zoals -1001234567890 voor een groep of kanaal, of @kanaalnaam; voeg de bot eerst toe aan de chat",
   "Webhook URLs and tokens are stored encrypted like passwords.": "Webhook-URL's en tokens worden net als wachtwoorden versleuteld opgeslagen.",
-  "Discord": "Discord",
-  "ntfy": "ntfy",
   "Gotify": "Gotify",
-  "Telegram": "Telegram",
   "Attach the report of the run to its email": "Het rapport van de uitvoering aan de e-mail toevoegen",
   "the email about each backup or copy run of this job gets the run's report as PDF and CSV, for virtual machines also the CSV of the VMs, like a report of the job for that run. Sent only when the run is emailed (Settings → Email notifications); a file over 5 MB is left out.": "de e-mail over elke back-up- of kopieeruitvoering van deze taak krijgt het rapport van de uitvoering als PDF en CSV, bij virtuele machines ook de CSV van de VM's, zoals een rapport van de taak voor die uitvoering. Alleen als de uitvoering per e-mail wordt gemeld (Instellingen → E-mailmeldingen); een bestand boven 5 MB wordt weggelaten.",
   "the requester was disabled or deleted; the request can no longer be approved": "de aanvrager is uitgeschakeld of verwijderd; het verzoek kan niet meer worden goedgekeurd",
@@ -3041,5 +3038,10 @@
   "The token can no longer create jobs.": "Het token kan geen taken meer maken.",
   "Create backup job from template (API)": "Back-uptaak maken uit sjabloon (API)",
   "A template keeps this job's settings without its agent: storage, folders, schedule, retention and options, never commands. An API token that may create jobs makes jobs from templates only.": "Een sjabloon bewaart de instellingen van deze taak zonder de agent: opslag, mappen, planning, bewaartermijn en opties, nooit opdrachten. Een API-token dat taken mag maken, maakt alleen taken uit sjablonen.",
-  "a job with commands before or after the backup cannot be a template: jobs made from it through the API would run the commands on any agent; remove the commands first": "een taak met opdrachten voor of na de back-up kan geen sjabloon zijn: taken die er via de API uit worden gemaakt, zouden de opdrachten op elke willekeurige agent uitvoeren; verwijder eerst de opdrachten"
+  "a job with commands before or after the backup cannot be a template: jobs made from it through the API would run the commands on any agent; remove the commands first": "een taak met opdrachten voor of na de back-up kan geen sjabloon zijn: taken die er via de API uit worden gemaakt, zouden de opdrachten op elke willekeurige agent uitvoeren; verwijder eerst de opdrachten",
+  "History retention": "Historiek bewaren",
+  "Runs and audit log": "Uitvoeringen en auditlogboek",
+  "How long finished runs and audit log entries are kept. Older entries are deleted daily; 0 keeps everything.": "Hoe lang voltooide uitvoeringen en auditlogregels worden bewaard. Oudere regels worden dagelijks verwijderd; 0 bewaart alles.",
+  "Keep for (days)": "Bewaren voor (dagen)",
+  "Audit entries up to #%d were removed by the history retention; the chain check starts at that anchor.": "Auditregels tot en met #%d zijn door de historiebewaring verwijderd; de ketencontrole begint bij dat anker."
 }

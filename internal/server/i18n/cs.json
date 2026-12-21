@@ -2987,10 +2987,7 @@
   "Chat ID": "ID chatu",
   "such as -1001234567890 for a group or channel, or @channelname; add the bot to the chat first": "například -1001234567890 pro skupinu nebo kanál, nebo @nazevkanalu; nejprve přidejte bota do chatu",
   "Webhook URLs and tokens are stored encrypted like passwords.": "Adresy URL webhooků a tokeny jsou uloženy šifrovaně jako hesla.",
-  "Discord": "Discord",
-  "ntfy": "ntfy",
   "Gotify": "Gotify",
-  "Telegram": "Telegram",
   "Attach the report of the run to its email": "Přiložit k e-mailu zprávu o běhu",
   "the email about each backup or copy run of this job gets the run's report as PDF and CSV, for virtual machines also the CSV of the VMs, like a report of the job for that run. Sent only when the run is emailed (Settings → Email notifications); a file over 5 MB is left out.": "e-mail o každém běhu zálohy nebo kopie této úlohy dostane zprávu o běhu jako PDF a CSV, u virtuálních strojů také CSV se seznamem VM, stejně jako zpráva úlohy za tento běh. Odesílá se jen tehdy, když se o běhu posílá e-mail (Nastavení → E-mailová oznámení); soubor nad 5 MB se vynechá.",
   "the requester was disabled or deleted; the request can no longer be approved": "žadatel byl vypnut nebo smazán; žádost už nelze schválit",
@@ -3041,5 +3038,10 @@
   "The token can no longer create jobs.": "Token už nemůže vytvářet úlohy.",
   "Create backup job from template (API)": "Vytvořit úlohu zálohování ze šablony (API)",
   "A template keeps this job's settings without its agent: storage, folders, schedule, retention and options, never commands. An API token that may create jobs makes jobs from templates only.": "Šablona uchová nastavení této úlohy bez jejího agenta: úložiště, složky, plán, uchovávání a volby, nikdy příkazy. Token API, který smí vytvářet úlohy, je vytváří jen ze šablon.",
-  "a job with commands before or after the backup cannot be a template: jobs made from it through the API would run the commands on any agent; remove the commands first": "úloha s příkazy před zálohou nebo po ní nemůže být šablonou: úlohy z ní vytvořené přes API by spouštěly příkazy na libovolném agentovi; nejprve příkazy odstraňte"
+  "a job with commands before or after the backup cannot be a template: jobs made from it through the API would run the commands on any agent; remove the commands first": "úloha s příkazy před zálohou nebo po ní nemůže být šablonou: úlohy z ní vytvořené přes API by spouštěly příkazy na libovolném agentovi; nejprve příkazy odstraňte",
+  "History retention": "Uchovávání historie",
+  "Runs and audit log": "Spuštění a auditní záznam",
+  "How long finished runs and audit log entries are kept. Older entries are deleted daily; 0 keeps everything.": "Jak dlouho se uchovávají dokončená spuštění a záznamy auditního logu. Starší záznamy se denně mažou; 0 uchová vše.",
+  "Keep for (days)": "Uchovávat po (dny)",
+  "Audit entries up to #%d were removed by the history retention; the chain check starts at that anchor.": "Auditní záznamy do #%d byly odstraněny uchováváním historie; kontrola řetězce začíná u této kotvy."
 }

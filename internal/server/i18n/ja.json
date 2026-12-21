@@ -2987,10 +2987,7 @@
   "Chat ID": "チャット ID",
   "such as -1001234567890 for a group or channel, or @channelname; add the bot to the chat first": "グループやチャンネルは -1001234567890 のような数値、または @channelname。先にボットをチャットに追加してください",
   "Webhook URLs and tokens are stored encrypted like passwords.": "Webhook の URL とトークンはパスワードと同様に暗号化して保存されます。",
-  "Discord": "Discord",
-  "ntfy": "ntfy",
   "Gotify": "Gotify",
-  "Telegram": "Telegram",
   "Attach the report of the run to its email": "実行のレポートをそのメールに添付する",
   "the email about each backup or copy run of this job gets the run's report as PDF and CSV, for virtual machines also the CSV of the VMs, like a report of the job for that run. Sent only when the run is emailed (Settings → Email notifications); a file over 5 MB is left out.": "このジョブのバックアップまたはコピーの各実行のメールに、その実行のレポートを PDF と CSV で添付します。仮想マシンでは VM の CSV も添付します（その実行についてのジョブのレポートと同じ内容）。実行がメールで通知される場合のみ送信されます（設定 → メール通知）。5 MB を超えるファイルは添付されません。",
   "the requester was disabled or deleted; the request can no longer be approved": "要求したユーザーが無効化または削除されたため、この要求は承認できなくなりました",
@@ -3041,5 +3038,10 @@
   "The token can no longer create jobs.": "このトークンはもうジョブを作成できません。",
   "Create backup job from template (API)": "テンプレートからバックアップ ジョブを作成 (API)",
   "A template keeps this job's settings without its agent: storage, folders, schedule, retention and options, never commands. An API token that may create jobs makes jobs from templates only.": "テンプレートは、エージェントを除いたこのジョブの設定（ストレージ、フォルダー、スケジュール、保持、オプション）を保持します。コマンドは決して含みません。ジョブの作成を許可された API トークンは、テンプレートからのみジョブを作成します。",
-  "a job with commands before or after the backup cannot be a template: jobs made from it through the API would run the commands on any agent; remove the commands first": "バックアップの前後にコマンドを実行するジョブはテンプレートにできません。API でそこから作成したジョブが、任意のエージェントでコマンドを実行してしまうためです。先にコマンドを削除してください"
+  "a job with commands before or after the backup cannot be a template: jobs made from it through the API would run the commands on any agent; remove the commands first": "バックアップの前後にコマンドを実行するジョブはテンプレートにできません。API でそこから作成したジョブが、任意のエージェントでコマンドを実行してしまうためです。先にコマンドを削除してください",
+  "History retention": "履歴の保持",
+  "Runs and audit log": "実行と監査ログ",
+  "How long finished runs and audit log entries are kept. Older entries are deleted daily; 0 keeps everything.": "完了した実行と監査ログの項目を保持する期間。古い項目は毎日削除されます。0 はすべてを保持します。",
+  "Keep for (days)": "保持日数",
+  "Audit entries up to #%d were removed by the history retention; the chain check starts at that anchor.": "#%d までの監査項目は履歴保持により削除されました。チェーン検証はこのアンカーから始まります。"
 }
