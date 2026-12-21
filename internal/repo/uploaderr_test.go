@@ -3,44 +3,14 @@ package repo
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"errors"
 	"testing"
 )
 
-// A pack upload that fails on a sequential backend (local, SFTP, SMB) must
-// fail everything after it: before, its blobs stayed "pending", a later
-// save of the same data counted as stored (the next VM of the run) and
-// Flush succeeded, so a snapshot could reference data that was never
-// uploaded.
-func TestFailedSequentialUploadIsSticky(t *testing.T) {
-	ctx := context.Background()
-	be := newMemBackend()
-	r := newTestRepo(t, be, 1<<20)
-	if r.maxUploads > 1 {
-		t.Fatalf("memBackend should be sequential, got %d uploads", r.maxUploads)
-	}
-	be.failPacks = 1 // the first pack upload fails
-	data := bytes.Repeat([]byte("vm1 block "), 200000)
-	if _, _, err := r.SaveBlob(ctx, DataBlob, data); err == nil {
-		if err = r.Flush(ctx); err == nil {
-			t.Fatal("the failed upload was not reported")
-		}
-	}
-	be.failPacks = 0 // the storage works again
-	if _, added, err := r.SaveBlob(ctx, DataBlob, data); err == nil && !added {
-		if err := r.Flush(ctx); err == nil {
-			t.Fatal("the same data counted as stored after its upload failed, and Flush succeeded")
-		}
-	}
-	if err := r.Flush(ctx); err == nil || !errors.Is(err, errUpload) {
-		t.Fatalf("Flush after a failed upload: %v, want the upload error", err)
-	}
-}
-
-// UploadErr tells a run's VM loop that an upload failed, so it starts no
-// further VM: nothing more can be saved, and the next VM would only fail
-// with the earlier VM's error (#86). Uploads that work leave it unset, and
-// the next run (its own Repository) starts without it.
+// UploadErr now means only a broken index chain: an index write failed, so
+// nothing more can be indexed. A lost pack no longer sets it (D-10): the run
+// goes on and Flush reports the loss as *IncompleteError.
 func TestUploadErrAfterFailedUpload(t *testing.T) {
 	ctx := context.Background()
 	be := newMemBackend()
@@ -58,24 +28,33 @@ func TestUploadErrAfterFailedUpload(t *testing.T) {
 	if err := r.UploadErr(); err != nil {
 		t.Fatalf("UploadErr after uploads that worked: %v", err)
 	}
-	// The second VM's pack does not.
+	// The second VM's pack is lost: the run goes on, UploadErr stays nil and
+	// Flush says the run is incomplete.
 	be.failPacks = be.packs + 1
-	if _, _, err := r.SaveBlob(ctx, DataBlob, bytes.Repeat([]byte("vm2 block "), 200000)); err == nil {
-		_ = r.Flush(ctx)
+	if _, _, err := r.SaveBlob(ctx, DataBlob, bytes.Repeat([]byte("vm2 block "), 200000)); err != nil {
+		t.Fatalf("save after a lost pack: %v", err)
 	}
-	if err := r.UploadErr(); !errors.Is(err, errUpload) {
-		t.Fatalf("UploadErr after a failed upload: %v, want the upload error", err)
+	if err := r.Flush(ctx); !errors.Is(err, ErrIncomplete) {
+		t.Fatalf("Flush after a lost pack: %v, want ErrIncomplete", err)
 	}
-	if err := r.Flush(ctx); !errors.Is(err, errUpload) {
-		t.Fatalf("Flush after the failed upload: %v", err)
+	if err := r.UploadErr(); err != nil {
+		t.Fatalf("UploadErr after a lost pack: %v, want nil (the index chain is intact)", err)
 	}
-	// The next run opens the repository again: the storage works again.
-	be.failPacks = 0
-	r2, err := Open(ctx, be)
-	if err != nil {
-		t.Fatal(err)
+	// A failed index write breaks the chain: UploadErr is set and Flush
+	// fails with it, so a run's VM loop starts no further VM (ErrNotStarted).
+	be2 := &slowIndexBackend{memBackend: newMemBackend(), fail: true}
+	r2 := newTestRepo(t, be2, 64<<10)
+	blob := make([]byte, 16<<10)
+	for range 100 * 4 {
+		rand.Read(blob)
+		if _, _, err := r2.SaveBlob(ctx, DataBlob, blob); err != nil {
+			break
+		}
 	}
-	if err := r2.UploadErr(); err != nil {
-		t.Fatalf("UploadErr of the next run: %v", err)
+	if err := r2.UploadErr(); !errors.Is(err, errUpload) {
+		t.Fatalf("UploadErr after a failed index write: %v, want the upload error", err)
+	}
+	if err := r2.Flush(ctx); !errors.Is(err, errUpload) {
+		t.Fatalf("Flush after a failed index write: %v, want the upload error", err)
 	}
 }
