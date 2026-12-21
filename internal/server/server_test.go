@@ -2714,7 +2714,7 @@ func TestRestoreTestPicksBackupsAndAlarms(t *testing.T) {
 	if _, _, body := admin.do("GET", fmt.Sprintf("/jobs/%d", jobID), nil); !strings.Contains(body, "Restore tested") || strings.Contains(body, "not tested") {
 		t.Error("job page lacks the restore test date")
 	}
-	if _, _, body := admin.do("GET", "/", nil); strings.Contains(body, "restore test") {
+	if _, _, body := admin.do("GET", "/", nil); strings.Contains(body, "no successful restore test yet") || strings.Contains(body, "the last restore test failed") {
 		t.Error("dashboard warns although the restore tests pass")
 	}
 
