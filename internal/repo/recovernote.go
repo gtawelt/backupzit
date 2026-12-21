@@ -99,7 +99,7 @@ func (r *Repository) saveRecoverNote(ctx context.Context, n *RecoverNote) (strin
 	}
 	id := Hash(b)
 	name := recoverNoteDir + "/" + id.String()
-	if err := r.be.Save(ctx, name, r.sealObject("recover-note", id.String(), b)); err != nil {
+	if err := r.saveNamed(ctx, "recover-note", name, b); err != nil {
 		return "", err
 	}
 	n.Name = name

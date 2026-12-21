@@ -1,6 +1,7 @@
 package repo
 
 import (
+	"bytes"
 	"context"
 	"crypto/cipher"
 	"crypto/rand"
@@ -1264,6 +1265,26 @@ func (r *Repository) verifyPack(ctx context.Context, pack ID) ([]PackedBlob, err
 	return blobs, nil
 }
 
+// saveNamed stores plain as the object kind at name in format 2. A format 2
+// content-addressed name is the hash of the plain text, so saving the same
+// content again would seal it with a fresh nonce: different bytes under the
+// same name, which immutable storages (hardened repositories) refuse. When
+// the save fails and the object there already opens to exactly this plain
+// text, it is already stored and the save counts as done.
+func (r *Repository) saveNamed(ctx context.Context, kind, name string, plain []byte) error {
+	base := name[strings.LastIndex(name, "/")+1:]
+	err := r.be.Save(ctx, name, r.sealObject(kind, base, plain))
+	if err == nil {
+		return nil
+	}
+	if old, lerr := r.be.Load(ctx, name); lerr == nil {
+		if p, _, oerr := r.openObject(kind, base, old); oerr == nil && bytes.Equal(p, plain) {
+			return nil
+		}
+	}
+	return err
+}
+
 // SaveJSON stores v as JSON at dir/<sha256> and returns the ID. Format 2
 // names a snapshot file by the hash of its plain text, so that the name is
 // known before sealing and can go into the associated data. (Unencrypted,
@@ -1274,7 +1295,7 @@ func (r *Repository) saveJSONFile(ctx context.Context, dir string, v any) (ID, e
 		return ID{}, err
 	}
 	id := Hash(b)
-	return id, r.be.Save(ctx, dir+"/"+id.String(), r.sealObject("snapshot", id.String(), b))
+	return id, r.saveNamed(ctx, "snapshot", dir+"/"+id.String(), b)
 }
 
 // SaveSnapshot stores a snapshot. Call Flush first.
@@ -1545,7 +1566,7 @@ func (r *Repository) saveIndexFile(ctx context.Context, packs []indexPack) (stri
 	}
 	id := Hash(b)
 	name := "index/" + id.String()
-	if err := r.be.Save(ctx, name, r.sealObject("index", id.String(), b)); err != nil {
+	if err := r.saveNamed(ctx, "index", name, b); err != nil {
 		return "", fmt.Errorf("save index: %w", err)
 	}
 	r.noteWrote(name)
