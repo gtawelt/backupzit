@@ -117,7 +117,10 @@ func transientS3(ctx context.Context, err error) bool {
 		"forcibly closed by the remote host", "established connection was aborted",
 		"Eine vorhandene Verbindung wurde vom Remotehost geschlossen",
 		"Eine bestehende Verbindung wurde softwaregesteuert durch den Hostcomputer abgebrochen",
-		"TLS handshake timeout", "unexpected EOF", "server closed idle connection", "did not respond in time"} {
+		"TLS handshake timeout", "unexpected EOF", "server closed idle connection", "did not respond in time",
+		// Windows can show the client its own closed connection when the peer
+		// reset it in the middle of a write; a cancelled caller is checked above.
+		"use of closed network connection"} {
 		if strings.Contains(msg, s) {
 			return true
 		}
