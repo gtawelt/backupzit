@@ -21,6 +21,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"strconv"
 	"strings"
 	"time"
 
@@ -65,6 +66,7 @@ var Actions = map[string]ActionInfo{
 	"storage.repo_delete":   {"Delete a repository without restore points", "storage"},
 	"missing.forget":        {"Remove backups missing from immutable storage from the console", "jobs"},
 	"job.m365_ignore":       {"Ignore a Microsoft 365 item on later runs", "jobs"},
+	"job.from_template":     {"Create backup job from template (API)", "jobs"},
 }
 
 // Title is an action's English title ("" for an unknown action).
@@ -113,6 +115,14 @@ func ChangeKey(action, objectName string, payload json.RawMessage) string {
 		return hex.EncodeToString(h[:])
 	case "user.create":
 		return strings.ToLower(objectName)
+	case "job.from_template":
+		// One pending request per template and agent (the object is the
+		// template).
+		var p struct {
+			AgentID int64 `json:"agent_id"`
+		}
+		_ = json.Unmarshal(payload, &p)
+		return strconv.FormatInt(p.AgentID, 10)
 	}
 	return ""
 }

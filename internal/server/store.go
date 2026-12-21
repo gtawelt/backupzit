@@ -278,12 +278,27 @@ func (s *Store) GetTarget(ctx context.Context, id int64) (Target, error) {
 	return t, notFound(err)
 }
 
+// DeleteTarget deletes a storage target. The restore points stored on it
+// are marked expired in the same step (#189): without the storage they can
+// no longer be restored, so they leave the restore pages; their runs stay
+// in the history.
 func (s *Store) DeleteTarget(ctx context.Context, id int64) error {
-	_, err := s.db.Exec(ctx, `DELETE FROM storage_targets WHERE id=$1`, id)
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `UPDATE runs SET expired=true WHERE target_id=$1 AND snapshot_id<>'' AND NOT expired`, id); err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `DELETE FROM storage_targets WHERE id=$1`, id)
 	if err != nil && strings.Contains(err.Error(), "violates foreign key") {
 		return errors.New("target is used by jobs; delete them first")
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // ---- enrollment & agents
@@ -697,7 +712,10 @@ type Job struct {
 	// Group jobs: the group this job is the member of for its agent.
 	GroupID   *int64
 	GroupName *string
-	CreatedAt time.Time
+	// TemplateID: the template the job was made from through the API
+	// (written when the job is created, not read back).
+	TemplateID *int64
+	CreatedAt  time.Time
 	// Last run summary
 	LastStatus   *string
 	LastFinished *time.Time
@@ -906,9 +924,9 @@ func (s *Store) CreateJob(ctx context.Context, j Job) (int64, error) {
 		return 0, err
 	}
 	var id int64
-	err := s.db.QueryRow(ctx, `INSERT INTO jobs(agent_id, target_id, name, paths, excludes, schedule, enabled, last_scheduled_at, kind, image_disk, image_partitions, retention, source_job_id, vmware_host_id, options, group_id)
-		VALUES($1,$2,$3,$4,$5,$6,$7,now(),$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
-		j.AgentID, j.TargetID, j.Name, j.Paths, j.Excludes, j.Schedule, j.Enabled, j.Kind, j.ImageDisk, j.ImagePartitions, j.Retention, j.SourceJobID, j.VMwareHostID, j.Options, j.GroupID).Scan(&id)
+	err := s.db.QueryRow(ctx, `INSERT INTO jobs(agent_id, target_id, name, paths, excludes, schedule, enabled, last_scheduled_at, kind, image_disk, image_partitions, retention, source_job_id, vmware_host_id, options, group_id, template_id)
+		VALUES($1,$2,$3,$4,$5,$6,$7,now(),$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING id`,
+		j.AgentID, j.TargetID, j.Name, j.Paths, j.Excludes, j.Schedule, j.Enabled, j.Kind, j.ImageDisk, j.ImagePartitions, j.Retention, j.SourceJobID, j.VMwareHostID, j.Options, j.GroupID, j.TemplateID).Scan(&id)
 	return id, err
 }
 
@@ -1058,6 +1076,19 @@ func (s *Store) QueueBackup(ctx context.Context, jobID int64, trigger string) (i
 	return id, tx.Commit(ctx)
 }
 
+// restoreOnOtherAgent tells whether the restore run is done by another
+// agent than the one whose files the backup holds (0.78 review S4): the
+// agent of the backup run of its snapshot, for a copy the agent of the
+// copied job. Not found counts as another agent.
+func (s *Store) restoreOnOtherAgent(ctx context.Context, run *Run) bool {
+	var src int64
+	err := s.db.QueryRow(ctx, `SELECT COALESCE((SELECT sj.agent_id FROM jobs cj JOIN jobs sj ON sj.id=cj.source_job_id
+			WHERE r.kind='copy' AND cj.id=r.job_id), r.agent_id)
+		FROM runs r WHERE r.repo_url=$1 AND r.snapshot_id=$2 AND r.kind IN ('backup','system-backup','copy')
+		ORDER BY r.id LIMIT 1`, run.RepoURL, run.SnapshotID).Scan(&src)
+	return err != nil || src != run.AgentID
+}
+
 // QueueRestore creates a restore run from a successful backup run.
 // agentID selects the agent that performs the restore; it may differ from
 // the machine that was backed up.
@@ -1078,7 +1109,7 @@ func (s *Store) QueueRestore(ctx context.Context, backupRunID, agentID int64, ta
 	// Like the API: the snapshot is gone (retention, a repair). The pages
 	// hide the form, so only a crafted request gets here (L-7).
 	if b.Expired {
-		return 0, errors.New("this backup was removed by the retention policy")
+		return 0, errExpiredBackup
 	}
 	if b.Kind == api.KindCopy && !s.copyOfFiles(ctx, b) && !s.copyOfSystem(ctx, b) && !containerFiles(b) {
 		return 0, errors.New("copies of disk images are restored with the command line agent (see Documentation)")
@@ -1648,3 +1679,10 @@ func (s *Store) afterFinish(ctx context.Context, what string, f func(context.Con
 	}
 	return fmt.Errorf("%s: %w", what, err)
 }
+
+// expiredBackupReason says why a restore point can no longer be restored:
+// its run is marked expired, which retention, deleting the restore point
+// and deleting its storage target (#189) all do.
+const expiredBackupReason = "no longer exists: it was removed by the retention policy, deleted, or its storage target was removed"
+
+var errExpiredBackup = errors.New("this restore point " + expiredBackupReason)

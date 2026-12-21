@@ -65,6 +65,7 @@ type Deps struct {
 	SourceURL func(version string) string
 
 	Coverage      func(ctx context.Context) map[int64]*core.JobCoverage
+	LastTests     func(ctx context.Context) (map[int64]*core.LastTest, error)
 	Progress      func(ctx context.Context, runID int64) *Progress
 	CanCommands   func(r *http.Request) bool
 	CancelRun     func(r *http.Request, id int64) (queued bool, conflict bool, err error)
@@ -129,11 +130,17 @@ type jobJSON struct {
 	RPOHours       int        `json:"rpo_hours,omitempty"`
 	RPOMet         *bool      `json:"rpo_met,omitempty"`
 	LastGoodBackup *time.Time `json:"last_good_backup,omitempty"`
+	// LastTest is the newest finished restore test of the job (null: never
+	// tested), for "restore tested within N days" in FullZit (0.79).
+	LastTest *core.LastTest `json:"last_test"`
 }
 
 type runJSON struct {
-	ID         int64           `json:"id"`
-	Kind       string          `json:"kind"`
+	ID   int64  `json:"id"`
+	Kind string `json:"kind"`
+	// Category groups the kinds: backup, restore_test, check, restore or
+	// other (0.79).
+	Category   string          `json:"category"`
 	Status     string          `json:"status"`
 	Trigger    string          `json:"trigger"`
 	AgentID    int64           `json:"agent_id"`
@@ -216,7 +223,7 @@ func toRunJSON(r core.Run, withCommands bool) runJSON {
 	if !withCommands {
 		r = r.WithoutCommandOutput()
 	}
-	return runJSON{ID: r.ID, Kind: r.Kind, Status: r.Status, Trigger: r.Trigger, AgentID: r.AgentID, Agent: r.Hostname,
+	return runJSON{ID: r.ID, Kind: r.Kind, Category: core.RunCategory(r.Kind), Status: r.Status, Trigger: r.Trigger, AgentID: r.AgentID, Agent: r.Hostname,
 		JobID: r.JobID, Job: deref(r.JobName), QueuedAt: r.QueuedAt, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt,
 		DurationS: int(r.Duration().Seconds()), Snapshot: r.SnapshotID, Message: r.Message, Errors: r.Errors,
 		Stats: r.Stats, Suspicious: r.Anomaly, Expired: r.Expired, Commands: r.Commands}
@@ -261,6 +268,10 @@ func Register(mux *http.ServeMux, d Deps) {
 	mux.HandleFunc("GET /api/v1/jobs", d.Gate(core.PermView, func(w http.ResponseWriter, r *http.Request) (any, error) {
 		list, err := d.Store.ListJobs(r.Context())
 		cov := d.Coverage(r.Context())
+		tests, terr := d.LastTests(r.Context())
+		if terr != nil {
+			return nil, terr
+		}
 		held := map[int64]bool{}
 		for _, j := range list {
 			held[j.ID] = j.RetentionHold
@@ -269,6 +280,7 @@ func Register(mux *http.ServeMux, d Deps) {
 		for _, j := range list {
 			x := d.toJobJSON(j)
 			x.RetentionPaused = x.RetentionPaused || j.Kind == core.JobCopy && j.SourceJobID != nil && held[*j.SourceJobID]
+			x.LastTest = tests[j.ID]
 			out = append(out, withRPO(d, x, j, cov[j.ID]))
 		}
 		return out, err
@@ -288,6 +300,11 @@ func Register(mux *http.ServeMux, d Deps) {
 				x.RetentionPaused = true
 			}
 		}
+		tests, err := d.LastTests(r.Context())
+		if err != nil {
+			return nil, err
+		}
+		x.LastTest = tests[j.ID]
 		return withRPO(d, x, j, d.Coverage(r.Context())[j.ID]), nil
 	}))
 	mux.HandleFunc("POST /api/v1/jobs/{id}/run", d.Gate(core.PermRun, func(w http.ResponseWriter, r *http.Request) (any, error) {

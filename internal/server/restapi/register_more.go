@@ -167,6 +167,10 @@ func (m *metricsWriter) Write(b []byte) (int, error) {
 	return len(b), nil
 }
 
+// expiredBackupReason says why a restore point can no longer be restored
+// (the same text as the server's unexported const).
+const expiredBackupReason = "no longer exists: it was removed by the retention policy, deleted, or its storage target was removed"
+
 // apiRestoreRequest is the body of POST /api/v1/runs/{id}/restore: files
 // of a backup restored by an agent, like the Restore button of a run.
 type apiRestoreRequest struct {
@@ -202,7 +206,7 @@ func registerRestore(mux *http.ServeMux, d Deps) {
 			return nil, err
 		}
 		if b.Expired {
-			return nil, apiErr(http.StatusConflict, "backup run %d was removed by the retention policy", id)
+			return nil, apiErr(http.StatusConflict, "backup run %d %s", id, expiredBackupReason)
 		}
 		if req.AgentID == 0 {
 			// The agent the restore form preselects: for a copy made by

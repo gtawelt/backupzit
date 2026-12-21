@@ -155,6 +155,30 @@ type Job struct {
 	RPOHours       int
 }
 
+// LastTest is the newest finished restore test of a job (REST API).
+type LastTest struct {
+	RunID      int64      `json:"run_id"`
+	Status     string     `json:"status"`
+	FinishedAt *time.Time `json:"finished_at"`
+	Detail     string     `json:"detail"`
+}
+
+// RunCategory groups run kinds for API clients: "backup", "restore_test",
+// "check", "restore" or "other".
+func RunCategory(kind string) string {
+	switch kind {
+	case api.KindBackup, api.KindImageBackup, api.KindVMBackup, api.KindSystemBackup, api.KindSQLBackup, api.KindSQLLog, api.KindCopy:
+		return "backup"
+	case api.KindVerify:
+		return "restore_test"
+	case api.KindRepoCheck:
+		return "check"
+	case api.KindRestore, api.KindImageRestore, api.KindImageFileRestore, api.KindVMRestore, api.KindVMFileRestore, api.KindSystemRestore, api.KindSQLRestore:
+		return "restore"
+	}
+	return "other"
+}
+
 // Run is the REST view of a run.
 type Run struct {
 	ID         int64

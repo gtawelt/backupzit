@@ -407,6 +407,18 @@ type Run struct {
 	KeepSnapshots []string `json:"keep_snapshots,omitempty"`
 	// RemoveSnapshots: the snapshots a KindSnapshotDelete run removes.
 	RemoveSnapshots []string `json:"remove_snapshots,omitempty"`
+	// ForeignSnapshots are the backups in the run's repositories (for a
+	// copy also in its source) that the console recorded as imported, found
+	// on storage (0.78, G3): made by another console, they may carry its
+	// tag job:N of a job with the same ID here. The agent never counts them
+	// as the job's own: no retention, no parent, no copy. Older agents
+	// ignore it.
+	ForeignSnapshots []string `json:"foreign_snapshots,omitempty"`
+	// ForeignCapped tells that the repositories hold more imported backups
+	// than ForeignSnapshots names (the newest are named): the older ones
+	// may count as the job's own if their tag matches (0.78 X7). The agent
+	// logs it.
+	ForeignCapped bool `json:"foreign_capped,omitempty"`
 	// RecentStats are the statistics of the job's last clean backups (newest
 	// first, 0.62): the agent compares the new backup with them before it
 	// applies Retention and skips retention when the backup looks like
@@ -456,6 +468,10 @@ type Run struct {
 	RestoreTarget string   `json:"restore_target,omitempty"` // "" = original location
 	Includes      []string `json:"includes,omitempty"`
 	Verify        bool     `json:"verify,omitempty"`
+	// RestoreOtherAgent: the restoring agent is not the one the backup was
+	// made on (0.78 review S4): set-user-ID programs and device nodes do
+	// not come back, also at the original location. Older agents ignore it.
+	RestoreOtherAgent bool `json:"restore_other_agent,omitempty"`
 
 	// Repair (KindRepoRepair): also remove the backups that need the data
 	// of the damaged packs, so that later checks pass again.
