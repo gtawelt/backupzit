@@ -112,14 +112,6 @@ func newAEAD(key []byte) (cipher.AEAD, error) {
 	return cipher.NewGCM(block)
 }
 
-func sealWith(a cipher.AEAD, plain []byte) []byte {
-	nonce := make([]byte, a.NonceSize(), a.NonceSize()+len(plain)+a.Overhead())
-	if _, err := rand.Read(nonce); err != nil {
-		panic(err)
-	}
-	return a.Seal(nonce, nonce, plain, nil)
-}
-
 func openWith(a cipher.AEAD, c []byte) ([]byte, error) {
 	if len(c) < a.NonceSize()+a.Overhead() {
 		return nil, errors.New("ciphertext too short")

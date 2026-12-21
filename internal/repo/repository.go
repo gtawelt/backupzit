@@ -590,7 +590,8 @@ func (r *Repository) parseIndexFile(n string, sealed []byte) (indexFile, error) 
 // indexFileBad decides whether an index file that cannot be opened or
 // parsed is damaged on the storage (damaged, which wraps errIndexDamaged)
 // or was only cut short on its way here. Index files are named by the hash
-// of their content: when the hash does not match and the storage holds more
+// of their content (format 2: of their plain text): when the hash does not
+// match and the storage holds more
 // bytes than arrived, the download was cut (as for packs since #38, see
 // VerifyPack), and the open fails as it does for any storage error instead
 // of taking a healthy file for damaged (new backups would store their data
@@ -1382,8 +1383,8 @@ type cachedSnapshotFile struct {
 	data []byte
 }
 
-// A snapshot file is named by the hash of its content, so a name never
-// holds anything else: a job that lists the snapshots several times (the
+// A snapshot file is named by the hash of its content (format 2: of its
+// plain text), so a name never holds anything else: a job that lists the snapshots several times (the
 // backup's parent search, retention, a copy) reads each file from the
 // storage once. Callers get a new Snapshot each time, parsed from the kept
 // plain text, so nobody shares or changes another's.
