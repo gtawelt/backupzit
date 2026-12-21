@@ -1392,15 +1392,7 @@ func (s *Store) finishRun(ctx context.Context, agentID, runID int64, res api.Run
 // appliance update) no agent could poll. Such runs keep stale_failed, so
 // the agent's result is still taken when it comes (FinishRun).
 func (s *Store) FailStaleRuns(ctx context.Context, after time.Duration, consoleStart time.Time) ([]int64, error) {
-	rows, err := s.db.Query(ctx, `UPDATE runs r SET status='failed', finished_at=now(), stale_failed=true,
-		message='agent stopped responding while the run was in progress'
-		FROM agents a WHERE a.id=r.agent_id AND r.status='running'
-		AND GREATEST(coalesce(a.last_seen_at, $2::timestamptz), $2::timestamptz) < now() - make_interval(secs => $1)
-		RETURNING r.id`, after.Seconds(), consoleStart)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, pgx.RowTo[int64])
+	return runstore.FailStale(ctx, s.db, after, consoleStart)
 }
 
 // failStaleParts fails the queued parts of a split VMware start whose
@@ -1408,16 +1400,7 @@ func (s *Store) FailStaleRuns(ctx context.Context, after time.Duration, consoleS
 // would hold up every later start of the job (M-N3). The parts are only
 // given to proxies that poll, so this is a proxy that went away since.
 func (s *Store) failStaleParts(ctx context.Context, after time.Duration) ([]int64, error) {
-	rows, err := s.db.Query(ctx, `UPDATE runs r SET status='failed', finished_at=now(),
-		message='the proxy agent did not pick up its part (it has not contacted the console since)'
-		FROM agents a WHERE a.id=r.agent_id AND r.status='queued' AND r.batch IS NOT NULL
-		AND r.queued_at < now() - make_interval(secs => $1)
-		AND coalesce(a.last_seen_at, 'epoch'::timestamptz) < now() - make_interval(secs => $1)
-		RETURNING r.id`, after.Seconds())
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, pgx.RowTo[int64])
+	return runstore.FailStaleParts(ctx, s.db, after)
 }
 
 // Summary holds dashboard counters.
