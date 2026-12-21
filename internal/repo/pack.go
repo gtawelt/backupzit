@@ -4,7 +4,6 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
-	"slices"
 )
 
 // Pack file layout:
@@ -14,7 +13,8 @@ import (
 // Each blob is stored either raw or zstd-compressed. The header lists every
 // blob with its offset, so a pack can be fully understood without the index;
 // the index is only an accelerator and can be rebuilt from pack headers.
-// The pack's name is the SHA-256 of its whole content.
+// The pack's name is the SHA-256 of its whole content (format 1) or, in
+// format 2, of its content before the header.
 
 // PackedBlob describes one blob inside a pack.
 type PackedBlob struct {
@@ -77,8 +77,6 @@ func (p *packBuilder) add(t BlobType, id ID, stored []byte, rawLen int, guest ui
 
 func (p *packBuilder) len() int { return len(p.buf) }
 
-// hasGuest reports whether the pack holds a blob of guest epoch g.
-func (p *packBuilder) hasGuest(g uint64) bool { return slices.Contains(p.guests, g) }
 
 // finish appends the (sealed) header and returns the complete pack. Its ID
 // is the Hash of it (v1) or, in format 2, bodyHash: the hash of everything
