@@ -14,7 +14,11 @@ CREATE TABLE IF NOT EXISTS history_retention (
     audit_anchor_sig  TEXT NOT NULL DEFAULT ''
 );
 
-INSERT INTO history_retention (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+-- No row is seeded: no row means the default (days = 0, unlimited, no
+-- anchor), and the row is created by the first change of the setting. A
+-- seeded row would collide when a console backup (schema as of the backup,
+-- then COPY of every table) is restored, because the migration runs before
+-- the data is loaded.
 
 -- finished runs older than the cutoff are deleted by the retention pass
 CREATE INDEX IF NOT EXISTS runs_finished_at ON runs (finished_at) WHERE finished_at IS NOT NULL;
