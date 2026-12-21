@@ -2987,10 +2987,7 @@
   "Chat ID": "ID czatu",
   "such as -1001234567890 for a group or channel, or @channelname; add the bot to the chat first": "np. -1001234567890 dla grupy lub kanału albo @nazwakanalu; najpierw dodaj bota do czatu",
   "Webhook URLs and tokens are stored encrypted like passwords.": "Adresy URL webhooków i tokeny są przechowywane zaszyfrowane jak hasła.",
-  "Discord": "Discord",
-  "ntfy": "ntfy",
   "Gotify": "Gotify",
-  "Telegram": "Telegram",
   "Attach the report of the run to its email": "Dołącz raport z przebiegu do jego e-maila",
   "the email about each backup or copy run of this job gets the run's report as PDF and CSV, for virtual machines also the CSV of the VMs, like a report of the job for that run. Sent only when the run is emailed (Settings → Email notifications); a file over 5 MB is left out.": "e-mail o każdym przebiegu kopii zapasowej lub kopiowania tego zadania otrzymuje raport z przebiegu jako PDF i CSV, dla maszyn wirtualnych także CSV z listą VM, jak raport zadania dla tego przebiegu. Wysyłane tylko wtedy, gdy o przebiegu wysyłany jest e-mail (Ustawienia → Powiadomienia e-mail); plik powyżej 5 MB jest pomijany.",
   "the requester was disabled or deleted; the request can no longer be approved": "wnioskodawca został wyłączony lub usunięty; wniosku nie można już zatwierdzić",
@@ -3041,5 +3038,10 @@
   "The token can no longer create jobs.": "Token nie może już tworzyć zadań.",
   "Create backup job from template (API)": "Utwórz zadanie kopii z szablonu (API)",
   "A template keeps this job's settings without its agent: storage, folders, schedule, retention and options, never commands. An API token that may create jobs makes jobs from templates only.": "Szablon zachowuje ustawienia tego zadania bez jego agenta: magazyn, foldery, harmonogram, retencję i opcje, nigdy polecenia. Token API, który może tworzyć zadania, tworzy je tylko z szablonów.",
-  "a job with commands before or after the backup cannot be a template: jobs made from it through the API would run the commands on any agent; remove the commands first": "zadanie z poleceniami przed kopią lub po niej nie może być szablonem: zadania utworzone z niego przez API uruchamiałyby polecenia na dowolnym agencie; najpierw usuń polecenia"
+  "a job with commands before or after the backup cannot be a template: jobs made from it through the API would run the commands on any agent; remove the commands first": "zadanie z poleceniami przed kopią lub po niej nie może być szablonem: zadania utworzone z niego przez API uruchamiałyby polecenia na dowolnym agencie; najpierw usuń polecenia",
+  "History retention": "Przechowywanie historii",
+  "Runs and audit log": "Uruchomienia i dziennik audytu",
+  "How long finished runs and audit log entries are kept. Older entries are deleted daily; 0 keeps everything.": "Jak długo przechowywane są zakończone uruchomienia i wpisy dziennika audytu. Starsze wpisy są codziennie usuwane; 0 zachowuje wszystko.",
+  "Keep for (days)": "Przechowuj przez (dni)",
+  "Audit entries up to #%d were removed by the history retention; the chain check starts at that anchor.": "Wpisy audytu do #%d zostały usunięte przez przechowywanie historii; sprawdzanie łańcucha zaczyna się od tego punktu."
 }

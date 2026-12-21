@@ -50,14 +50,25 @@ type Integrity struct {
 	Problem string
 }
 
+// Anchor is where the retained chain starts after the retention cleanup
+// removed older entries: the ID, hash and time of the last removed entry.
+// A zero ID means that no entry was trimmed yet.
+type Anchor struct {
+	ID   int64
+	Hash string
+	At   time.Time
+}
+
 // Verify checks the chain formed by entries (in ID order, hash only —
 // the caller has already established legacy and stray): every PrevHash
 // must name the previous entry's hash, every Hash must recompute, and a
 // head kept outside the database must not name an entry past the newest
-// one present (or a different hash for it). stray is the ID of the first
-// hashless entry after the chain started, or 0 for none; the caller
-// passes it because it comes from a database query, not from entries.
-func Verify(key []byte, entries []Entry, head Head, headOK bool, legacy int, stray int64, checked time.Time) Integrity {
+// one present (or a different hash for it). With an anchor (the last entry
+// removed by the retention cleanup) the chain starts at the anchor's hash
+// and ID, so the trimmed entries stay covered. stray is the ID of the first
+// hashless entry after the chain started, or 0 for none; the caller passes
+// it because it comes from a database query, not from entries.
+func Verify(key []byte, entries []Entry, head Head, headOK bool, anchor Anchor, legacy int, stray int64, checked time.Time) Integrity {
 	res := Integrity{Checked: checked, OK: true, Legacy: legacy}
 	fail := func(id int64, format string, args ...any) Integrity {
 		res.OK, res.BadID, res.Problem = false, id, fmt.Sprintf(format, args...)
@@ -67,7 +78,13 @@ func Verify(key []byte, entries []Entry, head Head, headOK bool, legacy int, str
 		return fail(stray, "entry #%d has no hash: it was added or changed outside BackupZit", stray)
 	}
 	prev, last := "", int64(0)
+	if anchor.ID > 0 {
+		prev, last = anchor.Hash, anchor.ID
+	}
 	for _, e := range entries {
+		if anchor.ID > 0 && e.ID <= anchor.ID {
+			return fail(e.ID, "entries before #%d were deleted or changed", e.ID)
+		}
 		if e.PrevHash != prev {
 			return fail(e.ID, "entries before #%d were deleted or changed", e.ID)
 		}

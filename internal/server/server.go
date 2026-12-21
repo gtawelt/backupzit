@@ -638,6 +638,7 @@ func (s *Server) handler(main bool) http.Handler {
 	mux.HandleFunc("POST /settings/unblock", s.ui(PermSettings, s.handleUnblockAddress))
 	mux.HandleFunc("POST /settings/tests", s.ui(PermSettings, s.handleSettingsRestoreTests))
 	mux.HandleFunc("POST /settings/four-eyes", s.ui(PermSettings, s.handleSettingsFourEyes))
+	mux.HandleFunc("POST /settings/history", s.ui(PermSettings, s.handleSettingsHistory))
 	mux.HandleFunc("GET /approvals", s.ui(PermView, s.handleApprovals))
 	mux.HandleFunc("POST /approvals/{id}/{decision}", s.ui(PermView, s.handleApprovalDecision))
 	// A recovery code enrolls an agent for 30 days, and an agent receives the

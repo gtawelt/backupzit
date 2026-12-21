@@ -2987,10 +2987,7 @@
   "Chat ID": "ID della chat",
   "such as -1001234567890 for a group or channel, or @channelname; add the bot to the chat first": "ad esempio -1001234567890 per un gruppo o un canale, oppure @nomecanale; aggiungi prima il bot alla chat",
   "Webhook URLs and tokens are stored encrypted like passwords.": "Gli URL dei webhook e i token sono salvati cifrati come le password.",
-  "Discord": "Discord",
-  "ntfy": "ntfy",
   "Gotify": "Gotify",
-  "Telegram": "Telegram",
   "Attach the report of the run to its email": "Allega il rapporto dell'esecuzione alla sua e-mail",
   "the email about each backup or copy run of this job gets the run's report as PDF and CSV, for virtual machines also the CSV of the VMs, like a report of the job for that run. Sent only when the run is emailed (Settings → Email notifications); a file over 5 MB is left out.": "l'e-mail di ogni esecuzione di backup o di copia di questo job riceve il rapporto dell'esecuzione in PDF e CSV, per le macchine virtuali anche il CSV delle VM, come un rapporto del job per quell'esecuzione. Solo quando l'esecuzione viene notificata via e-mail (Impostazioni → Notifiche e-mail); un file oltre 5 MB viene omesso.",
   "the requester was disabled or deleted; the request can no longer be approved": "il richiedente è stato disattivato o eliminato; la richiesta non può più essere approvata",
@@ -3041,5 +3038,10 @@
   "The token can no longer create jobs.": "Il token non può più creare job.",
   "Create backup job from template (API)": "Creare un job di backup da un modello (API)",
   "A template keeps this job's settings without its agent: storage, folders, schedule, retention and options, never commands. An API token that may create jobs makes jobs from templates only.": "Un modello conserva le impostazioni di questo job senza il suo agente: archiviazione, cartelle, pianificazione, conservazione e opzioni, mai comandi. Un token API che può creare job li crea solo da modelli.",
-  "a job with commands before or after the backup cannot be a template: jobs made from it through the API would run the commands on any agent; remove the commands first": "un job con comandi prima o dopo il backup non può essere un modello: i job creati da esso tramite l'API eseguirebbero i comandi su qualsiasi agente; rimuovi prima i comandi"
+  "a job with commands before or after the backup cannot be a template: jobs made from it through the API would run the commands on any agent; remove the commands first": "un job con comandi prima o dopo il backup non può essere un modello: i job creati da esso tramite l'API eseguirebbero i comandi su qualsiasi agente; rimuovi prima i comandi",
+  "History retention": "Conservazione della cronologia",
+  "Runs and audit log": "Esecuzioni e registro di controllo",
+  "How long finished runs and audit log entries are kept. Older entries are deleted daily; 0 keeps everything.": "Per quanto tempo vengono conservate le esecuzioni concluse e le voci del registro di controllo. Le voci più vecchie vengono eliminate ogni giorno; 0 conserva tutto.",
+  "Keep for (days)": "Conserva per (giorni)",
+  "Audit entries up to #%d were removed by the history retention; the chain check starts at that anchor.": "Le voci di controllo fino a #%d sono state rimosse dalla conservazione della cronologia; la verifica della catena parte da questa ancora."
 }

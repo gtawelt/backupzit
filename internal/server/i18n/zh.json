@@ -2987,10 +2987,7 @@
   "Chat ID": "聊天 ID",
   "such as -1001234567890 for a group or channel, or @channelname; add the bot to the chat first": "群组或频道为 -1001234567890 这样的数字，或 @channelname；请先将机器人加入聊天",
   "Webhook URLs and tokens are stored encrypted like passwords.": "Webhook URL 和令牌与密码一样加密存储。",
-  "Discord": "Discord",
-  "ntfy": "ntfy",
   "Gotify": "Gotify",
-  "Telegram": "Telegram",
   "Attach the report of the run to its email": "将运行报告附加到其邮件",
   "the email about each backup or copy run of this job gets the run's report as PDF and CSV, for virtual machines also the CSV of the VMs, like a report of the job for that run. Sent only when the run is emailed (Settings → Email notifications); a file over 5 MB is left out.": "此作业每次备份或复制运行的邮件都会附带该次运行的报告（PDF 和 CSV），虚拟机还会附带 VM 的 CSV，与该次运行的作业报告相同。仅在该运行发送邮件时附加（设置 → 电子邮件通知）；超过 5 MB 的文件不附加。",
   "the requester was disabled or deleted; the request can no longer be approved": "请求者已被禁用或删除；该请求无法再批准",
@@ -3041,5 +3038,10 @@
   "The token can no longer create jobs.": "该令牌已不能再创建作业。",
   "Create backup job from template (API)": "从模板创建备份作业 (API)",
   "A template keeps this job's settings without its agent: storage, folders, schedule, retention and options, never commands. An API token that may create jobs makes jobs from templates only.": "模板保存此作业除代理以外的设置：存储、文件夹、计划、保留和选项，但从不包括命令。允许创建作业的 API 令牌只能从模板创建作业。",
-  "a job with commands before or after the backup cannot be a template: jobs made from it through the API would run the commands on any agent; remove the commands first": "在备份前后运行命令的作业不能作为模板：通过 API 由它创建的作业会在任意代理上运行这些命令；请先删除命令"
+  "a job with commands before or after the backup cannot be a template: jobs made from it through the API would run the commands on any agent; remove the commands first": "在备份前后运行命令的作业不能作为模板：通过 API 由它创建的作业会在任意代理上运行这些命令；请先删除命令",
+  "History retention": "历史记录保留",
+  "Runs and audit log": "运行与审计日志",
+  "How long finished runs and audit log entries are kept. Older entries are deleted daily; 0 keeps everything.": "已完成运行和审计日志条目的保留时长。更早的条目每天会被删除；0 表示全部保留。",
+  "Keep for (days)": "保留（天）",
+  "Audit entries up to #%d were removed by the history retention; the chain check starts at that anchor.": "截至 #%d 的审计条目已被历史保留删除；链校验从该锚点开始。"
 }
