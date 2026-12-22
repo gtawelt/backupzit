@@ -3,6 +3,12 @@
 //	go run ./tools/i18n wrap FILE...    mark the visible English text of console templates with {{T "..."}}
 //	go run ./tools/i18n keys            list the texts the templates translate (one per line, JSON strings)
 //	go run ./tools/i18n missing LANG    texts without a translation in internal/server/i18n/LANG.json
+//	go run ./tools/i18n merge BASE OURS THEIRS   merge two versions of a catalog by text, into OURS
+//
+// merge also works as a git merge driver for the catalogs (.gitattributes);
+// switch it on in a clone with:
+//
+//	git config merge.i18n.driver "go run ./tools/i18n merge %O %A %B"
 //
 // The English text is the key; a catalog maps it to the translation.
 package main
@@ -22,7 +28,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fail("usage: i18n wrap FILE... | keys | missing LANG")
+		fail("usage: i18n wrap FILE... | keys | missing LANG | merge BASE OURS THEIRS")
 	}
 	switch os.Args[1] {
 	case "wrap":
@@ -122,6 +128,13 @@ func main() {
 			}
 		}
 		fmt.Fprintf(os.Stderr, "%d missing\n", n)
+	case "merge":
+		if len(os.Args) != 5 {
+			fail("usage: i18n merge BASE OURS THEIRS")
+		}
+		if err := mergeFiles(os.Args[2], os.Args[3], os.Args[4]); err != nil {
+			fail("merge: %v", err)
+		}
 	default:
 		fail("unknown command %q", os.Args[1])
 	}
