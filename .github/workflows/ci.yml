@@ -21,6 +21,9 @@ permissions:
 #   console     the console package (internal/server) without -race
 #   console-race  the same package under -race in 8 balanced shards
 #   fuzz        short fuzz runs of the parsers, 4 shards
+#   roottests   as root: bare-metal Linux system restores onto loop devices,
+#               immutability of the hardened repository, owners/devices/
+#               capabilities of a file restore, trust of root's links
 # Shared setup (Go, caches, test PostgreSQL) is .github/actions/setup-go.
 #
 # A newer push to the same branch cancels the older run (fewer runs, and one
@@ -237,12 +240,67 @@ jobs:
             go test "./internal/${t%%:*}" -run '^$' -fuzz "^${t##*:}\$" -fuzztime 20s
           done
 
+  roottests:
+    # Some guarantees can only be checked as root: a system restore
+    # partitions, formats and mounts disks (loop devices here), and the
+    # hardened repository protects files with the immutable attribute
+    # (CAP_LINUX_IMMUTABLE). Their tests skip without root, so in the other
+    # jobs they never ran. Here they run as root, and BACKUPZIT_ROOT_TESTS=1
+    # turns every such skip (missing tool, loop device or attribute) into a
+    # failure: the job cannot pass without having restored GPT/UEFI,
+    # MBR/BIOS, LVM and whole-disk systems and checked them on the disks,
+    # and without root failing to change a retained file. A file restore
+    # brings back owners, device nodes and file capabilities only as root,
+    # and the trust rules for links of root need root to set up.
+    name: Root tests (system restore, hardened repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-go
+      - name: Restore tools (sgdisk, LVM, mkfs.vfat)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends gdisk lvm2 dosfstools
+      - name: Build the test binaries (as the runner user)
+        run: |
+          go test -c -o "$RUNNER_TEMP/sysbackup.test" ./internal/sysbackup
+          go test -c -o "$RUNNER_TEMP/recovery-linux.test" ./cmd/backupzit-recovery-linux
+          go test -c -o "$RUNNER_TEMP/hardened.test" ./internal/hardened
+          go test -c -o "$RUNNER_TEMP/e2e.test" ./internal/e2e
+          go test -c -o "$RUNNER_TEMP/fsutil.test" ./internal/fsutil
+      - name: System restore tests as root
+        working-directory: internal/sysbackup
+        env:
+          BACKUPZIT_ROOT_TESTS: '1'
+        run: sudo --preserve-env=BACKUPZIT_ROOT_TESTS "$RUNNER_TEMP/sysbackup.test" -test.run '^TestRestoreSystem' -test.v -test.count=1 -test.timeout 15m
+      - name: Offline Linux recovery program as root (access package to restored disk)
+        working-directory: cmd/backupzit-recovery-linux
+        env:
+          BACKUPZIT_ROOT_TESTS: '1'
+        run: sudo --preserve-env=BACKUPZIT_ROOT_TESTS "$RUNNER_TEMP/recovery-linux.test" -test.run '^TestOffline' -test.v -test.count=1 -test.timeout 10m
+      - name: Hardened repository immutability as root
+        working-directory: internal/hardened
+        env:
+          BACKUPZIT_ROOT_TESTS: '1'
+        run: sudo --preserve-env=BACKUPZIT_ROOT_TESTS "$RUNNER_TEMP/hardened.test" -test.run '^(TestStore|TestStoredFilesAreImmutable)$' -test.v -test.count=1 -test.timeout 5m
+      - name: File restore of owners, device nodes and capabilities as root
+        working-directory: internal/e2e
+        env:
+          BACKUPZIT_ROOT_TESTS: '1'
+        run: sudo --preserve-env=BACKUPZIT_ROOT_TESTS "$RUNNER_TEMP/e2e.test" -test.run '^TestUnixMetadata$' -test.v -test.count=1 -test.timeout 5m
+      - name: Trust of links and folders of root
+        working-directory: internal/fsutil
+        env:
+          BACKUPZIT_ROOT_TESTS: '1'
+        run: sudo --preserve-env=BACKUPZIT_ROOT_TESTS "$RUNNER_TEMP/fsutil.test" -test.run '^(TestLinkInWritableFolderNotTrusted|TestGroupWritableFolderWithACL)$' -test.v -test.count=1 -test.timeout 5m
+
   result:
     # One check for the whole run: protect develop and main with this name
     # instead of listing every job (and its matrix legs).
     name: CI result
     if: always()
-    needs: [lint, tests, console, console-race, windows, staticcheck, gosec, govulncheck, licenses, fuzz]
+    needs: [lint, tests, console, console-race, windows, staticcheck, gosec, govulncheck, licenses, fuzz, roottests]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
