@@ -79,13 +79,7 @@ func cmdPVE(ctx context.Context, args []string) error {
 		printGuests(sn.Guests, sn.Images)
 		st := sn.Stats
 		fmt.Printf("  data: %s read, %s new (%s stored), %s\n", humanBytes(st.BytesRead), humanBytes(st.BytesAdded), humanBytes(st.BytesStored), st.Duration.Round(time.Second))
-		for _, e := range st.Errors {
-			fmt.Println("  warning:", e)
-		}
-		if len(st.Errors) > 0 {
-			return fmt.Errorf("backup finished with %d warnings", len(st.Errors))
-		}
-		return nil
+		return backupWarnings(os.Stdout, "backup", st.Errors)
 	case "show":
 		fs := flag.NewFlagSet("pve show", flag.ExitOnError)
 		rf := addRepoFlags(fs)

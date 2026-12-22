@@ -111,13 +111,7 @@ func cmdImageBackup(ctx context.Context, args []string) error {
 	}
 	st := sn.Stats
 	fmt.Printf("  data: %s read, %s new (%s stored), %s\n", humanBytes(st.BytesRead), humanBytes(st.BytesAdded), humanBytes(st.BytesStored), st.Duration.Round(time.Second))
-	if len(st.Errors) > 0 {
-		for _, e := range st.Errors {
-			fmt.Println("  warning:", e)
-		}
-		return fmt.Errorf("image backup finished with %d warnings", len(st.Errors))
-	}
-	return nil
+	return backupWarnings(os.Stdout, "image backup", st.Errors)
 }
 
 func printImage(img repo.DiskImage) {
@@ -333,6 +327,11 @@ func cmdPrepareHardware(ctx context.Context, args []string) error {
 		rep.WindowsVolume, len(rep.DriversEnabled), strings.Join(rep.DriversEnabled, " "), rep.DriversAdded, rep.BootRebuilt, rep.Firmware, rep.BootFiles)
 	for _, w := range rep.Warnings {
 		fmt.Println("  warning:", w)
+	}
+	if !rep.BootRebuilt {
+		// As boot-repair: without new boot files the disk may not start on
+		// this hardware, which a script must not read as done.
+		return errors.New("the boot files were not rebuilt (see the warnings above): Windows may not start on this hardware yet")
 	}
 	return nil
 }

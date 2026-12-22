@@ -122,10 +122,9 @@ func cmdVMware(ctx context.Context, args []string) error {
 		printGuests(sn.Guests, sn.Images)
 		st := sn.Stats
 		fmt.Printf("  data: %s read, %s new (%s stored), %s\n", humanBytes(st.BytesRead), humanBytes(st.BytesAdded), humanBytes(st.BytesStored), st.Duration.Round(time.Second))
-		for _, e := range st.Errors {
-			fmt.Println("  warning:", e)
-		}
-		return nil
+		// A VM that was not backed up (gone, failed, dropped with a lost
+		// pack) is a warning of a saved snapshot: exit non-zero for it.
+		return backupWarnings(os.Stdout, "VMware backup", st.Errors)
 	case "restore":
 		fs := flag.NewFlagSet("vmware restore", flag.ExitOnError)
 		vf := addVMwareFlags(fs)

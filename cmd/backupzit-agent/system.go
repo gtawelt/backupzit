@@ -45,10 +45,7 @@ func cmdSystemBackup(ctx context.Context, args []string) error {
 	printLayout(sn.System)
 	st := sn.Stats
 	fmt.Printf("  files: %d (%d new, %d changed), %s read, %s new data\n", st.Files, st.FilesNew, st.FilesChanged, humanBytes(st.BytesRead), humanBytes(st.BytesAdded))
-	for _, e := range st.Errors {
-		fmt.Println("  warning:", e)
-	}
-	return nil
+	return backupWarnings(os.Stdout, "system backup", st.Errors)
 }
 
 func printLayout(l *repo.SystemLayout) {
