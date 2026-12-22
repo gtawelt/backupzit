@@ -98,9 +98,7 @@ func broadcast(p netip.Prefix) netip.Addr {
 	ones := p.Bits()
 	for i := 0; i < 4; i++ {
 		// the host bits of byte i, all set
-		hostBits := 8 - min(8, max(0, ones-8*i))
-		mask := 1<<hostBits - 1
-		b[i] |= byte(mask)
+		b[i] |= ^byte(0) >> min(8, max(0, ones-8*i))
 	}
 	return netip.AddrFrom4(b)
 }
