@@ -20,6 +20,17 @@ import (
 // HardenedPort is the default port of a hardened repository.
 const HardenedPort = "8500"
 
+// ErrCertUnknown is returned when no certificate fingerprint was pinned
+// for a hardened repository. It carries the fingerprint the server
+// presented, so the operator can compare it with the one the server shows
+// (backupzit-repo fingerprint) or the recovery sheet lists, and pin it.
+type ErrCertUnknown struct{ Fingerprint string }
+
+func (e *ErrCertUnknown) Error() string {
+	return "hardened repository: certificate fingerprint not pinned; the server presented " + e.Fingerprint +
+		" (verify it with backupzit-repo fingerprint on the server and pass it as the certificate fingerprint)"
+}
+
 // Hardened stores the repository on a backupzit hardened repository
 // (backupzit-repo): write-once, immutable storage on a Linux server.
 //
@@ -40,9 +51,6 @@ func OpenHardened(ctx context.Context, u *url.URL, opts Options) (*Hardened, err
 	if opts.HardenedKey == "" {
 		return nil, errors.New("hardened repository: access key is required")
 	}
-	if opts.HardenedFingerprint == "" {
-		return nil, errors.New("hardened repository: certificate fingerprint is required (shown by: backupzit-repo fingerprint)")
-	}
 	host := u.Host
 	if u.Port() == "" {
 		host = net.JoinHostPort(u.Hostname(), HardenedPort)
@@ -50,6 +58,17 @@ func OpenHardened(ctx context.Context, u *url.URL, opts Options) (*Hardened, err
 	prefix := strings.Trim(u.Path, "/")
 	if prefix == "" {
 		return nil, errors.New("hardened repository: path missing in location (hardened://host/path)")
+	}
+	if opts.HardenedFingerprint == "" {
+		// Nothing is sent: the handshake only shows which certificate the
+		// server has, for the operator to compare before pinning it.
+		fctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		fp, err := tlsutil.FetchFingerprint(fctx, host)
+		if err != nil {
+			return nil, fmt.Errorf("hardened repository: certificate fingerprint is required (shown by: backupzit-repo fingerprint); %s: %w", host, err)
+		}
+		return nil, &ErrCertUnknown{Fingerprint: fp}
 	}
 	tr := &http.Transport{
 		TLSClientConfig:       tlsutil.PinnedConfig(opts.HardenedFingerprint),

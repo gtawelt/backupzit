@@ -7,6 +7,7 @@ import (
 	"math/rand"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -45,6 +46,33 @@ func TestBackupRestoreHardened(t *testing.T) {
 		}
 		return be
 	}, false, repo.Password("hardened-test"))
+}
+
+// TestHardenedUnpinnedCertificate: without a pinned fingerprint the
+// repository is not opened, but the error names the certificate the server
+// presented, so a recovery tool can show it for comparison with the
+// recovery sheet (as an SFTP host key). A pinned wrong one stays a refusal.
+func TestHardenedUnpinnedCertificate(t *testing.T) {
+	srv, _ := startHardened(t)
+	ctx := context.Background()
+	loc := "hardened://" + srv.Host + "/pc1"
+	_, err := backend.Open(ctx, loc, backend.Options{HardenedKey: srv.Key})
+	var unknown *backend.ErrCertUnknown
+	if !errors.As(err, &unknown) {
+		t.Fatalf("got %v, want ErrCertUnknown", err)
+	}
+	if unknown.Fingerprint != srv.Fingerprint {
+		t.Errorf("presented %q, want %q", unknown.Fingerprint, srv.Fingerprint)
+	}
+	if _, err := backend.Open(ctx, loc, backend.Options{HardenedKey: srv.Key, HardenedFingerprint: unknown.Fingerprint}); err != nil {
+		t.Errorf("pinned the presented certificate: %v", err)
+	}
+	// Nobody listening: no fingerprint to show, the old message stays.
+	srv.Close()
+	_, err = backend.Open(ctx, loc, backend.Options{HardenedKey: srv.Key})
+	if errors.As(err, &unknown) || err == nil || !strings.Contains(err.Error(), "fingerprint is required") {
+		t.Errorf("server gone: got %v", err)
+	}
 }
 
 // TestHardenedAttack: a client with the access key tries to destroy the

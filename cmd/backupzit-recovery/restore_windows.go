@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -19,7 +18,6 @@ import (
 	"github.com/lxn/win"
 
 	"github.com/max-zit/backupzit/internal/accesspkg"
-	"github.com/max-zit/backupzit/internal/backend"
 	"github.com/max-zit/backupzit/internal/imaging"
 	"github.com/max-zit/backupzit/internal/recovery"
 	"github.com/max-zit/backupzit/internal/repo"
@@ -631,26 +629,13 @@ func (w *wizard) openSource() error {
 	if loc == "" {
 		return errors.New(t("Bitte einen Speicherort angeben oder ein gefundenes Backup wählen.", "Enter a location or choose a backup found."))
 	}
-	src := recovery.Source{Location: loc, Password: w.password.Text()}
-	user, pass := strings.TrimSpace(w.storUser.Text()), w.storPass.Text()
-	switch {
-	case strings.HasPrefix(loc, "smb://"):
-		src.Options.SMBPassword = pass
-		src.Options.SMBDomain = strings.TrimSpace(w.smbDomain.Text())
-		if user != "" && !strings.Contains(strings.TrimPrefix(loc, "smb://"), "@") {
-			src.Location = "smb://" + user + "@" + strings.TrimPrefix(loc, "smb://")
-		}
-	case strings.HasPrefix(loc, "sftp://"):
-		src.Options.SFTPPassword = pass
-		src.Options.SFTPKeyFile = strings.TrimSpace(w.sftpKeyFile.Text())
-	case strings.HasPrefix(loc, "s3://"):
-		src.Options.S3AccessKey, src.Options.S3SecretKey = user, pass
-		src.Options.S3Region = strings.TrimSpace(w.s3Region.Text())
-	case strings.HasPrefix(loc, "azure://"):
-		src.Options.AzureKey = pass
-	case strings.HasPrefix(loc, "hardened://"):
-		src.Options.HardenedKey = pass
-	}
+	// The server keys (SFTP host key, certificate of a hardened
+	// repository) are not typed: openWith shows the key the server
+	// presents for comparison with the recovery sheet.
+	src := recovery.ManualSource(loc, w.password.Text(), recovery.Manual{
+		User: w.storUser.Text(), Password: w.storPass.Text(),
+		SMBDomain: w.smbDomain.Text(), S3Region: w.s3Region.Text(), SFTPKeyFile: w.sftpKeyFile.Text(),
+	})
 	return w.openWith(src, func() {})
 }
 
@@ -666,23 +651,24 @@ func (w *wizard) openWith(src recovery.Source, cleanup func()) error {
 		sns, err = s.ImageSnapshots(ctx)
 		return err
 	})
-	// An SFTP server whose host key is not known yet: show the key and ask
-	// whether to trust it for this restore, as ssh does on first contact.
-	// An access package brings the key along and never gets here.
-	var unknown *backend.ErrHostKeyUnknown
-	if errors.As(err, &unknown) && src.Options.SFTPHostKey == "" {
-		host := src.Location
-		if u, uerr := url.Parse(src.Location); uerr == nil {
-			host = u.Host
-		}
+	// An SFTP server or hardened repository whose key is not known yet:
+	// show the key and ask whether to trust it for this restore, as ssh
+	// does on first contact. An access package brings the keys along and
+	// never gets here.
+	if u, ok := recovery.UnpinnedKey(src, err); ok {
 		q := tf("Der SFTP-Server %s hat den Host-Schlüssel %s (%s) gezeigt.\r\n\r\nVergleichen Sie ihn mit dem Schlüssel des Servers, z. B. auf dem Server: ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub\r\n\r\nDiesem Schlüssel für die Wiederherstellung vertrauen?",
 			"The SFTP server %s presented the host key %s (%s).\r\n\r\nCompare it with the server's own key, e.g. on the server: ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub\r\n\r\nTrust this key for the restore?",
-			host, unknown.Fingerprint, unknown.KeyType)
-		if walk.MsgBox(w.dlg, "BackupZit", q, walk.MsgBoxYesNo|walk.MsgBoxIconQuestion) != win.IDYES {
-			return err
+			u.Host, u.Fingerprint, u.KeyType)
+		if u.Kind == "hardened" {
+			q = tf("Das gehärtete Repository %s hat das Zertifikat %s gezeigt.\r\n\r\nVergleichen Sie es mit dem Wiederherstellungsblatt (BACKUPZIT_HARDENED_FINGERPRINT) oder auf dem Server: backupzit-repo fingerprint\r\n\r\nDiesem Zertifikat für die Wiederherstellung vertrauen?",
+				"The hardened repository %s presented the certificate %s.\r\n\r\nCompare it with the recovery sheet (BACKUPZIT_HARDENED_FINGERPRINT) or on the server: backupzit-repo fingerprint\r\n\r\nTrust this certificate for the restore?",
+				u.Host, u.Fingerprint)
 		}
-		src.Options.SFTPHostKey = unknown.Fingerprint
-		return w.openWith(src, func() {})
+		// "No" is the default button: Enter alone must not trust a key.
+		if walk.MsgBox(w.dlg, "BackupZit", q, walk.MsgBoxYesNo|walk.MsgBoxIconQuestion|walk.MsgBoxDefButton2) != win.IDYES {
+			return errors.New(t("nicht vertraut; es wurde nichts geöffnet", "not trusted; nothing was opened"))
+		}
+		return w.openWith(u.Pin(src), func() {})
 	}
 	if err != nil {
 		if errors.Is(err, recovery.ErrPassword) {

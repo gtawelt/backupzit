@@ -102,7 +102,7 @@ var forbidden = map[string][]string{
 // remove the entries it makes unused, and a new import fails TestLayering.
 var cmdAllowed = map[string][]string{
 	"cmd/backupzit-agent":            {"internal/accesspkg", "internal/agent", "internal/api", "internal/archiver", "internal/backend", "internal/checker", "internal/hardened", "internal/hyperv", "internal/imaging", "internal/imaging/ntfsresize", "internal/launchd", "internal/leftover", "internal/localipc", "internal/logfile", "internal/mssql", "internal/mysqldb", "internal/nbd", "internal/pgsql", "internal/pve", "internal/recovery", "internal/repo", "internal/restorer", "internal/sysbackup", "internal/trayhide", "internal/uilang", "internal/units", "internal/vmfs", "internal/vmware"},
-	"cmd/backupzit-recovery":         {"internal/accesspkg", "internal/backend", "internal/imaging", "internal/recovery", "internal/repo", "internal/uilang", "internal/units", "internal/winenc"},
+	"cmd/backupzit-recovery":         {"internal/accesspkg", "internal/imaging", "internal/recovery", "internal/repo", "internal/uilang", "internal/units", "internal/winenc"},
 	"cmd/backupzit-recovery-linux":   {"internal/accesspkg", "internal/linuxrecovery", "internal/recovery", "internal/repo", "internal/restorer", "internal/sysbackup", "internal/units"},
 	"cmd/backupzit-recovery-journal": {"internal/recovery"},
 	"cmd/backupzit-repo":             {"internal/hardened", "internal/tlsutil"},

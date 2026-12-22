@@ -380,6 +380,8 @@ func problemText(p string) string {
 // that no entry is left over when a text changes.
 var translations = uilang.Catalog{
 	"cs": { // #nosec G101 -- interface texts; "password" and "key" in them are field labels
+		"not trusted; nothing was opened": "nedůvěřováno; nic nebylo otevřeno",
+		"The hardened repository %s presented the certificate %s.\r\n\r\nCompare it with the recovery sheet (BACKUPZIT_HARDENED_FINGERPRINT) or on the server: backupzit-repo fingerprint\r\n\r\nTrust this certificate for the restore?": "Zabezpečené úložiště %s předložilo certifikát %s.\r\n\r\nPorovnejte ho s listem pro obnovu (BACKUPZIT_HARDENED_FINGERPRINT) nebo na serveru: backupzit-repo fingerprint\r\n\r\nDůvěřovat tomuto certifikátu pro obnovu?",
 		"Choose what you want to do.": "Vyberte, co chcete udělat.",
 		"Restore an image":            "Obnovit obraz disku",
 		"Write a whole disk or single partitions back from a backup": "Zapsat ze zálohy zpět celý disk nebo jednotlivé oddíly",
@@ -625,6 +627,8 @@ var translations = uilang.Catalog{
 		"was encrypted with BitLocker: not encrypted after the restore":                                                                                                      "byl šifrovaný nástrojem BitLocker: po obnově nešifrovaný",
 	},
 	"es": { // #nosec G101 -- interface texts; "password" and "key" in them are field labels
+		"not trusted; nothing was opened": "no es de confianza; no se abrió nada",
+		"The hardened repository %s presented the certificate %s.\r\n\r\nCompare it with the recovery sheet (BACKUPZIT_HARDENED_FINGERPRINT) or on the server: backupzit-repo fingerprint\r\n\r\nTrust this certificate for the restore?": "El repositorio reforzado %s presentó el certificado %s.\r\n\r\nCompárelo con la hoja de recuperación (BACKUPZIT_HARDENED_FINGERPRINT) o en el servidor: backupzit-repo fingerprint\r\n\r\n¿Confiar en este certificado para la restauración?",
 		"Choose what you want to do.": "Elija lo que desea hacer.",
 		"Restore an image":            "Restaurar una imagen",
 		"Write a whole disk or single partitions back from a backup": "Restaurar un disco entero o particiones sueltas desde una copia de seguridad",
@@ -870,6 +874,8 @@ var translations = uilang.Catalog{
 		"was encrypted with BitLocker: not encrypted after the restore":                                                                                                      "estaba cifrada con BitLocker: sin cifrar tras la restauración",
 	},
 	"fr": { // #nosec G101 -- interface texts; "password" and "key" in them are field labels
+		"not trusted; nothing was opened": "non approuvé ; rien n’a été ouvert",
+		"The hardened repository %s presented the certificate %s.\r\n\r\nCompare it with the recovery sheet (BACKUPZIT_HARDENED_FINGERPRINT) or on the server: backupzit-repo fingerprint\r\n\r\nTrust this certificate for the restore?": "Le dépôt renforcé %s a présenté le certificat %s.\r\n\r\nComparez-le avec la fiche de récupération (BACKUPZIT_HARDENED_FINGERPRINT) ou sur le serveur : backupzit-repo fingerprint\r\n\r\nFaire confiance à ce certificat pour la restauration ?",
 		"Choose what you want to do.": "Choisissez ce que vous voulez faire.",
 		"Restore an image":            "Restaurer une image",
 		"Write a whole disk or single partitions back from a backup": "Restaurer un disque entier ou des partitions isolées depuis une sauvegarde",
@@ -1115,6 +1121,8 @@ var translations = uilang.Catalog{
 		"was encrypted with BitLocker: not encrypted after the restore":                                                                                                      "était chiffrée avec BitLocker : non chiffrée après la restauration",
 	},
 	"it": { // #nosec G101 -- interface texts; "password" and "key" in them are field labels
+		"not trusted; nothing was opened": "non considerato attendibile; non è stato aperto nulla",
+		"The hardened repository %s presented the certificate %s.\r\n\r\nCompare it with the recovery sheet (BACKUPZIT_HARDENED_FINGERPRINT) or on the server: backupzit-repo fingerprint\r\n\r\nTrust this certificate for the restore?": "Il repository protetto %s ha presentato il certificato %s.\r\n\r\nConfrontalo con il foglio di ripristino (BACKUPZIT_HARDENED_FINGERPRINT) o sul server: backupzit-repo fingerprint\r\n\r\nFidarsi di questo certificato per il ripristino?",
 		"Choose what you want to do.": "Scegli cosa vuoi fare.",
 		"Restore an image":            "Ripristina un'immagine",
 		"Write a whole disk or single partitions back from a backup": "Riscrivi da un backup un disco intero o singole partizioni",
@@ -1360,6 +1368,8 @@ var translations = uilang.Catalog{
 		"was encrypted with BitLocker: not encrypted after the restore":                                                                                                      "era cifrata con BitLocker: non cifrata dopo il ripristino",
 	},
 	"ja": { // #nosec G101 -- interface texts; "password" and "key" in them are field labels
+		"not trusted; nothing was opened": "信頼されませんでした；何も開いていません",
+		"The hardened repository %s presented the certificate %s.\r\n\r\nCompare it with the recovery sheet (BACKUPZIT_HARDENED_FINGERPRINT) or on the server: backupzit-repo fingerprint\r\n\r\nTrust this certificate for the restore?": "強化リポジトリ %s が証明書 %s を提示しました。\r\n\r\n復旧シート (BACKUPZIT_HARDENED_FINGERPRINT) またはサーバー上の backupzit-repo fingerprint と比べてください。\r\n\r\nこの復元でこの証明書を信頼しますか?",
 		"Choose what you want to do.": "実行する操作を選択してください。",
 		"Restore an image":            "イメージの復元",
 		"Write a whole disk or single partitions back from a backup": "ディスク全体または個々のパーティションをバックアップから書き戻します",
@@ -1605,6 +1615,8 @@ var translations = uilang.Catalog{
 		"was encrypted with BitLocker: not encrypted after the restore":                                                                                                      "BitLocker で暗号化されていました：復元後は暗号化されていません",
 	},
 	"nl": { // #nosec G101 -- interface texts; "password" and "key" in them are field labels
+		"not trusted; nothing was opened": "niet vertrouwd; er is niets geopend",
+		"The hardened repository %s presented the certificate %s.\r\n\r\nCompare it with the recovery sheet (BACKUPZIT_HARDENED_FINGERPRINT) or on the server: backupzit-repo fingerprint\r\n\r\nTrust this certificate for the restore?": "De geharde repository %s toonde het certificaat %s.\r\n\r\nVergelijk het met het herstelblad (BACKUPZIT_HARDENED_FINGERPRINT) of op de server: backupzit-repo fingerprint\r\n\r\nDit certificaat vertrouwen voor het herstel?",
 		"Choose what you want to do.": "Kies wat u wilt doen.",
 		"Restore an image":            "Schijfimage herstellen",
 		"Write a whole disk or single partitions back from a backup": "Een hele schijf of afzonderlijke partities uit een back-up terugzetten",
@@ -1850,6 +1862,8 @@ var translations = uilang.Catalog{
 		"was encrypted with BitLocker: not encrypted after the restore":                                                                                                      "was met BitLocker versleuteld: na het herstel niet versleuteld",
 	},
 	"pl": { // #nosec G101 -- interface texts; "password" and "key" in them are field labels
+		"not trusted; nothing was opened": "nie zaufano; nic nie zostało otwarte",
+		"The hardened repository %s presented the certificate %s.\r\n\r\nCompare it with the recovery sheet (BACKUPZIT_HARDENED_FINGERPRINT) or on the server: backupzit-repo fingerprint\r\n\r\nTrust this certificate for the restore?": "Utwardzone repozytorium %s przedstawiło certyfikat %s.\r\n\r\nPorównaj go z arkuszem odzyskiwania (BACKUPZIT_HARDENED_FINGERPRINT) lub na serwerze: backupzit-repo fingerprint\r\n\r\nUfać temu certyfikatowi przy tym przywracaniu?",
 		"Choose what you want to do.": "Wybierz, co chcesz zrobić.",
 		"Restore an image":            "Przywróć obraz dysku",
 		"Write a whole disk or single partitions back from a backup": "Zapisz z kopii zapasowej cały dysk lub pojedyncze partycje",
@@ -2095,6 +2109,8 @@ var translations = uilang.Catalog{
 		"was encrypted with BitLocker: not encrypted after the restore":                                                                                                      "była zaszyfrowana funkcją BitLocker: po przywróceniu niezaszyfrowana",
 	},
 	"pt": { // #nosec G101 -- interface texts; "password" and "key" in them are field labels
+		"not trusted; nothing was opened": "não confiável; nada foi aberto",
+		"The hardened repository %s presented the certificate %s.\r\n\r\nCompare it with the recovery sheet (BACKUPZIT_HARDENED_FINGERPRINT) or on the server: backupzit-repo fingerprint\r\n\r\nTrust this certificate for the restore?": "O repositório protegido %s apresentou o certificado %s.\r\n\r\nCompare-o com a folha de recuperação (BACKUPZIT_HARDENED_FINGERPRINT) ou no servidor: backupzit-repo fingerprint\r\n\r\nConfiar neste certificado para a restauração?",
 		"Choose what you want to do.": "Escolha o que deseja fazer.",
 		"Restore an image":            "Restaurar uma imagem de disco",
 		"Write a whole disk or single partitions back from a backup": "Gravar de volta um disco inteiro ou partições individuais a partir de um backup",
@@ -2340,6 +2356,8 @@ var translations = uilang.Catalog{
 		"was encrypted with BitLocker: not encrypted after the restore":                                                                                                      "estava criptografada com BitLocker: sem criptografia após a restauração",
 	},
 	"pt-PT": { // #nosec G101 -- interface texts; "password" and "key" in them are field labels
+		"not trusted; nothing was opened": "não fiável; nada foi aberto",
+		"The hardened repository %s presented the certificate %s.\r\n\r\nCompare it with the recovery sheet (BACKUPZIT_HARDENED_FINGERPRINT) or on the server: backupzit-repo fingerprint\r\n\r\nTrust this certificate for the restore?": "O repositório protegido %s apresentou o certificado %s.\r\n\r\nCompare-o com a folha de recuperação (BACKUPZIT_HARDENED_FINGERPRINT) ou no servidor: backupzit-repo fingerprint\r\n\r\nConfiar neste certificado para o restauro?",
 		"Choose what you want to do.": "Escolha o que deseja fazer.",
 		"Restore an image":            "Restaurar uma imagem de disco",
 		"Write a whole disk or single partitions back from a backup": "Gravar de volta um disco inteiro ou partições individuais a partir de uma cópia de segurança",
@@ -2585,6 +2603,8 @@ var translations = uilang.Catalog{
 		"was encrypted with BitLocker: not encrypted after the restore":                                                                                                      "estava encriptada com BitLocker: sem encriptação após o restauro",
 	},
 	"ru": { // #nosec G101 -- interface texts; "password" and "key" in them are field labels
+		"not trusted; nothing was opened": "не доверено; ничего не открыто",
+		"The hardened repository %s presented the certificate %s.\r\n\r\nCompare it with the recovery sheet (BACKUPZIT_HARDENED_FINGERPRINT) or on the server: backupzit-repo fingerprint\r\n\r\nTrust this certificate for the restore?": "Защищённый репозиторий %s предъявил сертификат %s.\r\n\r\nСравните его с листом восстановления (BACKUPZIT_HARDENED_FINGERPRINT) или на сервере: backupzit-repo fingerprint\r\n\r\nДоверять этому сертификату при восстановлении?",
 		"Choose what you want to do.": "Выберите действие.",
 		"Restore an image":            "Восстановить образ диска",
 		"Write a whole disk or single partitions back from a backup": "Записать обратно весь диск или отдельные разделы из резервной копии",
@@ -2830,6 +2850,8 @@ var translations = uilang.Catalog{
 		"was encrypted with BitLocker: not encrypted after the restore":                                                                                                      "был зашифрован BitLocker: после восстановления не зашифрован",
 	},
 	"sr": { // #nosec G101 -- interface texts; "password" and "key" in them are field labels
+		"not trusted; nothing was opened": "nije prihvaćeno kao pouzdano; ništa nije otvoreno",
+		"The hardened repository %s presented the certificate %s.\r\n\r\nCompare it with the recovery sheet (BACKUPZIT_HARDENED_FINGERPRINT) or on the server: backupzit-repo fingerprint\r\n\r\nTrust this certificate for the restore?": "Ojačani repozitorijum %s je pokazao sertifikat %s.\r\n\r\nUporedite ga sa listom za oporavak (BACKUPZIT_HARDENED_FINGERPRINT) ili na serveru: backupzit-repo fingerprint\r\n\r\nVerovati ovom sertifikatu za vraćanje?",
 		"Choose what you want to do.": "Izaberite šta želite da uradite.",
 		"Restore an image":            "Vrati sliku diska",
 		"Write a whole disk or single partitions back from a backup": "Vraćanje celog diska ili pojedinačnih particija iz bekapa",
@@ -3075,6 +3097,8 @@ var translations = uilang.Catalog{
 		"was encrypted with BitLocker: not encrypted after the restore":                                                                                                      "bila je šifrovana BitLocker-om: posle vraćanja nije šifrovana",
 	},
 	"tr": { // #nosec G101 -- interface texts; "password" and "key" in them are field labels
+		"not trusted; nothing was opened": "güvenilmedi; hiçbir şey açılmadı",
+		"The hardened repository %s presented the certificate %s.\r\n\r\nCompare it with the recovery sheet (BACKUPZIT_HARDENED_FINGERPRINT) or on the server: backupzit-repo fingerprint\r\n\r\nTrust this certificate for the restore?": "Güçlendirilmiş depo %s, %s sertifikasını sundu.\r\n\r\nKurtarma sayfasıyla (BACKUPZIT_HARDENED_FINGERPRINT) veya sunucuda karşılaştırın: backupzit-repo fingerprint\r\n\r\nGeri yükleme için bu sertifikaya güvenilsin mi?",
 		"Choose what you want to do.": "Ne yapmak istediğinizi seçin.",
 		"Restore an image":            "Disk görüntüsünü geri yükle",
 		"Write a whole disk or single partitions back from a backup": "Bir yedekten tüm diski veya tek tek bölümleri geri yaz",
@@ -3320,6 +3344,8 @@ var translations = uilang.Catalog{
 		"was encrypted with BitLocker: not encrypted after the restore":                                                                                                      "BitLocker ile şifreliydi: geri yüklemeden sonra şifresiz",
 	},
 	"zh": { // #nosec G101 -- interface texts; "password" and "key" in them are field labels
+		"not trusted; nothing was opened": "未信任；未打开任何内容",
+		"The hardened repository %s presented the certificate %s.\r\n\r\nCompare it with the recovery sheet (BACKUPZIT_HARDENED_FINGERPRINT) or on the server: backupzit-repo fingerprint\r\n\r\nTrust this certificate for the restore?": "加固存储库 %s 提供了证书 %s。\r\n\r\n请与恢复单（BACKUPZIT_HARDENED_FINGERPRINT）比较，或在服务器上运行：backupzit-repo fingerprint\r\n\r\n此次还原信任该证书吗？",
 		"Choose what you want to do.": "请选择要执行的操作。",
 		"Restore an image":            "还原映像",
 		"Write a whole disk or single partitions back from a backup": "从备份写回整个磁盘或单个分区",
