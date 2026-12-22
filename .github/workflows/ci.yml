@@ -131,6 +131,18 @@ jobs:
       - name: Tests
         shell: bash
         run: go test -count=1 -timeout 30m $(go list ./... | grep -v '/internal/server$')
+      # The Windows disaster recovery end to end on two VHDX files (the
+      # runner is an administrator and thrown away afterwards): image backup
+      # of a GPT disk with two NTFS volumes, the disk detached, the
+      # repository opened offline as by the recovery medium, verify and
+      # restore onto an empty disk, every file compared. The test skips
+      # itself unless BACKUPZIT_VHD_TESTS=1, so it never attaches disks on a
+      # developer's machine by accident.
+      - name: Image recovery round trip on virtual disks
+        shell: bash
+        env:
+          BACKUPZIT_VHD_TESTS: '1'
+        run: go test -count=1 -timeout 15m -run '^TestImageRecoveryRoundTripOnVHDX$' -v ./internal/recovery
 
   staticcheck:
     name: staticcheck
