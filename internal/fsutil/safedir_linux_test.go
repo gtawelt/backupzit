@@ -9,13 +9,15 @@ import (
 	"testing"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/max-zit/backupzit/internal/testutil/roottest"
 )
 
 // A link of root in a folder others may write to (not sticky) is not
 // trusted: another user could have renamed it there, or replace it.
 func TestLinkInWritableFolderNotTrusted(t *testing.T) {
 	if os.Geteuid() != 0 {
-		t.Skip("needs root (links of root)")
+		roottest.SkipOrFail(t, "needs root (links of root)")
 	}
 	base := t.TempDir()
 	open := filepath.Join(base, "open")

@@ -43,6 +43,11 @@ Zusätzliche Regeln:
   nie direkt mit Repository oder Backend.
 - Neue Pakete müssen in `internal/archtest/archtest_test.go` (`layerOf`) einer
   Schicht zugeordnet werden.
+- Testhelfer (`testutil`, `testutil/roottest`) und `e2e` stehen außerhalb der
+  Schichten (`-1`). `testutil/roottest` importiert nichts aus dem Modul, damit
+  ihn auch die Tests von `hardened` nutzen können (`testutil` importiert
+  `hardened`); er lässt Tests, die root brauchen, im CI-Job mit
+  `BACKUPZIT_ROOT_TESTS=1` scheitern statt sie zu überspringen.
 - Handler-Unterpakete importieren nur den Dienst-Kern: `internal/server/restapi`
   und `internal/server/web` dürfen `internal/server` (ausser
   `internal/server/core`), `internal/repo`, `internal/backend` und

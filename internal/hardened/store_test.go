@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/max-zit/backupzit/internal/testutil/roottest"
 )
 
 func TestStore(t *testing.T) {
@@ -15,7 +17,9 @@ func TestStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := s.CheckImmutable(); err != nil {
-		t.Skip(err) // needs root (CAP_LINUX_IMMUTABLE), e.g. not on CI runners
+		// Needs root (CAP_LINUX_IMMUTABLE); the CI job "Root tests (system
+		// restore, hardened repository)" runs it and fails instead of skipping.
+		roottest.SkipOrFail(t, "%v", err)
 	}
 	now := time.Now()
 	s.now = func() time.Time { return now }

@@ -58,7 +58,7 @@ var layerOf = map[string]int{
 	"agent": lService, "server": lService, "server/scheduler": lService, "server/retention": lService, "server/auditchain": lService, "server/approvals": lService, "server/report": lService, "server/core": lService, "server/restapi": lService, "server/web": lService, "server/runs": lService, "server/targets": lService,
 
 	// Test helpers and end-to-end tests may reach across layers.
-	"testutil": -1, "e2e": -1,
+	"testutil": -1, "testutil/roottest": -1, "e2e": -1,
 }
 
 // forbidden lists imports that are never allowed even where the layer rule

@@ -14,6 +14,7 @@ import (
 	"github.com/max-zit/backupzit/internal/backend"
 	"github.com/max-zit/backupzit/internal/repo"
 	"github.com/max-zit/backupzit/internal/restorer"
+	"github.com/max-zit/backupzit/internal/testutil/roottest"
 	"golang.org/x/sys/unix"
 )
 
@@ -21,6 +22,9 @@ import (
 // attributes, hard links, named pipes and device nodes (the latter two and
 // ownership only as root).
 func TestUnixMetadata(t *testing.T) {
+	if roottest.Required() {
+		roottest.NeedRoot(t) // the root job checks owners, devices and capabilities
+	}
 	ctx := context.Background()
 	root := os.Geteuid() == 0
 	src := t.TempDir()
