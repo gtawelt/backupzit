@@ -7,6 +7,7 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -371,9 +372,14 @@ func ReadAccessPackageFile(path string) ([]byte, error) {
 // as the wizard opens, on every drive, including ones a stranger may have
 // prepared: it reads at most maxAccessPackagesPerDrive files per drive (in
 // name order) and maxAccessPackagesTotal in all, each only up to
-// MaxAccessPackageSize, and skips what is not a valid package.
+// MaxAccessPackageSize, and skips what is not a valid package. The same
+// package found twice (a copy on a second stick, or the Linux medium's copy
+// in memory next to the disk it came from) is listed once, where it was
+// found first: sealing draws a new salt and nonce each time, so files with
+// the same bytes are one package.
 func FindAccessPackages(roots []string) []AccessPackageInfo {
 	var out []AccessPackageInfo
+	seen := map[[sha256.Size]byte]bool{}
 	read := 0
 	for _, r := range roots {
 		m, _ := filepath.Glob(filepath.Join(r, "backupzit", "*"+AccessPackageExt))
@@ -389,7 +395,12 @@ func FindAccessPackages(roots []string) []AccessPackageInfo {
 			if err != nil {
 				continue
 			}
+			sum := sha256.Sum256(b)
+			if seen[sum] {
+				continue
+			}
 			if e, err := parseEnvelope(b); err == nil {
+				seen[sum] = true
 				out = append(out, AccessPackageInfo{Path: p, Created: e.Created})
 			}
 		}
