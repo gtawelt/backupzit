@@ -50,6 +50,7 @@ func TestCheckTargetsAndUsableTargets(t *testing.T) {
 		{Name: "sda", Path: "/dev/sda", Mounts: []string{"/"}},
 		{Name: "sdb", Path: "/dev/sdb", ReadOnly: true},
 		{Name: "sdc", Path: "/dev/sdc"},
+		{Name: "fd0", Path: "/dev/fd0", Size: 4 << 10},
 	}
 	if got := UsableTargets(disks); len(got) != 1 || got[0].Path != "/dev/sdc" {
 		t.Fatalf("usable = %+v", got)
@@ -71,5 +72,13 @@ func TestCheckTargetsAndUsableTargets(t *testing.T) {
 	}
 	if err := CheckTargets(disks, "restore.img", nil); err != nil {
 		t.Fatalf("image file refused: %v", err)
+	}
+}
+
+func TestIsFloppy(t *testing.T) {
+	for name, want := range map[string]bool{"fd0": true, "fd12": true, "fd": false, "fdx": false, "sda": false, "nvme0n1": false} {
+		if got := isFloppy(name); got != want {
+			t.Errorf("isFloppy(%q) = %v", name, got)
+		}
 	}
 }

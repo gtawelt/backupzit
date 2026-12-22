@@ -96,15 +96,23 @@ func FindSystemSnapshot(ctx context.Context, r *repo.Repository, ref string) (*r
 }
 
 // UsableTargets returns the whole disks that are not read-only and not in
-// use. The restore itself checks again against the live system.
+// use. Floppy drives (fd0, which lsblk lists as a disk of 4 KiB in many
+// virtual machines) are left out: no system fits on one. The restore
+// itself checks again against the live system.
 func UsableTargets(disks []sysbackup.BlockDisk) []sysbackup.BlockDisk {
 	out := make([]sysbackup.BlockDisk, 0, len(disks))
 	for _, d := range disks {
-		if !d.ReadOnly && !d.InUse() {
+		if !d.ReadOnly && !d.InUse() && !isFloppy(d.Name) {
 			out = append(out, d)
 		}
 	}
 	return out
+}
+
+// isFloppy reports a floppy drive by its kernel name (fd0, fd1, ...).
+func isFloppy(name string) bool {
+	rest, ok := strings.CutPrefix(name, "fd")
+	return ok && rest != "" && strings.Trim(rest, "0123456789") == ""
 }
 
 // CheckTargets refuses targets known to be unsafe from the disk inventory:

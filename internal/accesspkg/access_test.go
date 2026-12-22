@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -167,6 +168,42 @@ func TestFindAccessPackages(t *testing.T) {
 	got := FindAccessPackages([]string{root, filepath.Join(root, "missing")})
 	if len(got) != 2 || filepath.Base(got[0].Path) != "new.bzaccess" {
 		t.Errorf("found %+v", got)
+	}
+}
+
+// The same package on two drives (the Linux medium's copy in memory and
+// the disk it came from, or two sticks) is offered once, at the first
+// root; another package sealed from the same content is still offered.
+func TestFindAccessPackagesSameTwice(t *testing.T) {
+	b, err := SealAccessPackage(testPackage(), testPassphrase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := SealAccessPackage(testPackage(), testPassphrase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var roots []string
+	for i, data := range [][]byte{b, b, other} {
+		root := t.TempDir()
+		if err := os.MkdirAll(filepath.Join(root, "backupzit"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, "backupzit", fmt.Sprintf("p%d.bzaccess", i)), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		roots = append(roots, root)
+	}
+	got := FindAccessPackages(roots)
+	if len(got) != 2 {
+		t.Fatalf("found %+v, want the package once and the other one", got)
+	}
+	var paths []string
+	for _, g := range got {
+		paths = append(paths, g.Path)
+	}
+	if !slices.Contains(paths, filepath.Join(roots[0], "backupzit", "p0.bzaccess")) || !slices.Contains(paths, filepath.Join(roots[2], "backupzit", "p2.bzaccess")) {
+		t.Errorf("found %v, want p0 (first root) and p2", paths)
 	}
 }
 

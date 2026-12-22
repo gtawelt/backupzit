@@ -86,6 +86,10 @@ func recoverySheet(t Target, now time.Time) string {
 			"overwritten, add --as-of <time before the incident>, e.g.\r\n"+
 			"  backupzit-agent snapshots --repo <location>/<hostname>_<id> --as-of 2026-10-01T14:30\r\n", days(t.S3LockDays))
 	}
+	b.WriteString("\r\nWhole machines: boot the Windows or Linux recovery ISO (release page or the\r\n" +
+		"console's Recovery media page) and enter the repository location, this key\r\n" +
+		"and the storage credentials named above. No console and no access package\r\n" +
+		"are needed.\r\n")
 	return b.String()
 }
 

@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -113,12 +114,14 @@ func (s *Session) ImageSnapshots(ctx context.Context) ([]ImageSnapshot, error) {
 // FindLocalRepos looks for repositories in the folders below each root,
 // up to depth levels deep: a folder is a repository when it has a
 // "config" file and a "snapshots" folder. Unreadable folders are skipped.
+// Each repository is listed once, also when roots overlap (the Linux
+// medium searches /mnt/* and /mnt/*/*).
 func FindLocalRepos(roots []string, depth int) []string {
 	var found []string
 	var walk func(dir string, level int)
 	walk = func(dir string, level int) {
 		if isRepoDir(dir) {
-			found = append(found, dir)
+			found = append(found, filepath.Clean(dir))
 			return
 		}
 		if level >= depth {
@@ -139,7 +142,58 @@ func FindLocalRepos(roots []string, depth int) []string {
 		walk(r, 0)
 	}
 	sort.Strings(found)
-	return found
+	return slices.Compact(found)
+}
+
+// FindLocalRepoID returns the repository with ID id among those below
+// roots (FindLocalRepos, up to depth levels), or "". It is for a local
+// repository that is not at the path its access package recorded, as on
+// the Linux recovery medium, which mounts the disk with it (a USB disk)
+// somewhere else than the backed-up machine did. Without an ID nothing is
+// searched: one repository could not be told from another.
+func FindLocalRepoID(roots []string, depth int, id string) string {
+	if id == "" {
+		return ""
+	}
+	for _, dir := range FindLocalRepos(roots, depth) {
+		if repoIDAt(dir) == id {
+			return dir
+		}
+	}
+	return ""
+}
+
+// FindMovedLocalRepo is FindLocalRepoID for an access package without a
+// repository ID (packages from the console have none): the repository
+// below roots whose path ends like loc, below the old mount point
+// (/media/usb/backups/pc → <root>/backups/pc), when exactly one does. The
+// longest matching end counts; when two repositories end alike, none is
+// returned, as they cannot be told apart. Opening it still needs the
+// repository's password.
+func FindMovedLocalRepo(roots []string, depth int, loc string) string {
+	found := FindLocalRepos(roots, depth)
+	parts := strings.Split(strings.Trim(filepath.ToSlash(loc), "/"), "/")
+	for i := range parts {
+		if parts[i] == "" {
+			return ""
+		}
+		suffix := "/" + strings.Join(parts[i:], "/")
+		var match []string
+		for _, d := range found {
+			if strings.HasSuffix(filepath.ToSlash(d), suffix) {
+				match = append(match, d)
+			}
+		}
+		switch len(match) {
+		case 0:
+			continue
+		case 1:
+			return match[0]
+		default:
+			return ""
+		}
+	}
+	return ""
 }
 
 // LocateLocalRepo finds a local repository whose drive letter changed: an

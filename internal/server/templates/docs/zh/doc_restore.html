@@ -142,6 +142,7 @@ set BACKUPZIT_SFTP_HOSTKEY=SHA256:...      (the SFTP host key, on the recovery s
 backupzit-agent snapshots --repo sftp://backup@nas:22/backups/pc1_1a2b3c4d
 backupzit-agent restore   --repo sftp://backup@nas:22/backups/pc1_1a2b3c4d --target D:\Restore latest</pre>
 <p><code>latest</code> 是该计算机任意作业的最新备份；如要还原某个特定作业，请使用 <code>snapshots</code> 输出中的快照 ID。参见 <a href="/docs/cli">命令行参考</a>。</p>
+<p>无需控制台即可使用 <a href="#recovery-iso">Windows 恢复 ISO</a> 或 <a href="/docs/linux-system#without-console">Linux 恢复 ISO</a> 还原整台机器：两者都可以用访问包打开存储，也可以只用恢复单。</p>
 
 <h2>自动还原测试</h2>
 <p>BackupZit 会定期验证您的备份，无需您做任何操作：每周（可在 <a href="/settings/tests">设置 → 还原测试</a> 中配置）每个作业的代理会从最新备份中还原一个<b>随机文件样本</b>到临时文件夹，根据存储的校验和验证每个字节，然后再删除。对于磁盘映像，会读取并验证随机块。这会检验整个链条——存储访问、凭据、加密密钥和数据完整性。</p>

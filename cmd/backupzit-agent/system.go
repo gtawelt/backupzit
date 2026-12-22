@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/max-zit/backupzit/internal/recovery"
 	"github.com/max-zit/backupzit/internal/repo"
 	"github.com/max-zit/backupzit/internal/restorer"
 	"github.com/max-zit/backupzit/internal/sysbackup"
@@ -159,6 +160,12 @@ func cmdSystemRestore(ctx context.Context, args []string) error {
 	}
 	if err != nil {
 		return err
+	}
+	// Files that could not be restored leave the system incomplete: exit
+	// with recovery.ExitIncomplete like an image restore whose data was
+	// written while a later step failed, never with a success.
+	if err := res.Err(); err != nil {
+		return exitCodeError{code: recovery.ExitIncomplete, msg: err.Error()}
 	}
 	fmt.Printf("system %s restored onto %s\n", sn.ID.Short(), *target)
 	return nil

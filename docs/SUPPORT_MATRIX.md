@@ -36,7 +36,7 @@ macOS is **beta**: it is tested only in part (see below), and what *Tested* mean
 | Source | Status |
 |---|---|
 | Files and folders on Windows and Linux | Tested |
-| Disk images, bare-metal recovery (Windows, Linux) | Tested (recovery media in the checklist) |
+| Disk images, bare-metal recovery (Windows, Linux) | Tested (recovery media in the checklist; Linux system restores onto GPT/UEFI, MBR/BIOS, LVM and whole disks as root in CI) |
 | Hyper-V (2016+, Windows 10/11) | Tested (lab) |
 | Hyper-V failover clusters | Untested |
 | Hyper-V shared VHDX, VHD Set, pass-through disks | Not supported |
@@ -53,7 +53,7 @@ macOS is **beta**: it is tested only in part (see below), and what *Tested* mean
 |---|---|
 | Local folder, SMB, SFTP | Tested |
 | S3-compatible (also Object Lock), Azure Blob | Tested (automated tests against emulators) |
-| The *hardened repository* (append-only service) | Tested |
+| The *hardened repository* (append-only service) | Tested (immutability of stored files checked as root in CI) |
 
 ## How this list changes
 

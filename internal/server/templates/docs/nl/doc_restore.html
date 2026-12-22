@@ -142,6 +142,7 @@ set BACKUPZIT_SFTP_HOSTKEY=SHA256:...      (the SFTP host key, on the recovery s
 backupzit-agent snapshots --repo sftp://backup@nas:22/backups/pc1_1a2b3c4d
 backupzit-agent restore   --repo sftp://backup@nas:22/backups/pc1_1a2b3c4d --target D:\Restore latest</pre>
 <p><code>latest</code> is de nieuwste back-up van een willekeurige taak van die computer; gebruik voor het herstellen van een bepaalde taak een snapshot-ID uit <code>snapshots</code>. Zie <a href="/docs/cli">Opdrachtregelreferentie</a>.</p>
+<p>Een hele machine zet u zonder console terug met het <a href="#recovery-iso">Windows-herstel-ISO</a> of het <a href="/docs/linux-system#without-console">Linux-herstel-ISO</a>: beide openen de opslag met een toegangspakket of alleen met het herstelblad.</p>
 
 <h2>Automatische hersteltests</h2>
 <p>BackupZit stelt uw back-ups regelmatig op de proef zonder dat u iets hoeft te doen: wekelijks (in te stellen onder <a href="/settings/tests">Instellingen → Hersteltests</a>) herstelt de agent van elke taak een <b>willekeurige steekproef van bestanden</b> uit de nieuwste back-up naar een tijdelijke map, controleert elke byte tegen de opgeslagen controlesommen en verwijdert hem weer. Bij schijfimages worden willekeurige blokken gelezen en gecontroleerd. Zo wordt de hele keten getest — opslagtoegang, referenties, versleutelingssleutel en gegevensintegriteit.</p>

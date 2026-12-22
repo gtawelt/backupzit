@@ -13,6 +13,7 @@ import (
 
 	"github.com/max-zit/backupzit/internal/backend"
 	"github.com/max-zit/backupzit/internal/repo"
+	"github.com/max-zit/backupzit/internal/testutil/roottest"
 )
 
 // wholeDiskBackup saves a system on two disks without partition tables:
@@ -79,23 +80,14 @@ func wholeDiskBackup(t *testing.T, dataSize int) (*repo.Repository, *repo.Snapsh
 	return r, &repo.Snapshot{Tree: root, System: lay}, big
 }
 
-func needRestoreTools(t *testing.T) {
+// needRestoreTools skips (or, with BACKUPZIT_ROOT_TESTS=1, fails) unless
+// the test runs as root with loop devices and the tools a restore of the
+// test layout calls.
+func needRestoreTools(t *testing.T, extra ...string) {
 	t.Helper()
-	if os.Geteuid() != 0 {
-		t.Skip("a system restore needs root")
-	}
-	for _, tool := range []string{"mkfs.ext4", "losetup", "wipefs", "blockdev", "mount", "lsblk", "unshare", "blkid"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			t.Skipf("%s missing", tool)
-		}
-	}
-	img := filepath.Join(t.TempDir(), "probe.img")
-	_ = os.WriteFile(img, make([]byte, 1<<20), 0o600)
-	out, err := exec.Command("losetup", "--find", "--show", img).Output()
-	if err != nil {
-		t.Skipf("no loop devices: %v", err)
-	}
-	_ = exec.Command("losetup", "-d", strings.TrimSpace(string(out))).Run()
+	roottest.NeedRoot(t)
+	roottest.NeedTools(t, append([]string{"mkfs.ext4", "losetup", "wipefs", "blockdev", "mount", "lsblk", "unshare", "blkid"}, extra...)...)
+	roottest.NeedLoopDevices(t)
 }
 
 func sparseImage(t *testing.T, size int64) string {

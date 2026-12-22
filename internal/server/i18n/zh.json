@@ -1704,7 +1704,7 @@
   "The SharePoint site %s does not exist in this tenant.": "此租户中不存在 SharePoint 网站 %s。",
   "The VM gets": "虚拟机将获得",
   "The Windows recovery ISO (for disk images of Windows machines) is built on a Windows PC with the free Windows ADK, because Windows PE may not be redistributed:": "Windows 恢复 ISO（用于 Windows 计算机的磁盘映像）需在 Windows 电脑上使用免费的 Windows ADK 构建，因为 Windows PE 不允许再分发：",
-  "The Windows recovery environment can open backups directly, also when this console is not reachable. An access package holds the locations and credentials of the chosen backups, encrypted with a passphrase of its own. Put it into the backupzit folder on the recovery stick; in an emergency only the passphrase is needed.": "即使无法访问此控制台，Windows 恢复环境也可以直接打开备份。访问包包含所选备份的位置和凭据，并使用其自己的密码短语加密。请将其放入恢复U盘上的 backupzit 文件夹；紧急情况下只需要密码短语。",
+  "The Windows and Linux recovery environments can open backups directly, also when this console is not reachable. An access package holds the locations and credentials of the chosen backups, encrypted with a passphrase of its own. Put it into the backupzit folder on the recovery stick (Linux: on any USB stick or disk); in an emergency only the passphrase is needed. Without one, the recovery sheet of the storage is enough.": "即使无法访问此控制台，Windows 和 Linux 恢复环境也可以直接打开备份。访问包包含所选备份的位置和凭据，并使用其自己的密码短语加密。请将其放入恢复U盘上的 backupzit 文件夹（Linux：任意U盘或磁盘）；紧急情况下只需要密码短语。没有访问包时，有存储的恢复单就够了。",
   "The access package would be larger than 1 MiB. Choose fewer backups.": "访问包将超过 1 MiB。请选择较少的备份。",
   "The account %s does not exist in this tenant.": "此租户中不存在帐户 %s。",
   "The agent and the storage cannot be changed: backups stay where they are. To move a job, create a new one (and a copy job to bring older backups along).": "代理和存储无法更改：备份保留在原处。要移动作业，请新建一个作业（并创建一个复制作业以带上较早的备份）。",
