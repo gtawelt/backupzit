@@ -1,12 +1,50 @@
 #!/bin/sh
 # Started on tty1 of the BackupZit Linux recovery system.
 clear
-echo "BackupZit Linux recovery - $(cat /etc/backupzit-recovery 2>/dev/null)"
+# The language of the recovery programs: backupzit.lang=xx on the kernel
+# command line (boot menu), else the one the medium was built with
+# (build-iso.sh BZ_LANG), else the programs speak English. Only a language
+# code is taken (letters and "-"); anything else is ignored, never run.
+langcode() { case "$1" in "" | *[!A-Za-z-]*) return 1 ;; esac; }
+BACKUPZIT_LANG=$(sed -n 's/^BACKUPZIT_LANG=//p' /etc/default/backupzit-recovery 2>/dev/null)
+langcode "$BACKUPZIT_LANG" || BACKUPZIT_LANG=
+set -f # the words of the command line, not file names they might match
+for arg in $(cat /proc/cmdline 2>/dev/null); do
+    case "$arg" in
+        backupzit.lang=*) langcode "${arg#backupzit.lang=}" && BACKUPZIT_LANG=${arg#backupzit.lang=} ;;
+    esac
+done
+set +f
+# The text console has Latin, Greek and Cyrillic letters (the Uni2 font of
+# console-setup), not Japanese or Chinese ones: there the texts would be
+# unreadable, so they are English, and this says why.
+if [ "${TERM:-}" = linux ]; then
+    case "$BACKUPZIT_LANG" in
+        [Jj][Aa] | [Jj][Aa]-* | [Zz][Hh] | [Zz][Hh]-*) # as uilang.Norm reads them
+            echo "The text console cannot show Japanese or Chinese characters: the texts are in English."
+            BACKUPZIT_LANG=
+            ;;
+    esac
+fi
+if [ -n "$BACKUPZIT_LANG" ]; then
+    export BACKUPZIT_LANG
+else
+    unset BACKUPZIT_LANG
+fi
+# say NAME [ARG...] prints a text of this script in that language: the
+# texts and their translations are in the recovery program, with its own
+# (backupzit-recovery-linux say; sayTexts lists the names).
+say() { backupzit-recovery-linux say "$@" || echo "[$*]"; }
+say header "$(cat /etc/backupzit-recovery 2>/dev/null)"
 echo
 ip -4 -br addr | grep -v "^lo"
 # Access packages and recovery.json may be on another USB stick or disk:
 # look on every partition with a file system (read-only), keep copies in
 # memory and unmount again — the disk to restore onto must not stay in use.
+# A disk that holds a BackupZit repository stays mounted read-only: the
+# recovery program finds the repository there by the ID in the access
+# package (without one, by the end of its path), nothing on it can be
+# changed, and a mounted disk is never offered as the target.
 mkdir -p /mnt/recovery/backupzit
 mkdir -p /run/backupzit-recovery/backupzit
 pkgno=0
@@ -25,28 +63,62 @@ for dev in $(lsblk -rpno NAME,FSTYPE | awk '$2 ~ /vfat|exfat|ntfs|ext[234]|xfs|i
         done
         if [ -f "$mp/backupzit/recovery.json" ] && [ ! -f /mnt/recovery/backupzit/recovery.json ]; then
             cp "$mp/backupzit/recovery.json" /mnt/recovery/backupzit/recovery.json
-            echo "Using recovery.json from $dev"
+            say recovery-json "$dev"
+        fi
+        # A repository: a folder with a "config" file and a "snapshots"
+        # folder, up to four levels below the root (as the program looks).
+        repo=$(find "$mp" -maxdepth 5 -type f -name config -exec sh -c 'test -d "${1%/config}/snapshots"' _ {} \; -print -quit 2>/dev/null)
+        if [ -n "$repo" ]; then
+            say keep-mounted "$dev" "$mp" "${repo%/config}"
+            continue
         fi
         umount "$mp" 2>/dev/null
     fi
     rmdir "$mp" 2>/dev/null
 done
 echo
+journal=/run/backupzit-recovery/recovery-journal.jsonl
 while true; do
-    echo "Starting offline Linux system recovery. The console is not required."
-    backupzit-recovery-linux --journal /run/backupzit-recovery/recovery-journal.jsonl
+    say start
+    backupzit-recovery-linux --journal "$journal"
+    rc=$?
     echo
-    echo "Offline recovery has ended. Press Enter to start it again, type 'console'"
-    echo "to connect to a BackupZit console, or type 'shell', 'reboot' or 'poweroff'."
+    # 3 = the disks were recreated, but not every file could be restored
+    # (recovery.ExitIncomplete): the summary above lists the files. Say it
+    # again here, the list may have scrolled away, before anyone reboots.
+    case $rc in
+        0) ;;
+        3)
+            say incomplete
+            echo
+            ;;
+        *)
+            say failed "$rc"
+            echo
+            ;;
+    esac
+    if [ -s "$journal" ]; then
+        say journal "$journal"
+        echo
+    fi
+    say ended
     read -r answer
     case "$answer" in
         console)
-            echo "Waiting for the network..."
+            say network
             i=0
             while [ $i -lt 30 ] && ! ip -4 route | grep -q default; do sleep 1; i=$((i+1)); done
             backupzit-agent recovery
             ;;
-        shell) echo "Type 'exit' to return."; bash ;;
+        network)
+            # A fixed address for networks without DHCP (or DHCP again):
+            # the program asks and checks, networkd applies it.
+            backupzit-recovery-linux network
+            sleep 2
+            ip -4 -br addr | grep -v "^lo"
+            echo
+            ;;
+        shell) say shell; bash ;;
         reboot) systemctl reboot ;;
         poweroff) systemctl poweroff ;;
     esac

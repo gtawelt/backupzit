@@ -6,7 +6,14 @@
 # live system's IP address (Hyper-V manager, Get-VMNetworkAdapter, Proxmox
 # summary). The services only start in their own hypervisor.
 #
-#   sudo ./build-iso.sh <version> <backupzit-agent> [<backupzit-recovery-linux>]
+#   sudo [BZ_LANG=de] ./build-iso.sh <version> <backupzit-agent> [<backupzit-recovery-linux>]
+#
+# BZ_LANG is the language of the recovery programs on the medium (one of
+# the console's: en cs de es fr it ja nl pl pt pt-PT ru sr tr zh); without
+# it they speak English. At boot, backupzit.lang=xx on the kernel command
+# line (edit the boot menu entry) picks another one. The text console shows
+# Latin, Greek and Cyrillic letters; Japanese and Chinese texts cannot be
+# shown there, so the medium speaks English for ja and zh.
 #
 # Runs on Debian 12 (or a Proxmox VE node) with live-build installed:
 #   apt install live-build
@@ -25,6 +32,10 @@ RECOVERY=${3:-$(dirname "$AGENT")/backupzit-recovery-linux}
 [ -x "$RECOVERY" ] || { echo "offline recovery binary not found or not executable: $RECOVERY" >&2; exit 1; }
 SIGNER=${4:-$(dirname "$RECOVERY")/backupzit-recovery-journal}
 [ -x "$SIGNER" ] || { echo "recovery journal signer not found or not executable: $SIGNER" >&2; exit 1; }
+ISO_LANG=${BZ_LANG:-}
+case "$ISO_LANG" in
+    *[!A-Za-z-]*) echo "BZ_LANG must be a language code such as de or pt-PT: $ISO_LANG" >&2; exit 1 ;;
+esac
 OUT=$(pwd)
 WORK=${WORK:-/var/tmp/backupzit-live}
 SRC=$(cd "$(dirname "$0")" && pwd)
@@ -73,6 +84,7 @@ ca-certificates
 less
 nano
 openssh-client
+console-setup
 hyperv-daemons
 qemu-guest-agent
 PKGS
@@ -83,6 +95,20 @@ install -m 0755 "$AGENT" config/includes.chroot/usr/local/bin/backupzit-agent
 install -m 0755 "$RECOVERY" config/includes.chroot/usr/local/bin/backupzit-recovery-linux
 install -m 0755 "$SIGNER" config/includes.chroot/usr/local/bin/backupzit-recovery-journal
 install -m 0755 "$SRC/bz-recovery-start" config/includes.chroot/usr/local/bin/bz-recovery-start
+mkdir -p config/includes.chroot/etc/default
+echo "BACKUPZIT_LANG=$ISO_LANG" > config/includes.chroot/etc/default/backupzit-recovery
+# The text console's font: the kernel's own has about 256 characters, too
+# few for Polish, Czech, Turkish or Cyrillic texts. Terminus in Uni2 has
+# Latin, Greek and Cyrillic; Japanese and Chinese do not fit in a console
+# font at all (bz-recovery-start shows English for them).
+cat > config/includes.chroot/etc/default/console-setup <<'CONSOLE'
+ACTIVE_CONSOLES="/dev/tty[1-6]"
+CHARMAP="UTF-8"
+CODESET="Uni2"
+FONTFACE="Terminus"
+FONTSIZE="8x16"
+VIDEOMODE=
+CONSOLE
 # Where to get the source code of the GPL software, in the live system and on
 # the ISO (the hook below lists the exact Debian packages).
 SOURCES="$SRC/../appliance/SOURCE-CODE.txt"
