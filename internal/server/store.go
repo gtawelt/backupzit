@@ -1344,6 +1344,14 @@ func (s *Store) finishRun(ctx context.Context, agentID, runID int64, res api.Run
 	if res.RepoURL != "" {
 		s.recordUSBDisk(ctx, runID, res.RepoURL)
 	}
+	if validRepoID(res.RepoID) {
+		if err := s.afterFinish(ctx, "repository ID", func(ctx context.Context) error {
+			_, err := s.db.Exec(ctx, `UPDATE runs SET repo_id=$2 WHERE id=$1`, runID, res.RepoID)
+			return err
+		}); err != nil {
+			slog.Error("record the repository ID of a finished run", "run", runID, "err", err)
+		}
+	}
 	if res.RepoBytes > 0 {
 		var total, free any
 		if res.StorageTotal > 0 {
