@@ -73,7 +73,7 @@ func TestAccessMessages(t *testing.T) {
 
 func TestAccessRepoFromTarget(t *testing.T) {
 	tg := Target{ID: 1, Name: "NAS", URL: "smb://bz@nas/backups", SMBPassword: "pw", SMBDomain: "CORP", Encrypted: true, RecoveryKey: "rk"}
-	a := accessRepo(tg, "pc1 – NAS", "smb://bz@nas/backups/pc1")
+	a := accessRepo(tg, "pc1 – NAS", "smb://bz@nas/backups/pc1", "")
 	if a.Location != "smb://bz@nas/backups/pc1" || a.Password != "rk" || a.SMBPassword != "pw" || a.SMBDomain != "CORP" {
 		t.Errorf("access repo %+v", a)
 	}
@@ -84,5 +84,30 @@ func TestAccessRepoFromTarget(t *testing.T) {
 	p, err := accesspkg.OpenAccessPackage(b, "a long enough passphrase")
 	if err != nil || p.Repositories[0].SMBPassword != "pw" {
 		t.Errorf("round trip: %+v, %v", p, err)
+	}
+	// The repository ID goes in when it looks like one, never anything else
+	// an agent reported.
+	const id = "0123456789abcdef0123456789abcdef"
+	if got := accessRepo(tg, "pc1", "smb://bz@nas/backups/pc1", id).RepoID; got != id {
+		t.Errorf("repository ID %q", got)
+	}
+	if got := accessRepo(tg, "pc1", "smb://bz@nas/backups/pc1", "../../etc").RepoID; got != "" {
+		t.Errorf("invalid repository ID taken: %q", got)
+	}
+}
+
+func TestValidRepoID(t *testing.T) {
+	for id, want := range map[string]bool{
+		"0123456789abcdef0123456789abcdef":                                  true,
+		"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef":  true,
+		"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0": false,
+		"":                                 false,
+		"0123456789ABCDEF0123456789ABCDEF": false,
+		"0123 56789abcdef0123456789abcdef": false,
+		"../../etc":                        false,
+	} {
+		if got := validRepoID(id); got != want {
+			t.Errorf("validRepoID(%q) = %v", id, got)
+		}
 	}
 }

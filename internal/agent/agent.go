@@ -520,6 +520,7 @@ func (a *Agent) Run(ctx context.Context) {
 func (a *Agent) execute(ctx context.Context, run api.Run) {
 	ctx = withRunID(ctx, run.ID)
 	ctx = leftover.WithRun(ctx, run.ID) // what the run creates on a hypervisor is recorded with it
+	ctx, repoID := withRepoIDSlot(ctx, run.Repository.URL)
 	a.log.Info("run started", "run", run.ID, "kind", run.Kind, "job", run.JobName)
 	if run.ForeignCapped {
 		// The console named only the newest imported backups (X7).
@@ -676,6 +677,9 @@ func (a *Agent) execute(ctx context.Context, run api.Run) {
 	}
 	if backupKind(run.Kind) && (res.Status == api.StatusSuccess || res.Status == api.StatusWarning) {
 		noteLocalTarget(&res, run.Repository.URL)
+	}
+	if res.RepoID == "" {
+		res.RepoID = repoID.get()
 	}
 	// The agent's own context ends when the service stops (shutdown,
 	// reboot, update): say so instead of a bare "context canceled".
@@ -865,6 +869,7 @@ func (a *Agent) openRepo(ctx context.Context, rs api.Repository, create bool) (*
 	if err := r.SetDiskReaders(rs.DiskReaders); err != nil {
 		a.log.Warn("disk areas read at once ignored", "err", err)
 	}
+	noteRepoID(ctx, rs.URL, r.Config().ID)
 	return r, func() { _ = r.Close(); cleanup() }, nil
 }
 

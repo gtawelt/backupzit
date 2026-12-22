@@ -44,6 +44,11 @@ type recoveryRepo struct {
 	URL        string
 	Hostname   string
 	Last       time.Time
+	// RepoID is the repository ID the newest of these runs reported ("" for
+	// older agents). Only the newest counts: a repository made anew at the
+	// same place has another ID, and an old one in the package would make
+	// the recovery refuse the right repository.
+	RepoID string
 }
 
 // Key identifies the repository in the form.
@@ -52,7 +57,8 @@ func (r recoveryRepo) Key() string { return strconv.FormatInt(r.TargetID, 10) + 
 // recoveryRepos lists the repositories that hold disk images or virtual
 // machines, newest backup first per computer.
 func (s *Store) recoveryRepos(ctx context.Context) ([]recoveryRepo, error) {
-	rows, err := s.db.Query(ctx, `SELECT r.target_id, t.name, r.repo_url, COALESCE(a.hostname, ''), max(r.finished_at)
+	rows, err := s.db.Query(ctx, `SELECT r.target_id, t.name, r.repo_url, COALESCE(a.hostname, ''), max(r.finished_at),
+		(array_agg(r.repo_id ORDER BY r.finished_at DESC NULLS LAST, r.id DESC))[1]
 		FROM runs r JOIN storage_targets t ON t.id=r.target_id LEFT JOIN agents a ON a.id=r.agent_id
 		WHERE r.repo_url<>'' AND r.kind IN ('image-backup','vm-backup','system-backup')
 		  AND r.status IN ('success','warning') AND r.snapshot_id<>'' AND NOT r.expired
@@ -64,12 +70,27 @@ func (s *Store) recoveryRepos(ctx context.Context) ([]recoveryRepo, error) {
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (recoveryRepo, error) {
 		var x recoveryRepo
 		var last *time.Time
-		err := r.Scan(&x.TargetID, &x.TargetName, &x.URL, &x.Hostname, &last)
+		err := r.Scan(&x.TargetID, &x.TargetName, &x.URL, &x.Hostname, &last, &x.RepoID)
 		if last != nil {
 			x.Last = *last
 		}
 		return x, err
 	})
+}
+
+// validRepoID reports whether id looks like a repository ID: lower-case
+// hex, 32 digits for repositories BackupZit makes, up to 64 for imported
+// ones. An agent's report is not trusted beyond that.
+func validRepoID(id string) bool {
+	if id == "" || len(id) > 64 {
+		return false
+	}
+	for _, c := range id {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 // credentialsFingerprint changes whenever anything needed to open the
@@ -147,11 +168,16 @@ func (s *Store) loadAccessRecords(ctx context.Context) ([]accessRecord, error) {
 	return records, nil
 }
 
-// accessRepo turns a repository on a target into an access package entry.
-func accessRepo(t Target, name, url string) accesspkg.AccessRepo {
+// accessRepo turns a repository on a target into an access package entry;
+// id is the repository's ID when the console knows it (validRepoID), so
+// the recovery refuses another repository at the same place.
+func accessRepo(t Target, name, url, id string) accesspkg.AccessRepo {
 	r := targetRepository(t, url)
+	if !validRepoID(id) {
+		id = ""
+	}
 	return accesspkg.AccessRepo{
-		Name: name, Location: r.URL, Password: r.Password,
+		Name: name, Location: r.URL, Password: r.Password, RepoID: id,
 		SFTPPassword: r.SFTPPassword, SFTPKey: r.SFTPKey, SFTPHostKey: r.SFTPHostKey,
 		S3AccessKey: r.S3AccessKey, S3SecretKey: r.S3SecretKey, S3Region: r.S3Region,
 		SMBPassword: r.SMBPassword, SMBDomain: r.SMBDomain, AzureKey: r.AzureKey, AzureSAS: r.AzureSAS,
@@ -288,7 +314,7 @@ func (s *Server) handleAccessPackage(w http.ResponseWriter, r *http.Request, use
 		if name == "" {
 			name = x.URL
 		}
-		pkg.Repositories = append(pkg.Repositories, accessRepo(t, name+" – "+t.Name, x.URL))
+		pkg.Repositories = append(pkg.Repositories, accessRepo(t, name+" – "+t.Name, x.URL, x.RepoID))
 		rec.Targets[t.ID] = credentialsFingerprint(t)
 	}
 	if len(pkg.Repositories) == 0 {

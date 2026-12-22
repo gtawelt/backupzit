@@ -675,6 +675,10 @@ type RunResult struct {
 	// RepoURL is the actual repository location when the run was given a
 	// pattern (rotating USB disks: the label of the disk used).
 	RepoURL string `json:"repo_url,omitempty"`
+	// RepoID is the ID of the repository the run opened (the "id" in its
+	// config; for rotating USB disks the one of the disk used). The console
+	// puts it into access packages. Older agents leave it empty.
+	RepoID string `json:"repo_id,omitempty"`
 	// Commands is the outcome and output of the commands the job runs
 	// before and after the backup.
 	Commands []CommandResult `json:"commands,omitempty"`

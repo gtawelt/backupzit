@@ -103,8 +103,23 @@ func TestAccessPackageCreate(t *testing.T) {
 	if _, err := e.store.EnrollAgent(ctx, api.EnrollRequest{Token: token, Hostname: "pc1", OS: "windows", Arch: "amd64", Version: "test"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.pool.Exec(ctx, `INSERT INTO runs(agent_id, kind, trigger, status, repo_url, target_id, snapshot_id, started_at, finished_at)
-		SELECT id, 'image-backup', 'manual', 'success', $1, $2, 'abcd', now(), now() FROM agents LIMIT 1`, repoURL, tid); err != nil {
+	// An older backup went to a repository made anew since at the same
+	// place; the newest run reports the ID of today's repository through
+	// the agent's result, and only that one goes into the package.
+	const oldID, newID = "0123456789abcdef0123456789abcdef", "fedcba9876543210fedcba9876543210"
+	var agentID, runID int64
+	if err := e.pool.QueryRow(ctx, `SELECT id FROM agents LIMIT 1`).Scan(&agentID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.pool.Exec(ctx, `INSERT INTO runs(agent_id, kind, trigger, status, repo_url, target_id, snapshot_id, started_at, finished_at, repo_id)
+		VALUES ($1, 'image-backup', 'manual', 'success', $2, $3, 'abcd', now()-interval '2 days', now()-interval '2 days', $4)`, agentID, repoURL, tid, oldID); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.pool.QueryRow(ctx, `INSERT INTO runs(agent_id, kind, trigger, status, repo_url, target_id, started_at)
+		VALUES ($1, 'image-backup', 'manual', 'running', $2, $3, now()) RETURNING id`, agentID, repoURL, tid).Scan(&runID); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.store.FinishRun(ctx, agentID, runID, api.RunResult{Status: api.StatusSuccess, SnapshotID: "abce", RepoID: newID}); err != nil {
 		t.Fatal(err)
 	}
 	admin := newClient(t, e)
@@ -163,6 +178,8 @@ func TestAccessPackageCreate(t *testing.T) {
 	}
 	if len(p.Repositories) != 1 || p.Repositories[0].Location != repoURL || p.Repositories[0].Password == "" {
 		t.Errorf("package %+v", p.Repositories)
+	} else if p.Repositories[0].RepoID != newID {
+		t.Errorf("package has repository ID %q, want the newest run's %q", p.Repositories[0].RepoID, newID)
 	}
 	if raw := rawAccessSetting(t, e); !strings.HasPrefix(raw, `"enc:v1:`) || strings.Contains(raw, "admin") {
 		t.Errorf("list stored in the clear: %s", raw)
