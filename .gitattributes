@@ -2,3 +2,6 @@
 # Repositories written by released versions: bytes must stay as they are.
 internal/e2e/testdata/compat/** -text
 *.cmd text eol=crlf
+# Merged by text, not by line (tools/i18n, needs merge.i18n.driver in the clone;
+# without it git merges them as any other file).
+internal/server/i18n/*.json merge=i18n

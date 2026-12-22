@@ -3061,6 +3061,7 @@
   "Create backup job from template (API)": "テンプレートからバックアップ ジョブを作成 (API)",
   "A template keeps this job's settings without its agent: storage, folders, schedule, retention and options, never commands. An API token that may create jobs makes jobs from templates only.": "テンプレートは、エージェントを除いたこのジョブの設定（ストレージ、フォルダー、スケジュール、保持、オプション）を保持します。コマンドは決して含みません。ジョブの作成を許可された API トークンは、テンプレートからのみジョブを作成します。",
   "a job with commands before or after the backup cannot be a template: jobs made from it through the API would run the commands on any agent; remove the commands first": "バックアップの前後にコマンドを実行するジョブはテンプレートにできません。API でそこから作成したジョブが、任意のエージェントでコマンドを実行してしまうためです。先にコマンドを削除してください",
+  "this restore point no longer exists: it was removed by the retention policy, deleted, or its storage target was removed": "この復元ポイントはもう存在しません: 保持ポリシーで削除されたか、削除されたか、ストレージ先が削除されました",
   "History retention": "履歴の保持",
   "Runs and audit log": "実行と監査ログ",
   "How long finished runs and audit log entries are kept. Older entries are deleted daily; 0 keeps everything.": "完了した実行と監査ログの項目を保持する期間。古い項目は毎日削除されます。0 はすべてを保持します。",

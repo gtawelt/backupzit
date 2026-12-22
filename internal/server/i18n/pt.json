@@ -3061,6 +3061,7 @@
   "Create backup job from template (API)": "Criar tarefa de backup a partir de modelo (API)",
   "A template keeps this job's settings without its agent: storage, folders, schedule, retention and options, never commands. An API token that may create jobs makes jobs from templates only.": "Um modelo guarda as configurações desta tarefa sem o seu agente: armazenamento, pastas, agendamento, retenção e opções, nunca comandos. Um token de API que pode criar tarefas só as cria a partir de modelos.",
   "a job with commands before or after the backup cannot be a template: jobs made from it through the API would run the commands on any agent; remove the commands first": "uma tarefa com comandos antes ou depois do backup não pode ser um modelo: tarefas criadas a partir dele pela API executariam os comandos em qualquer agente; remova primeiro os comandos",
+  "this restore point no longer exists: it was removed by the retention policy, deleted, or its storage target was removed": "este ponto de restauração não existe mais: foi removido pela política de retenção, excluído, ou o destino de armazenamento dele foi removido",
   "History retention": "Retenção do histórico",
   "Runs and audit log": "Execuções e registro de auditoria",
   "How long finished runs and audit log entries are kept. Older entries are deleted daily; 0 keeps everything.": "Por quanto tempo as execuções concluídas e as entradas do registro de auditoria são mantidas. As entradas mais antigas são excluídas diariamente; 0 mantém tudo.",
