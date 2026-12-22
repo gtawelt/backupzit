@@ -433,6 +433,16 @@ func TestJobTemplatesAPIReview(t *testing.T) {
 	if code, body := apiPost(t, e, tok, "/api/v1/jobs", req("web2 again")); code != 409 || !strings.Contains(body, `"job_id":`+itoa(got.JobID)) {
 		t.Errorf("409 without the existing job: %d %s", code, body)
 	}
+	// ... and has the fields of every error (openapi.json, Error) next to it.
+	_, body = apiPost(t, e, tok, "/api/v1/jobs", req("web2 again"))
+	var refused struct {
+		Error string `json:"error"`
+		Code  string `json:"code"`
+		JobID int64  `json:"job_id"`
+	}
+	if err := json.Unmarshal([]byte(body), &refused); err != nil || refused.Error == "" || refused.Code == "" || refused.JobID != got.JobID {
+		t.Errorf("409 needs error, code and job_id: %s (%v)", body, err)
+	}
 
 	// Approved after the owner must use 2FA but has not set it up: the
 	// approval fails and creates nothing, as the API refuses the token now.

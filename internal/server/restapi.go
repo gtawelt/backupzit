@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"strconv"
 	"strings"
@@ -216,8 +217,9 @@ func (s *Server) api(perm Perm, h apiHandler) http.HandlerFunc {
 			var ae apiError
 			switch {
 			case errors.As(err, &ae) && ae.extra != nil:
-				out := map[string]any{"error": ae.msg}
-				for k, v := range ae.extra {
+				// The fields of every error (error, code) stay as they are.
+				out := maps.Clone(ae.extra)
+				for k, v := range apierr.Body(ae.code, ae.msg) {
 					out[k] = v
 				}
 				writeJSON(w, ae.code, out)
