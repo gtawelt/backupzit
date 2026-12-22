@@ -100,8 +100,13 @@ func BenchmarkRunRestore(b *testing.B) {
 		b.StopTimer()
 		dst := b.TempDir()
 		b.StartTimer()
-		if _, err := restorer.Run(context.Background(), r, sn, restorer.Options{Target: dst}); err != nil {
+		st, err := restorer.Run(context.Background(), r, sn, restorer.Options{Target: dst})
+		if err != nil {
 			b.Fatal(err)
+		}
+		// A restore that skipped files is not a fast restore.
+		if len(st.Errors) > 0 {
+			b.Fatal(st.Errors)
 		}
 	}
 }
