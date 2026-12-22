@@ -18,47 +18,6 @@ import (
 	"github.com/max-zit/backupzit/internal/restorer"
 )
 
-// RestoreOptions control a system restore.
-type RestoreOptions struct {
-	// Target is the disk to overwrite: a block device (/dev/sdb), a logical
-	// volume or a disk image file. Everything on it is lost.
-	Target string
-	// Disk selects the source disk by name (default: the disk with /).
-	Disk string
-	// Disks restores further disks of the backup at the same time: source
-	// disk name (sdc) to its target. Disks of the backup restored neither
-	// here nor as Disk are left out: their file systems are not created,
-	// their files not restored, and their fstab entries get "nofail" so
-	// the system boots without them.
-	Disks map[string]string
-	// NewHardware adapts the restored system to a different machine: network
-	// settings bound to the old MAC addresses are changed to match any
-	// wired interface, and the initramfs of dracut systems is rebuilt.
-	NewHardware bool
-	// DisableAgent keeps the BackupZit agent of the restored system from
-	// starting with the identity of the original machine (for copies that
-	// run next to it); it can be enrolled as a new machine.
-	DisableAgent bool
-	// RebuildInitramfs regenerates the initramfs with all drivers (dracut
-	// --no-hostonly), needed when moving a RHEL-like system to different
-	// hardware.
-	RebuildInitramfs bool
-	Log              func(string)
-	Progress         func(path string, s *restorer.Stats)
-}
-
-// RestoreResult describes the restored system.
-type RestoreResult struct {
-	Target      string   `json:"target"`
-	Partitions  int      `json:"partitions"`
-	FileSystems []string `json:"file_systems"`
-	Files       uint64   `json:"files"`
-	Bytes       uint64   `json:"bytes"`
-	Boot        string   `json:"boot"`
-	Notes       []string `json:"notes,omitempty"`
-	Errors      []string `json:"errors,omitempty"`
-}
-
 type restoreJob struct {
 	ctx    context.Context
 	r      *repo.Repository
@@ -751,11 +710,11 @@ func (j *restoreJob) files() error {
 	st, err := restorer.Run(j.ctx, j.r, j.sn, restorer.Options{Target: j.mnt, IncludeComps: inc, ExcludeBelow: exc, Progress: j.opts.Progress, CheckSpace: true})
 	if st != nil {
 		j.res.Files, j.res.Bytes = st.Files, st.Bytes
-		if len(st.Errors) > 20 {
-			j.res.Errors = append(st.Errors[:20], fmt.Sprintf("... and %d more", len(st.Errors)-20))
-		} else {
-			j.res.Errors = st.Errors
+		errs := systemPaths(j.mnt, st.Errors)
+		if len(errs) > 20 {
+			errs = append(errs[:20], fmt.Sprintf("... and %d more", len(errs)-20))
 		}
+		j.res.Errors = errs
 	}
 	return err
 }
