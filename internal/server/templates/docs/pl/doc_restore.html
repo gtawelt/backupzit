@@ -142,6 +142,7 @@ set BACKUPZIT_SFTP_HOSTKEY=SHA256:...      (the SFTP host key, on the recovery s
 backupzit-agent snapshots --repo sftp://backup@nas:22/backups/pc1_1a2b3c4d
 backupzit-agent restore   --repo sftp://backup@nas:22/backups/pc1_1a2b3c4d --target D:\Restore latest</pre>
 <p><code>latest</code> to najnowsza kopia dowolnego zadania tego komputera; aby przywrócić konkretne zadanie, użyj ID migawki z <code>snapshots</code>. Zobacz <a href="/docs/cli">Dokumentacja wiersza poleceń</a>.</p>
+<p>Całą maszynę przywraca się bez konsoli z <a href="#recovery-iso">ISO odzyskiwania Windows</a> lub <a href="/docs/linux-system#without-console">ISO odzyskiwania Linuksa</a>: oba otwierają magazyn za pomocą pakietu dostępu lub samego arkusza odzyskiwania.</p>
 
 <h2>Automatyczne testy przywracania</h2>
 <p>BackupZit regularnie sprawdza Twoje kopie bez Twojego udziału: co tydzień (do ustawienia w <a href="/settings/tests">Ustawienia → Testy przywracania</a>) agent każdego zadania przywraca <b>losową próbkę plików</b> z najnowszej kopii do folderu tymczasowego, weryfikuje każdy bajt z zapisanymi sumami kontrolnymi i ponownie go usuwa. W przypadku obrazów dysków odczytywane i weryfikowane są losowe bloki. Sprawdza to cały łańcuch — dostęp do magazynu, dane dostępu, klucz szyfrowania i integralność danych.</p>

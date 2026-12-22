@@ -29,11 +29,13 @@
 <p>还原到 Linux 代理的空磁盘，例如第二块磁盘（<code>/dev/sdb</code>），或还原到新机器本身（裸机）：</p>
 <ol>
   <li>在 <a href="/recovery">恢复</a> 页面下载 <b>Linux 恢复 ISO</b> 并创建恢复代码。将 ISO 写入 U 盘（Rufus、balenaEtcher）或挂载到虚拟机。它可在 BIOS 和 UEFI 机器上启动。</li>
-  <li>从它启动机器。恢复系统会启动代理，代理使用另一个 U 盘或磁盘上的 <code>backupzit/recovery.json</code> 连接控制台，或者询问服务器地址和恢复代码。</li>
+  <li>从它启动机器。恢复系统会先提供<a href="#without-console">无需控制台的还原</a>；结束后输入 <code>console</code> 启动代理，代理使用另一个 U 盘或磁盘上的 <code>backupzit/recovery.json</code> 连接控制台，或者询问服务器地址和恢复代码。</li>
   <li>机器会显示为 <span class="badge">恢复</span> 代理。在系统备份的运行中选择 <b>到磁盘</b>、该代理及其磁盘（通常是 <code>/dev/sda</code>、<code>/dev/nvme0n1</code> 或 <code>/dev/vda</code>）。</li>
 </ol>
 <p>任何 Linux Live 系统也可以：在其中用 <code>sudo backupzit-agent recovery --server https://console:8443 --token CODE</code> 启动代理；缺少所需工具（gdisk、LVM、mkfs）时会给出名称。如果机器不是原机器，请勾选 <b>不同硬件</b>。</p>
 <p>目标磁盘可以比原磁盘大或小：最后一个分区会扩展以填满磁盘，或在数据能放下的前提下缩小。文件系统 UUID 和分区 ID 保持不变，因此 <code>/etc/fstab</code> 和引导加载程序无需修改。对于 UEFI 系统，引导加载程序还会安装到可移动介质路径 <code>\EFI\BOOT\BOOTX64.EFI</code>，任何 UEFI 固件都可在没有引导项的情况下启动它。类 RHEL 系统（dracut）迁移到不同硬件时会获得包含所有驱动程序的新 initramfs。</p>
+<h3 id="without-console">无需控制台</h3>
+<p>即使控制台丢失或无法访问，Linux 恢复 ISO 也能还原系统备份：它自己读取存储库。启动时它会查找<b>访问包</b>（任意 U 盘或磁盘上的 <code>backupzit/*.bzaccess</code>，在<a href="/recovery">恢复</a>页面创建）并询问其密码短语。没有访问包时，有存储的<b>恢复单</b>就够了：选择在已连接磁盘上找到的某个存储库，或输入位置 (<code>smb://</code>, <code>sftp://</code>, <code>s3://</code>, <code>azure://</code>, <code>hardened://</code>)，然后输入存储帐户和恢复密钥。SFTP 服务器或加固存储库会显示其密钥：请与恢复单比较后输入 <code>yes</code>。存有存储库的磁盘保持只读挂载，绝不会作为目标提供。程序显示最新的系统备份和空磁盘，只有在输入 <code>ERASE</code> 之后才会擦除所选磁盘。有文件未能还原的还原会在重启之前报告为不完整。文本使用构建 ISO 时的语言，或启动项中 <code>backupzit.lang=zh</code> 设置的语言（文本控制台无法显示中文，因此为英文）。在询问位置时只按 Enter 会结束程序；之后输入 <code>console</code> 可连接到控制台。如果网络没有 DHCP，请结束程序并输入 <code>network</code> 来设置固定 IP 地址、网关和 DNS 服务器。</p>
 
 <h2>命令行</h2>
 <pre>backupzit-agent system-backup  --repo ... [--exclude PATTERN]

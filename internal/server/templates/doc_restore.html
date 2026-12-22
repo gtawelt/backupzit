@@ -142,6 +142,7 @@ set BACKUPZIT_SFTP_HOSTKEY=SHA256:...      (the SFTP host key, on the recovery s
 backupzit-agent snapshots --repo sftp://backup@nas:22/backups/pc1_1a2b3c4d
 backupzit-agent restore   --repo sftp://backup@nas:22/backups/pc1_1a2b3c4d --target D:\Restore latest</pre>
 <p><code>latest</code> is the newest backup of any job of that computer; to restore a particular job, use a snapshot ID from <code>snapshots</code>. See <a href="/docs/cli">Command line reference</a>.</p>
+<p>A whole machine is restored without the console from the <a href="#recovery-iso">Windows recovery ISO</a> or the <a href="/docs/linux-system#without-console">Linux recovery ISO</a>: both open the storage with an access package or with the recovery sheet alone.</p>
 
 <h2>Automatic restore tests</h2>
 <p>BackupZit proves your backups regularly without you doing anything: weekly (configurable under <a href="/settings/tests">Settings → Restore tests</a>) the agent of each job restores a <b>random sample of files</b> from the newest backup into a temporary folder, verifies every byte against the stored checksums and deletes it again. For disk images, random blocks are read and verified. This exercises the whole chain — storage access, credentials, encryption key and data integrity.</p>

@@ -142,6 +142,7 @@ set BACKUPZIT_SFTP_HOSTKEY=SHA256:...      (the SFTP host key, on the recovery s
 backupzit-agent snapshots --repo sftp://backup@nas:22/backups/pc1_1a2b3c4d
 backupzit-agent restore   --repo sftp://backup@nas:22/backups/pc1_1a2b3c4d --target D:\Restore latest</pre>
 <p><code>latest</code> はそのコンピューターのいずれかのジョブの最新バックアップです。特定のジョブを復元するには、<code>snapshots</code> で表示されるスナップショット ID を使います。<a href="/docs/cli">コマンドライン リファレンス</a>を参照してください。</p>
+<p>マシン全体は、コンソールなしで <a href="#recovery-iso">Windows リカバリー ISO</a> または <a href="/docs/linux-system#without-console">Linux リカバリー ISO</a> から復元できます。どちらもアクセスパッケージ、または復旧シートだけでストレージを開きます。</p>
 
 <h2>自動復元テスト</h2>
 <p>BackupZit は、何もしなくてもバックアップを定期的に検証します。毎週（<a href="/settings/tests">設定 → 復元テスト</a>で変更可能）、各ジョブのエージェントが最新のバックアップから<b>ランダムなファイルのサンプル</b>を一時フォルダーに復元し、保存されたチェックサムとすべてのバイトを照合してから削除します。ディスク イメージの場合はランダムなブロックを読み取って検証します。これにより、ストレージへのアクセス、資格情報、暗号化キー、データの整合性というチェーン全体が検証されます。</p>

@@ -142,6 +142,7 @@ set BACKUPZIT_SFTP_HOSTKEY=SHA256:...      (the SFTP host key, on the recovery s
 backupzit-agent snapshots --repo sftp://backup@nas:22/backups/pc1_1a2b3c4d
 backupzit-agent restore   --repo sftp://backup@nas:22/backups/pc1_1a2b3c4d --target D:\Restore latest</pre>
 <p><code>latest</code>, o bilgisayarın herhangi bir işinin en yeni yedeğidir; belirli bir işi geri yüklemek için <code>snapshots</code> çıktısındaki bir anlık görüntü kimliğini kullanın. Bkz. <a href="/docs/cli">Komut satırı başvurusu</a>.</p>
+<p>Bir makinenin tamamı konsol olmadan <a href="#recovery-iso">Windows kurtarma ISO'su</a> veya <a href="/docs/linux-system#without-console">Linux kurtarma ISO'su</a> ile geri yüklenir: ikisi de depolamayı bir erişim paketiyle ya da yalnızca kurtarma sayfasıyla açar.</p>
 
 <h2>Otomatik geri yükleme testleri</h2>
 <p>BackupZit, siz hiçbir şey yapmadan yedeklerinizi düzenli olarak sınar: haftalık olarak (<a href="/settings/tests">Ayarlar → Geri yükleme testleri</a> altında yapılandırılabilir) her işin aracısı en yeni yedekten <b>rastgele bir dosya örneğini</b> geçici bir klasöre geri yükler, her baytı saklanan sağlama toplamlarına göre doğrular ve yeniden siler. Disk görüntülerinde rastgele bloklar okunup doğrulanır. Böylece tüm zincir sınanır — depolama erişimi, kimlik bilgileri, şifreleme anahtarı ve veri bütünlüğü.</p>

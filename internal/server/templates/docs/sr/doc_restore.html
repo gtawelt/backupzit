@@ -142,6 +142,7 @@ set BACKUPZIT_SFTP_HOSTKEY=SHA256:...      (ključ SFTP hosta, na listu za opora
 backupzit-agent snapshots --repo sftp://backup@nas:22/backups/pc1_1a2b3c4d
 backupzit-agent restore   --repo sftp://backup@nas:22/backups/pc1_1a2b3c4d --target D:\Restore latest</pre>
 <p><code>latest</code> je najnoviji bekap bilo kog posla tog računara; da biste vratili određeni posao, koristite ID snimka iz <code>snapshots</code>. Vidi <a href="/docs/cli">Komandna linija</a>.</p>
+<p>Cela mašina se bez konzole vraća sa <a href="#recovery-iso">Windows ISO za oporavak</a> ili <a href="/docs/linux-system#without-console">Linux ISO za oporavak</a>: oba otvaraju skladište sa paketom za pristup ili samo sa listom za oporavak.</p>
 
 <h2>Automatski testovi vraćanja</h2>
 <p>BackupZit redovno dokazuje vaše bekape bez ikakvog vašeg rada: jednom nedeljno (podešava se u <a href="/settings/tests">Podešavanja → Testovi vraćanja</a>) agent svakog posla vraća <b>nasumični uzorak fajlova</b> iz najnovijeg bekapa u privremeni folder, proverava svaki bajt u odnosu na sačuvane kontrolne zbirove i ponovo ga briše. Za slike diskova čitaju se i proveravaju nasumični blokovi. Tako se proverava ceo lanac — pristup skladištu, pristupni podaci, ključ za šifrovanje i ispravnost podataka.</p>

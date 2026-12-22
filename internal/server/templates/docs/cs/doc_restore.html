@@ -142,6 +142,7 @@ set BACKUPZIT_SFTP_HOSTKEY=SHA256:...      (the SFTP host key, on the recovery s
 backupzit-agent snapshots --repo sftp://backup@nas:22/backups/pc1_1a2b3c4d
 backupzit-agent restore   --repo sftp://backup@nas:22/backups/pc1_1a2b3c4d --target D:\Restore latest</pre>
 <p><code>latest</code> je nejnovější záloha kterékoli úlohy daného počítače; chcete-li obnovit konkrétní úlohu, použijte ID snímku z <code>snapshots</code>. Viz <a href="/docs/cli">Referenční příručka příkazového řádku</a>.</p>
+<p>Celý počítač se bez konzole obnoví z <a href="#recovery-iso">obnovovacího ISO pro Windows</a> nebo <a href="/docs/linux-system#without-console">obnovovacího ISO pro Linux</a>: obě otevřou úložiště pomocí přístupového balíčku nebo jen s listem pro obnovu.</p>
 
 <h2>Automatické testy obnovy</h2>
 <p>BackupZit vaše zálohy pravidelně prověřuje, aniž byste museli cokoli dělat: jednou týdně (nastavitelné v <a href="/settings/tests">Nastavení → Testy obnovy</a>) agent každé úlohy obnoví <b>náhodný vzorek souborů</b> z nejnovější zálohy do dočasné složky, ověří každý bajt proti uloženým kontrolním součtům a zase jej smaže. U obrazů disků se čtou a ověřují náhodné bloky. Prověří se tak celý řetězec — přístup k úložišti, přihlašovací údaje, šifrovací klíč i integrita dat.</p>
