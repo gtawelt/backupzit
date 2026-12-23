@@ -7,3 +7,5 @@ BenchmarkIndexLookup 1165
 BenchmarkBlobWriter/compressible/workers=4 196498043
 BenchmarkBlobWriter/incompressible/workers=4 100017747
 BenchmarkRestoreSmallFiles/one-folder 154189220
+BenchmarkRunRestore 171127610
+BenchmarkRunCheckData 135647149
