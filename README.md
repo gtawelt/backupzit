@@ -619,7 +619,7 @@ go run ./tools/release sign -key release.key -version X.Y.Z -dir <release folder
 programs are signed ad hoc, and macOS drops their Full Disk Access after each update. To sign
 with an Apple Developer ID, set `BACKUPZIT_MAC_APP_IDENTITY` ("Developer ID Application: ...")
 and `BACKUPZIT_MAC_INSTALLER_IDENTITY` ("Developer ID Installer: ..."), and to notarize,
-`BACKUPZIT_MAC_NOTARY_PROFILE` (a keychain profile of `xcrun notarytool`), as
+`BACKUPZIT_MAC_NOTARY_PROFILE` (a keychain profile of `xcrun notarytool`; `BACKUPZIT_MAC_NOTARY_KEYCHAIN` names its keychain), as
 `BACKUPZIT_SIGN_THUMBPRINT` does for the MSI. `tools/release` puts the package in the signed
 lists, and CI builds and tests on macOS too. `BACKUPZIT_REPORT_OS` overrides the system a macOS agent
 reports to the console (a development aid, ignored on Windows and Linux).
