@@ -60,4 +60,7 @@ func TestConsoleHasKeyboardEntryAndMotionPreference(t *testing.T) {
 	if !strings.Contains(string(css), "prefers-reduced-motion: reduce") {
 		t.Error("style.css has no reduced-motion rule")
 	}
+	if !strings.Contains(string(css), "button, .btn, summary, .calday .ev { min-height: var(--bz-target); }") {
+		t.Error("style.css has no smallest height of what can be clicked (WCAG 2.2, 2.5.8)")
+	}
 }

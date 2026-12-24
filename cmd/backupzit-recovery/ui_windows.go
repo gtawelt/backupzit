@@ -11,6 +11,7 @@ import (
 	"github.com/lxn/walk"
 	dcl "github.com/lxn/walk/declarative"
 
+	"github.com/max-zit/backupzit/internal/design"
 	"github.com/max-zit/backupzit/internal/imaging"
 	"github.com/max-zit/backupzit/internal/repo"
 )
@@ -158,12 +159,12 @@ func browseFolder(owner walk.Form, title string) string {
 var (
 	// White labels read on these at 5:1 or more; empty and faded parts get
 	// dark labels.
-	colPartEFI      = walk.RGB(0x1D, 0x4E, 0xD8)
-	colPartMSR      = walk.RGB(0x4B, 0x55, 0x63)
-	colPartRecovery = walk.RGB(0xB4, 0x53, 0x09)
-	colPartData     = walk.RGB(0x15, 0x80, 0x3D)
-	colPartEmpty    = walk.RGB(0xCB, 0xD5, 0xE1)
-	colPartFaded    = walk.RGB(0xE2, 0xE8, 0xF0)
+	colPartEFI      = rgb(design.Light.Info)
+	colPartMSR      = rgb(design.Light.Muted)
+	colPartRecovery = rgb(design.Light.Warn)
+	colPartData     = rgb(design.Light.Ok)
+	colPartEmpty    = rgb(design.Light.Line2)
+	colPartFaded    = rgb(design.Light.Line)
 )
 
 // partColor picks a color by the kind of partition.

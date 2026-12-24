@@ -9,6 +9,8 @@ import (
 	"unicode"
 
 	"github.com/go-pdf/fpdf"
+
+	"github.com/max-zit/backupzit/internal/design"
 )
 
 // PDF reports: the report of a period as a printable A4 document for a
@@ -20,17 +22,19 @@ import (
 //go:embed fonts/DejaVuSans.ttf fonts/DejaVuSans-Bold.ttf fonts/DroidSansFallbackFull.ttf
 var pdfFonts embed.FS
 
-// Colors of the PDF (RGB).
+// Colors of the PDF: the light theme of the console.
 var (
-	pdfAccent = [3]int{79, 70, 229}
-	pdfText   = [3]int{15, 23, 42}
-	pdfMuted  = [3]int{100, 116, 139}
-	pdfLine   = [3]int{226, 232, 240}
-	pdfZebra  = [3]int{248, 250, 252}
-	pdfOK     = [3]int{22, 163, 74}
-	pdfWarn   = [3]int{217, 119, 6}
-	pdfBad    = [3]int{220, 38, 38}
+	pdfAccent = pdfRGB(design.Light.Accent)
+	pdfText   = pdfRGB(design.Light.Text)
+	pdfMuted  = pdfRGB(design.Light.Muted)
+	pdfLine   = pdfRGB(design.Light.Line)
+	pdfZebra  = pdfRGB(design.Light.Panel2)
+	pdfOK     = pdfRGB(design.Light.Ok)
+	pdfWarn   = pdfRGB(design.Light.Warn)
+	pdfBad    = pdfRGB(design.Light.Bad)
 )
+
+func pdfRGB(c design.Color) [3]int { return [3]int{int(c.R), int(c.G), int(c.B)} }
 
 // pdfWriter writes text in runs of one font: CJK characters in the CJK
 // font, everything else in DejaVu.

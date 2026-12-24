@@ -1,35 +1,72 @@
 # BackupZit Designsystem
 
-Dieses Dokument beschreibt die gemeinsamen Regeln der Web-Konsole. Es führt
-keine zweite Stilbibliothek ein: die zentrale Quelle bleibt
-`internal/server/static/style.css`, die Templates bleiben servergerendert.
+Dieses Dokument beschreibt die gemeinsamen Regeln aller Oberflächen: der
+Web-Konsole, des Tray-Fensters, des Windows-Recovery-Programms und des
+PDF-Berichts. Farben, Schatten und Größen kommen aus einer Quelle,
+`internal/design/tokens.json`. Die Regeln der Konsole stehen in
+`internal/server/static/style.css`; die Templates bleiben servergerendert.
+
+## Eine Quelle für alle Oberflächen
+
+`tokens.json` folgt dem Format der Design Tokens Community Group (2025.10).
+Bei einer Farbe wird `hex` geändert; die Komponenten daneben rechnet das
+Werkzeug nach. Danach:
+
+```
+go run ./tools/tokens
+```
+
+| Oberfläche | Erzeugt wird | Themen |
+|---|---|---|
+| Konsole | Block `tokens:begin … tokens:end` in `style.css` | hell, dunkel |
+| Tray-Fenster | derselbe Block in `cmd/backupzit-tray/ui.html`, nur verwendete Tokens | hell, dunkel (nach System) |
+| Windows-Recovery | `internal/design/tokens_gen.go`, benutzt in `theme_windows.go` | hell |
+| PDF-Bericht | `internal/design/tokens_gen.go`, benutzt in `reportpdf.go` | hell |
+
+Das Erzeugte wird eingecheckt und nie von Hand geändert.
+`TestGeneratedFilesAreCurrent` schlägt an, wenn der Lauf vergessen wurde.
 
 ## Farben und Themen
 
-`--bz-*` sind die kanonischen Tokens. Die bisherigen Namen wie `--bg`,
-`--panel` und `--ok` sind Übergangs-Aliase darauf. Neue Regeln verwenden
-`--bz-*` oder einen vorhandenen semantischen Alias, keine hexadezimalen Farben
-für Zustände.
+`--bz-*` sind die kanonischen Tokens. Die kurzen Namen wie `--bg`, `--panel`
+und `--ok` sind dauerhafte Aliase darauf; die meisten Regeln verwenden sie.
+Neue Regeln verwenden einen der beiden Namen, keine hexadezimalen Farben.
 
 | Zweck | Tokens |
 |---|---|
 | Flächen | `--bz-bg`, `--bz-panel`, `--bz-panel-2` |
-| Text und Linien | `--bz-text`, `--bz-muted`, `--bz-line`, `--bz-line-2` |
+| Text | `--bz-text`, `--bz-muted` |
+| Zierlinien (ohne Kontrastvorgabe) | `--bz-line`, `--bz-line-2` |
+| Rahmen von Feldern, Schaltflächen und Kacheln | `--bz-edge` |
 | Akzent und Fokus | `--bz-accent`, `--bz-accent-hover`, `--bz-accent-soft`, `--bz-accent-text` |
-| Navigation | `--bz-side`, `--bz-side-text`, `--bz-side-muted`, `--bz-side-hover`, `--bz-side-on` |
+| Navigation | `--bz-side`, `--bz-side-text`, `--bz-side-muted`, `--bz-side-hover`, `--bz-side-on`, `--bz-side-focus` |
 | Status | `--bz-ok`, `--bz-warn`, `--bz-bad`, `--bz-info` mit jeweiligem `*-bg` |
 | Rollen | `--bz-role-admin-fg`, `--bz-role-admin-bg` |
 
 Light ist das Fundament in `:root`. Dark überschreibt nur die `--bz-*`-Werte,
 einmal für die Systemeinstellung und einmal für die gespeicherte Auswahl.
-Beide Dark-Wege müssen dieselben Werte tragen; `TestConsoleTextTokensMeetWCAGAA`
-prüft das.
+Beide Blöcke erzeugt das Werkzeug aus denselben Werten.
 
-Textpaare erreichen mindestens 4.5:1. Zustände werden nie nur durch Farbe
+Text erreicht mindestens 4.5:1; Rahmen von Bedienelementen und der Fokus
+mindestens 3:1. `TestContrast` in `internal/design` prüft die verwendeten
+Paare für beide Themen, auch Hover-Zustände. Ein neues Paar wird dort
+eingetragen. Zustände werden nie nur durch Farbe
 übermittelt: Badges tragen Text und einen Punkt, Hinweise behalten ihre
 Überschrift. Die gedämpfte Textfarbe ist absichtlich dunkler beziehungsweise
 heller als reines Grau, damit sie auch auf `--bz-bg` und der Sidebar lesbar
 bleibt. Chartfarben sind dieselben Statusfarben wie im Rest der Oberfläche.
+
+## Größen
+
+Schriftgrößen und Abstände haben eine feste Skala: `--bz-fs-xs` bis
+`--bz-fs-2xl` und `--bz-space-1` bis `--bz-space-8`. Neue Regeln verwenden
+sie. Der Bestand an Sonderwerten bleibt vorerst, darf aber nur sinken:
+`TestNoNewValuesOutsideTheTokens` zählt Schriftgrößen außerhalb der Skala und
+feste Farben. Wer welche entfernt, senkt dort die Zahl.
+
+Was man anklickt, ist mindestens `--bz-target` (24 px) hoch. Ausgenommen sind
+Links im Fließtext und Links mit genug Abstand zum nächsten Ziel (WCAG 2.2,
+2.5.8).
 
 ## Komponenten
 
@@ -95,7 +132,9 @@ Umbruchregeln.
 
 `TestTemplateTextsAreTranslated`, `TestCatalogs` und
 `TestJavaScriptTextsHaveTranslationKeys` halten Texte und Kataloge
-beisammen. `TestConsoleTextTokensMeetWCAGAA` prüft die zentralen Kontraste.
+beisammen. `TestContrast` prüft die Kontraste aller Oberflächen.
 `TestConsoleHasKeyboardEntryAndMotionPreference` prüft Skip-Link,
-Navigation und Reduced Motion. Verhaltensnahe Seiten prüft weiterhin
-`TestUIWalk`.
+Navigation, Reduced Motion und die Mindesthöhe. Verhaltensnahe Seiten prüft
+`TestUIWalk` und dabei auf jeder Seite: Jedes Feld hat eine Beschriftung,
+jede Schaltfläche und jeder Link einen Namen, jede Tabelle Kopfzellen, und
+keine Überschriftenebene wird übersprungen.

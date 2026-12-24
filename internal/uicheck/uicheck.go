@@ -171,7 +171,8 @@ func text(n *html.Node) string {
 }
 
 // CheckPage checks one parsed page p: submit buttons outside every form,
-// duplicate ids, the fields of restore forms and template leftovers.
+// duplicate ids, the fields of restore forms, names for assistive technology
+// (checkAccess) and template leftovers.
 func CheckPage(r *Result, p string, doc *html.Node, body string) {
 	ids := map[string]int{}
 	forms := map[string]bool{}
@@ -212,6 +213,7 @@ func CheckPage(r *Result, p string, doc *html.Node, body string) {
 			}
 		}
 	})
+	checkAccess(r, p, doc)
 	for _, bad := range []string{"{{", "<no value>", "%!", "MISSING"} {
 		if i := strings.Index(body, bad); i >= 0 {
 			r.add("%s: template leftover %q near %q", p, bad, body[max(0, i-60):min(len(body), i+40)])
