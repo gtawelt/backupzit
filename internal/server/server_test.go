@@ -90,7 +90,7 @@ func setup(t testing.TB) *env {
 	}
 	srv.CertFingerprint = server.CertFingerprint(cert)
 	srv.PollInterval = 1
-	ts := httptest.NewUnstartedServer(srv.Handler())
+	ts := httptest.NewUnstartedServer(checkAPIContract(t, srv.Handler()))
 	ts.TLS = &tls.Config{Certificates: []tls.Certificate{cert}}
 	ts.StartTLS()
 	t.Cleanup(ts.Close)

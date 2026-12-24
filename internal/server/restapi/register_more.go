@@ -43,7 +43,7 @@ func registerMore(mux *http.ServeMux, d Deps) {
 		}
 		rid, err := d.Store.QueueAgentLog(r.Context(), a.ID)
 		if err != nil {
-			return nil, apiErr(http.StatusConflict, "%s", err.Error())
+			return nil, refused(http.StatusConflict, err)
 		}
 		d.Audit(r, "agent.log", "requested the log of %s", a.Hostname)
 		return map[string]int64{"run_id": rid}, nil
@@ -220,14 +220,14 @@ func registerRestore(mux *http.ServeMux, d Deps) {
 			}
 		}
 		if err := d.CheckConsole(r, id, paths); err != nil {
-			return nil, apiErr(http.StatusForbidden, "%s", err.Error())
+			return nil, refused(http.StatusForbidden, err)
 		}
 		rid, err := d.Store.QueueRestore(r.Context(), id, req.AgentID, req.Target, paths, req.Verify)
 		if err != nil {
 			if errors.Is(err, core.ErrNotFound) {
 				return nil, err
 			}
-			return nil, apiErr(http.StatusConflict, "%s", err.Error())
+			return nil, refused(http.StatusConflict, err)
 		}
 		where := req.Target
 		if req.Original {

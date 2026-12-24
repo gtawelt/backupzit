@@ -473,7 +473,7 @@ func (s *Server) apiJobCreate(r *http.Request, in *apiJobCreateBody) (map[string
 	// waits for approval.
 	j := t.job(agent.ID, in.Name)
 	if err := s.store.checkJob(ctx, &j); err != nil {
-		return nil, nil, apiErr(http.StatusBadRequest, "%s", err.Error())
+		return nil, nil, apiError{code: http.StatusBadRequest, msg: err.Error(), cause: err}
 	}
 	existing, err := s.store.templateJobID(ctx, agent.ID, t.ID)
 	if err != nil {

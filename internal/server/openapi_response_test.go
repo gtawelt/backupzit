@@ -12,16 +12,69 @@ import (
 type openAPIDoc struct {
 	Paths      map[string]map[string]openAPIOperation `json:"paths"`
 	Components struct {
-		Schemas map[string]any `json:"schemas"`
+		Schemas    map[string]any              `json:"schemas"`
+		Responses  map[string]openAPIResponse  `json:"responses"`
+		Parameters map[string]openAPIParameter `json:"parameters"`
 	} `json:"components"`
 }
 
+type openAPIParameter struct {
+	In, Name string
+	Schema   map[string]any
+	Ref      string `json:"$ref"`
+}
+
 type openAPIOperation struct {
-	Responses map[string]struct {
-		Content map[string]struct {
-			Schema any `json:"schema"`
-		} `json:"content"`
-	} `json:"responses"`
+	OperationID string
+	Description string
+	Parameters  []openAPIParameter
+	Responses   map[string]openAPIResponse
+}
+
+type openAPIResponse struct {
+	Ref     string `json:"$ref"`
+	Content map[string]struct {
+		Schema any `json:"schema"`
+	} `json:"content"`
+}
+
+// UnmarshalJSON resolves the references to shared responses and parameters.
+func (d *openAPIDoc) UnmarshalJSON(b []byte) error {
+	type plain openAPIDoc
+	if err := json.Unmarshal(b, (*plain)(d)); err != nil {
+		return err
+	}
+	for path, ops := range d.Paths {
+		for method, op := range ops {
+			for code, r := range op.Responses {
+				if r.Ref != "" {
+					x, ok := d.Components.Responses[strings.TrimPrefix(r.Ref, "#/components/responses/")]
+					if !ok {
+						return fmt.Errorf("%s %s: unresolved %s", method, path, r.Ref)
+					}
+					op.Responses[code] = x
+				}
+			}
+			for i, p := range op.Parameters {
+				if p.Ref != "" {
+					x, ok := d.Components.Parameters[strings.TrimPrefix(p.Ref, "#/components/parameters/")]
+					if !ok {
+						return fmt.Errorf("%s %s: unresolved %s", method, path, p.Ref)
+					}
+					op.Parameters[i] = x
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// typ is the parameter's type; a named schema counts as a string (enums).
+func (p openAPIParameter) typ() string {
+	if t, ok := p.Schema["type"].(string); ok {
+		return t
+	}
+	return "string"
 }
 
 func loadOpenAPI(t *testing.T) openAPIDoc {

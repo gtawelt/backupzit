@@ -32,10 +32,15 @@
   <tr><td><code>GET /api/v1/storage</code></td><td>查看者</td><td>每个存储目标的已用空间，已知时还有容量和可用空间、每日增长和预计用满的天数</td></tr>
   <tr><td><code>GET /api/v1/metrics</code></td><td>查看者</td><td>Prometheus 文本格式的指标（见下文）</td></tr>
   <tr><td><code>POST /api/v1/runs/{id}/restore</code></td><td>还原操作员</td><td>由代理恢复某次备份中的文件：请求体 <code>{"target": "D:/Restore"}</code> 或 <code>{"original": true}</code>，可选 <code>"paths"</code>、<code>"agent_id"</code> 和 <code>"verify": true</code>；返回 <code>{"run_id": 125}</code>。适用于文件、NAS 共享、Microsoft 365 和 Linux 系统作业的备份，文件、NAS、Microsoft 365 和 Linux 系统备份的副本，以及 Proxmox 容器的文件；Microsoft 365 和容器文件只能还原到文件夹。磁盘映像、虚拟机和数据库在控制台中还原（409）</td></tr>
+  <tr><td><code>GET /api/v1/restore-points?job=&amp;agent=&amp;limit=</code></td><td>还原操作员</td><td>可用于还原的备份，最新的在前：运行、作业、代理、存储目标、大小以及是否为副本</td></tr>
+  <tr><td><code>GET /api/v1/audit?user=&amp;action=&amp;from=&amp;to=&amp;limit=</code></td><td>管理员</td><td>审计日志，最新的在前，筛选条件与控制台页面相同</td></tr>
+  <tr><td><code>GET /api/v1/approvals</code></td><td>查看者</td><td>等待第二位用户处理的更改，不含所请求的值；只能在控制台中批准或拒绝</td></tr>
+  <tr><td><code>GET /api/v1/calendar?from=&amp;to=&amp;agent=</code></td><td>查看者</td><td>每天的备份作业和复制作业：已运行的以及计划将启动的；最多 42 天，不指定日期时为从今天起 31 天</td></tr>
   <tr><td><code>GET /api/v1/openapi.json</code></td><td>无需令牌</td><td>本 API 的 OpenAPI 3 规范，供工具和客户端生成器使用（也在仓库中：<code>internal/server/openapi.json</code>）</td></tr>
 </table>
 <p>时段：<code>today</code>、<code>yesterday</code>、<code>last7</code>、<code>last30</code>、<code>last90</code>、<code>thisweek</code>、<code>lastweek</code>、<code>thismonth</code>、<code>lastmonth</code>，或 <code>custom</code> 加 <code>from=2026-09-01&amp;to=2026-09-30</code>。不指定时段时，报告涵盖昨天。</p>
-<p>错误返回 <code>{"error": "..."}</code>，状态码为 400（请求有误）、401（令牌缺失、无效或已过期）、403（角色权限不足）、404（未找到）、409（当前无法执行：作业已在运行、代理版本过旧无法处理该请求，或已启用四眼审批）、429（该地址的失败令牌尝试过多；请等待封锁结束）或 500（内部错误；请查看控制台的日志）。</p>
+<p><b>长列表。</b><code>/runs</code>、<code>/restore-points</code>、<code>/audit</code> 最多返回 <code>limit</code> 条（默认 100，最多 1000）。如果还有更多，<code>Link</code> 标头会给出下一页（<code>rel="next"</code>）：请依次调用，直到响应中不再有该标头。新条目不会使页面错位。</p>
+<p>错误返回 <code>{"error": "..."}</code>，状态码为 400（请求有误）、401（令牌缺失、无效或已过期）、403（角色权限不足）、404（未找到）、409（当前无法执行：作业已在运行、代理版本过旧无法处理该请求，或已启用四眼审批）、429（该地址的失败令牌尝试过多；请等待封锁结束）或 500（内部错误；请查看控制台的日志）。每个错误还有固定的 <code>code</code>；文本可能会改变。使用标头 <code>Accept: application/problem+json</code> 时，错误以 RFC 9457 的标准格式返回。</p>
 
 <h2 id="templates">从模板创建作业</h2>
 <p>FullZit 等中央控制台可以通过 API 创建备份作业，但只能从管理员在控制台中保存的 <a href="/docs/jobs#templates">作业模板</a> 创建。调用方只选择模板、代理和作业名称，其他一概不能选：存储、来源、计划、保留、加密和选项都来自模板。因此，被盗的令牌无法让作业少备份、缩短备份的保留时间或把备份发往别处。模板从不包含备份前后的命令，因此被盗的令牌无法在它选择的代理上以 root 或 SYSTEM 身份运行命令。</p>

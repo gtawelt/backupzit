@@ -15,7 +15,7 @@ What the console protects, from whom, and what it does not promise. Practical ha
 | Boundary | Rule |
 |---|---|
 | Browser ↔ console | TLS; sessions; every POST must come from the console's own origin (CSRF); two-factor sign-in; sensitive actions ask for password or second factor again |
-| REST API ↔ console | Scoped API tokens, same permission checks as the web console; a token creates jobs from templates only while its owner is an administrator, checked again when a waiting request is approved |
+| REST API ↔ console | Scoped API tokens, same permission checks as the web console; a token creates jobs from templates only while its owner is an administrator, checked again when a waiting request is approved; the read endpoints need the role of their page (the audit log: administrator), open approvals leave out the requested values, and database errors never reach an answer |
 | Agent ↔ console | Enrollment code (single use, expires), then a pinned connection; the console never connects out to an agent |
 | Recovery medium ↔ storage | No console involved: the access package or the recovery sheet names the storage and its keys; a server key nobody pinned is trusted only after it was shown for comparison and confirmed (see below) |
 | Agent ↔ storage | Agents hold the storage credentials of their targets, never the console's other secrets |

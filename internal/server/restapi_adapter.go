@@ -101,10 +101,52 @@ func (b coreBackend) GetJob(ctx context.Context, id int64) (core.Job, error) {
 }
 
 func (b coreBackend) ListRuns(ctx context.Context, f core.RunFilter) ([]core.Run, error) {
-	list, err := b.s.store.ListRuns(ctx, RunFilter{JobID: f.JobID, AgentID: f.AgentID, Status: f.Status, Limit: f.Limit})
+	list, err := b.s.store.ListRuns(ctx, RunFilter{JobID: f.JobID, AgentID: f.AgentID, Status: f.Status, Limit: f.Limit, Before: f.Before})
 	out := make([]core.Run, len(list))
 	for i, r := range list {
 		out[i] = coreRun(r)
+	}
+	return out, err
+}
+
+func (b coreBackend) RestorePoints(ctx context.Context, f core.RestorePointFilter) ([]core.RestorePoint, error) {
+	list, err := b.s.store.restorePoints(ctx, f)
+	out := make([]core.RestorePoint, len(list))
+	for i, p := range list {
+		out[i] = core.RestorePoint{Run: coreRun(p.Run), TargetID: p.Run.TargetID, Target: p.Target, Size: p.Size, Copy: p.Copy}
+	}
+	return out, err
+}
+
+func (b coreBackend) Audit(ctx context.Context, f core.AuditFilter) ([]core.AuditEntry, error) {
+	list, err := b.s.store.ListAuditFiltered(ctx, auditFilter{User: f.User, Action: f.Action, Since: f.Since, Until: f.Until, Limit: f.Limit, Before: f.Before})
+	out := make([]core.AuditEntry, len(list))
+	for i, a := range list {
+		out[i] = core.AuditEntry{ID: a.ID, At: a.At, Username: a.Username, Action: a.Action, Detail: a.Detail, Remote: a.Remote}
+	}
+	return out, err
+}
+
+func (b coreBackend) OpenApprovals(ctx context.Context) ([]core.Approval, error) {
+	list, _, err := b.s.store.ListApprovals(ctx)
+	out := make([]core.Approval, len(list))
+	for i, a := range list {
+		out[i] = core.Approval{ID: a.ID, Action: a.Action, Title: a.Title(), ObjectID: a.ObjectID, ObjectName: a.ObjectName,
+			RequestedBy: a.RequestedBy, RequestedAt: a.RequestedAt, ExpiresAt: a.Expires()}
+	}
+	return out, err
+}
+
+func (b coreBackend) Calendar(ctx context.Context, from, until time.Time, agentID int64) ([]core.CalendarEntry, error) {
+	jobs, err := b.s.store.ListJobs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	list, err := b.s.calendarEntries(ctx, jobs, from, until, time.Now(), agentID)
+	out := make([]core.CalendarEntry, len(list))
+	for i, e := range list {
+		out[i] = core.CalendarEntry{Day: midnight(e.First), JobID: e.JobID, Job: e.JobName, Hostname: e.Hostname, JobKind: e.JobKind,
+			First: e.First, Last: e.Last, Count: e.Count, Planned: e.ToCome, Status: e.Status}
 	}
 	return out, err
 }
@@ -168,7 +210,7 @@ func (s *Server) restapiDeps() restapi.Deps {
 				if err != nil {
 					var re restapi.Error
 					if errors.As(err, &re) {
-						return nil, apiErr(re.Code, "%s", re.Msg)
+						return nil, apiError{code: re.Code, msg: re.Msg, cause: re.Cause}
 					}
 					return nil, err
 				}
@@ -213,7 +255,7 @@ func (s *Server) restapiDeps() restapi.Deps {
 		CanCommands: canCommands,
 		CancelRun: func(r *http.Request, id int64) (bool, bool, error) {
 			queued, err := s.cancelRun(r, id)
-			return queued, errors.Is(err, errNotCancellable), err
+			return queued, errors.Is(err, errNotCancellable) || errors.Is(err, errUpdateNotCancellable), err
 		},
 		Report: func(r *http.Request) (*core.Report, error) {
 			rep, err := s.reportFromRequest(r)

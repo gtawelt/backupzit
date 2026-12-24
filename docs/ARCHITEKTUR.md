@@ -73,8 +73,14 @@ Die Unschärfe sitzt in zwei Stellen:
 2. `cmd/backupzit-agent` enthält CLI-Befehle mit eigener Ablauflogik
    (z. B. Wiederherstellung, Prune), die nicht aus anderen Frontends nutzbar ist.
 
-Ziel: Web-Konsole und CLI nutzen dieselben Dienstfunktionen; die REST-API
-ist der einzige Weg der GUI zum Server. In kleinen, verhaltensneutralen
+Ziel: Web-Konsole, REST-API und CLI nutzen dieselben Dienstfunktionen.
+Web-Konsole und REST-API sind zwei gleichberechtigte Adapter über demselben
+Dienst-Kern: Die Web-Seiten gehen nicht über die REST-API, und keine von
+beiden enthält eigene Regeln. Was eine neue Leseschnittstelle liefert, kommt
+aus derselben Funktion wie die Web-Seite und verlangt dasselbe Recht
+(`TestAPIReadsLikeThePages`). Bewusst nicht in der REST-API: Zugangsdaten,
+Wiederherstellungsschlüssel, Benutzer, Einstellungen, das Löschen von Backups
+und das Entscheiden über Freigaben. In kleinen, verhaltensneutralen
 Schritten:
 
 1. Dieses Dokument und die Abhängigkeitsprüfung (erledigt in diesem Schritt).
@@ -176,8 +182,12 @@ Die begonnenen Schritte wurden verhaltensneutral fortgesetzt:
 - `internal/server/runs` besitzt Run-Inserts und die zentralen Statusübergänge
   (Abschluss, Abbruch, Probe-Claim, Timeout, Korrekturen). `internal/server/targets`
   besitzt das Target-Modell mit reinen Eigenschaften. `internal/apierr` liefert
-  stabile REST-Fehlercodes; OpenAPI-Schema-Prüfungen laufen gegen echte
-  GET-Antworten.
+  stabile REST-Fehlercodes und auf Wunsch des Aufrufers (`Accept`) die Form
+  nach RFC 9457; OpenAPI-Schema-Prüfungen laufen gegen echte GET-Antworten.
+  In den Tests steht `checkAPIContract` vor der Konsole: Ein Status oder
+  Fehlerkörper, den `openapi.json` nicht nennt, lässt den Test scheitern.
+  Listen blättern über einen Cursor aus Zeit und ID; die nächste Seite steht
+  im `Link`-Header, der Körper bleibt eine einfache Liste.
 
 Offen für die nächsten Scheiben bleiben: die weitere Zerlegung von Identitäts-,
 Flotten- und Storage-Datenzugriff aus `internal/server`, optional signierte Zugangspakete

@@ -11,7 +11,7 @@ import (
 	"github.com/max-zit/backupzit/internal/api"
 )
 
-type fakeBackend struct{}
+type fakeBackend struct{ Reader }
 
 func (fakeBackend) Summary(context.Context) (Summary, error)       { return Summary{}, nil }
 func (fakeBackend) ListAgents(context.Context) ([]Agent, error)    { return nil, nil }
