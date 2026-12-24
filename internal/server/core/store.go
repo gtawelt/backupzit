@@ -45,6 +45,7 @@ const (
 	PermJobs     = authz.PermJobs
 	PermAgents   = authz.PermAgents
 	PermSettings = authz.PermSettings
+	PermUsers    = authz.PermUsers
 )
 
 // JobCopy is the kind of a copy job (a copy of another job's backups).
@@ -280,6 +281,8 @@ type RunFilter struct {
 	AgentID int64
 	Status  string
 	Limit   int
+	// Before keeps what follows this entry in the list (nil: from the start).
+	Before *Cursor
 }
 
 // Report is the REST view of a report for a period.
@@ -364,6 +367,7 @@ type Backend interface {
 	QueueAgentLog(ctx context.Context, agentID int64) (int64, error)
 	AgentLog(ctx context.Context, runID int64) (string, error)
 	SetJobEnabled(ctx context.Context, id int64, enabled bool) error
+	Reader
 	QueueRestore(ctx context.Context, backupRunID, agentID int64, target string, includes []string, verify bool) (int64, error)
 }
 

@@ -1,12 +1,39 @@
 {
   "components": {
+    "headers": {
+      "NextPage": {
+        "description": "Only when the list goes on: the address of the next page, as in `</api/v1/runs?cursor=…>; rel=\"next\"` (RFC 8288)",
+        "schema": {
+          "type": "string"
+        }
+      }
+    },
     "parameters": {
+      "Cursor": {
+        "description": "The place to go on from: the cursor in the Link header of the page before, with the same filters. New entries do not move it.",
+        "in": "query",
+        "name": "cursor",
+        "schema": {
+          "type": "string"
+        }
+      },
       "ID": {
         "in": "path",
         "name": "id",
         "required": true,
         "schema": {
           "format": "int64",
+          "type": "integer"
+        }
+      },
+      "Limit": {
+        "description": "Newest entries to return; above 1000 returns 1000, below 1 or not a number is refused with 400",
+        "in": "query",
+        "name": "limit",
+        "schema": {
+          "default": 100,
+          "maximum": 1000,
+          "minimum": 1,
           "type": "integer"
         }
       }
@@ -18,6 +45,11 @@
             "schema": {
               "$ref": "#/components/schemas/Error"
             }
+          },
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
           }
         },
         "description": "Invalid request"
@@ -28,15 +60,33 @@
             "schema": {
               "$ref": "#/components/schemas/Error"
             }
+          },
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
           }
         },
-        "description": "Address blocked after failed sign-ins"
+        "description": "Address blocked after failed sign-ins",
+        "headers": {
+          "Retry-After": {
+            "description": "Seconds until the block ends",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        }
       },
       "Conflict": {
         "content": {
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/Error"
+            }
+          },
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
             }
           }
         },
@@ -61,11 +111,46 @@
         },
         "description": "Changed"
       },
+      "Forbidden": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          },
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        },
+        "description": "The token's role does not allow this, or its owner must set up two-factor authentication first"
+      },
+      "InternalError": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          },
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        },
+        "description": "Internal error; the console's log has the reason"
+      },
       "NotFound": {
         "content": {
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/Error"
+            }
+          },
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
             }
           }
         },
@@ -92,6 +177,11 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/Error"
+            }
+          },
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
             }
           }
         },
@@ -171,6 +261,151 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "Approval": {
+        "properties": {
+          "action": {
+            "description": "For example job.delete",
+            "type": "string"
+          },
+          "expires_at": {
+            "description": "When the request lapses",
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "object": {
+            "description": "Name of what is changed",
+            "type": "string"
+          },
+          "object_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "requested_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "requested_by": {
+            "type": "string"
+          },
+          "title": {
+            "description": "The action in words (English)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "action",
+          "title",
+          "object_id",
+          "object",
+          "requested_by",
+          "requested_at",
+          "expires_at"
+        ],
+        "type": "object"
+      },
+      "AuditEntry": {
+        "properties": {
+          "action": {
+            "description": "For example job.edit",
+            "type": "string"
+          },
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "remote": {
+            "description": "Address the action came from",
+            "type": "string"
+          },
+          "user": {
+            "description": "User name; for a token with the token's name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "at",
+          "user",
+          "action",
+          "detail",
+          "remote"
+        ],
+        "type": "object"
+      },
+      "CalendarEntry": {
+        "description": "One job on one day",
+        "properties": {
+          "agent": {
+            "type": "string"
+          },
+          "day": {
+            "description": "In the console's time zone",
+            "format": "date",
+            "type": "string"
+          },
+          "first": {
+            "description": "First start of the day",
+            "format": "date-time",
+            "type": "string"
+          },
+          "job": {
+            "type": "string"
+          },
+          "job_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "job_kind": {
+            "description": "Kind of the job",
+            "type": "string"
+          },
+          "last": {
+            "description": "Last start of the day",
+            "format": "date-time",
+            "type": "string"
+          },
+          "planned": {
+            "description": "Of these, the runs the schedule will still start",
+            "type": "integer"
+          },
+          "runs": {
+            "description": "All runs of the day, planned ones included",
+            "type": "integer"
+          },
+          "status": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RunStatus"
+              }
+            ],
+            "description": "Worst status of the runs that started; left out if none did"
+          }
+        },
+        "required": [
+          "day",
+          "job_id",
+          "job",
+          "job_kind",
+          "agent",
+          "first",
+          "last",
+          "runs",
+          "planned"
+        ],
         "type": "object"
       },
       "Error": {
@@ -353,6 +588,39 @@
         },
         "type": "object"
       },
+      "Problem": {
+        "description": "An error as RFC 9457 describes it, for clients that send `Accept: application/problem+json`. Some errors carry more fields, the same as in the other form.",
+        "properties": {
+          "code": {
+            "description": "The same stable code as in the other form",
+            "type": "string"
+          },
+          "detail": {
+            "description": "What went wrong; the text may change",
+            "type": "string"
+          },
+          "status": {
+            "description": "The HTTP status",
+            "type": "integer"
+          },
+          "title": {
+            "description": "The name of the HTTP status",
+            "type": "string"
+          },
+          "type": {
+            "description": "Always about:blank: the status says what kind of problem it is",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "detail",
+          "code"
+        ],
+        "type": "object"
+      },
       "Report": {
         "properties": {
           "backups": {
@@ -459,6 +727,90 @@
             "type": "integer"
           }
         },
+        "type": "object"
+      },
+      "RestorePoint": {
+        "properties": {
+          "agent": {
+            "type": "string"
+          },
+          "agent_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "copy": {
+            "description": "Made by a copy job",
+            "type": "boolean"
+          },
+          "finished_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "job": {
+            "type": "string"
+          },
+          "job_id": {
+            "description": "null if the job was deleted",
+            "format": "int64",
+            "nullable": true,
+            "type": "integer"
+          },
+          "kind": {
+            "description": "Kind of the run: backup, image-backup, vm-backup, system-backup, sql-backup or copy",
+            "type": "string"
+          },
+          "queued_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "run_id": {
+            "description": "The backup run; restore it with POST /api/v1/runs/{id}/restore when its kind allows it",
+            "format": "int64",
+            "type": "integer"
+          },
+          "size_bytes": {
+            "description": "Size of the backed-up data",
+            "format": "int64",
+            "type": "integer"
+          },
+          "snapshot": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RunStatus"
+          },
+          "suspicious": {
+            "description": "Why the backup looked suspicious; left out if it did not",
+            "type": "string"
+          },
+          "target": {
+            "description": "Name of the storage target, or the address of the repository if the target was removed",
+            "type": "string"
+          },
+          "target_id": {
+            "description": "null if the storage target was removed",
+            "format": "int64",
+            "nullable": true,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "run_id",
+          "kind",
+          "status",
+          "agent_id",
+          "agent",
+          "job_id",
+          "job",
+          "target_id",
+          "target",
+          "copy",
+          "snapshot",
+          "size_bytes",
+          "queued_at",
+          "finished_at"
+        ],
         "type": "object"
       },
       "RestoreRequest": {
@@ -880,7 +1232,7 @@
     }
   },
   "info": {
-    "description": "REST API of the BackupZit console. Create a token under My account → API tokens and send it as `Authorization: Bearer bzt_…`. The token's role decides what it may do (viewer < restore operator < operator < administrator). Every action done with a token is in the audit log. Five requests with an invalid token block the address for a while (HTTP 429). The console serves this file at /api/v1/openapi.json; `info.x-backupzit-version` is the console's version.",
+    "description": "REST API of the BackupZit console. Create a token under My account → API tokens and send it as `Authorization: Bearer bzt_…`. The token's role decides what it may do (viewer < restore operator < operator < administrator). Every action done with a token is in the audit log. Five requests with an invalid token block the address for a while (HTTP 429). The console serves this file at /api/v1/openapi.json; `info.x-backupzit-version` is the console's version. Errors are `{\"error\", \"code\"}`, or `application/problem+json` (RFC 9457) for a request with that type in its `Accept` header. Lists with a `cursor` parameter name their next page in the `Link` header.",
     "license": {
       "name": "AGPL-3.0-or-later",
       "url": "https://www.gnu.org/licenses/agpl-3.0.html"
@@ -910,6 +1262,15 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/Blocked"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
           }
         },
         "summary": "List agents",
@@ -938,11 +1299,23 @@
             },
             "description": "Agent"
           },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/Blocked"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
           }
         },
         "summary": "One agent",
@@ -964,19 +1337,224 @@
           "202": {
             "$ref": "#/components/responses/Queued"
           },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/Blocked"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
           }
         },
         "summary": "Ask the agent for its log file",
         "tags": [
           "agents"
+        ]
+      }
+    },
+    "/api/v1/approvals": {
+      "get": {
+        "description": "Role: viewer. Oldest first. What the change would set is left out. Approving and rejecting works only in the console.",
+        "operationId": "listApprovals",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Approval"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Open approvals"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/Blocked"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        },
+        "summary": "List the changes waiting for a second user",
+        "tags": [
+          "audit"
+        ]
+      }
+    },
+    "/api/v1/audit": {
+      "get": {
+        "description": "Role: administrator. The same entries and filters as the console's Audit log page.",
+        "operationId": "listAudit",
+        "parameters": [
+          {
+            "description": "Only of this user",
+            "in": "query",
+            "name": "user",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this action",
+            "in": "query",
+            "name": "action",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "From this day (console's time zone)",
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Up to and including this day",
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AuditEntry"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Audit log",
+            "headers": {
+              "Link": {
+                "$ref": "#/components/headers/NextPage"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/Blocked"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        },
+        "summary": "Read the audit log, newest first",
+        "tags": [
+          "audit"
+        ]
+      }
+    },
+    "/api/v1/calendar": {
+      "get": {
+        "description": "Role: viewer. Only backup and copy jobs.",
+        "operationId": "getCalendar",
+        "parameters": [
+          {
+            "description": "First day (console's time zone); default today",
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Last day, at most 42 days in all; default 30 days after from",
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only of this agent",
+            "in": "query",
+            "name": "agent",
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CalendarEntry"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Jobs by day, sorted by time"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/Blocked"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        },
+        "summary": "Backups per day: what ran and what the schedules will start",
+        "tags": [
+          "jobs"
         ]
       }
     },
@@ -1000,6 +1578,15 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/Blocked"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
           }
         },
         "summary": "List job templates",
@@ -1028,6 +1615,15 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/Blocked"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
           }
         },
         "summary": "List backup jobs",
@@ -1082,6 +1678,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
               }
             },
             "description": "The token's role or the token may not create jobs"
@@ -1098,9 +1699,17 @@
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
               }
             },
-            "description": "The token created 20 jobs in the last 24 hours"
+            "description": "The token created 20 jobs in the last 24 hours, or the address is blocked after failed sign-ins"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
           }
         },
         "summary": "Create a job from a template",
@@ -1129,11 +1738,23 @@
             },
             "description": "Job"
           },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/Blocked"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
           }
         },
         "summary": "One job",
@@ -1155,14 +1776,26 @@
           "202": {
             "$ref": "#/components/responses/Queued"
           },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/Blocked"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
           }
         },
         "summary": "Start a data check now",
@@ -1184,14 +1817,26 @@
           "202": {
             "$ref": "#/components/responses/Enabled"
           },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/Blocked"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
           }
         },
         "summary": "Disable a job",
@@ -1213,11 +1858,23 @@
           "202": {
             "$ref": "#/components/responses/Enabled"
           },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/Blocked"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
           }
         },
         "summary": "Enable a job",
@@ -1248,14 +1905,26 @@
           "202": {
             "$ref": "#/components/responses/Queued"
           },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/Blocked"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
           }
         },
         "summary": "Start a backup now",
@@ -1277,14 +1946,26 @@
           "202": {
             "$ref": "#/components/responses/Queued"
           },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/Blocked"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
           }
         },
         "summary": "Start a restore test now",
@@ -1310,6 +1991,15 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/Blocked"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
           }
         },
         "summary": "Metrics in the Prometheus text format",
@@ -1415,11 +2105,91 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/Blocked"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
           }
         },
         "summary": "Backup report for a period",
         "tags": [
           "reports"
+        ]
+      }
+    },
+    "/api/v1/restore-points": {
+      "get": {
+        "description": "Role: restore operator. Backups that still exist, copies included; a copy is listed under its copy job. A failed vm-backup is listed too: the VMs it finished can be restored.",
+        "operationId": "listRestorePoints",
+        "parameters": [
+          {
+            "description": "Only of this job",
+            "in": "query",
+            "name": "job",
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Only of this agent",
+            "in": "query",
+            "name": "agent",
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RestorePoint"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Restore points",
+            "headers": {
+              "Link": {
+                "$ref": "#/components/headers/NextPage"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/Blocked"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        },
+        "summary": "List the backups that can be restored from, newest first",
+        "tags": [
+          "restore"
         ]
       }
     },
@@ -1429,7 +2199,7 @@
         "operationId": "listRuns",
         "parameters": [
           {
-            "description": "Only runs of this job",
+            "description": "Only runs of this job; a value that is not a number is ignored",
             "in": "query",
             "name": "job",
             "schema": {
@@ -1438,7 +2208,7 @@
             }
           },
           {
-            "description": "Only runs of this agent",
+            "description": "Only runs of this agent; a value that is not a number is ignored",
             "in": "query",
             "name": "agent",
             "schema": {
@@ -1464,6 +2234,9 @@
               "minimum": 1,
               "type": "integer"
             }
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
           }
         ],
         "responses": {
@@ -1478,10 +2251,27 @@
                 }
               }
             },
-            "description": "Runs"
+            "description": "Runs",
+            "headers": {
+              "Link": {
+                "$ref": "#/components/headers/NextPage"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/Blocked"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
           }
         },
         "summary": "List runs (backups, restores, tests …), newest first",
@@ -1510,11 +2300,23 @@
             },
             "description": "Run"
           },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/Blocked"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
           }
         },
         "summary": "One run with its result",
@@ -1556,14 +2358,26 @@
             },
             "description": "Cancelled (queued) or stopping (running)"
           },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/Blocked"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
           }
         },
         "summary": "Cancel a queued or running run",
@@ -1604,11 +2418,23 @@
             },
             "description": "Log text"
           },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/Blocked"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
           }
         },
         "summary": "Agent log file sent by an agent-log run",
@@ -1646,11 +2472,20 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/Blocked"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
           }
         },
         "summary": "Restore files of a backup",
@@ -1677,8 +2512,14 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
           "429": {
             "$ref": "#/components/responses/Blocked"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
           }
         },
         "summary": "Overall health",
@@ -1707,6 +2548,15 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/Blocked"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
           }
         },
         "summary": "Used and free space and growth per storage target",
@@ -1735,6 +2585,15 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/Blocked"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
           }
         },
         "summary": "Storage targets (without credentials)",
@@ -1761,8 +2620,14 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
           "429": {
             "$ref": "#/components/responses/Blocked"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
           }
         },
         "security": [
@@ -1821,6 +2686,10 @@
     {
       "description": "Backup reports for a period",
       "name": "reports"
+    },
+    {
+      "description": "Audit log and open approvals, to read only",
+      "name": "audit"
     }
   ]
 }

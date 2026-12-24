@@ -30,9 +30,19 @@ type Handler func(w http.ResponseWriter, r *http.Request) (any, error)
 type Error struct {
 	Code int
 	Msg  string
+	// Cause is the error Msg came from, if any: when it is a failure of the
+	// database, the gate answers 500 without its text.
+	Cause error
 }
 
 func (e Error) Error() string { return e.Msg }
+func (e Error) Unwrap() error { return e.Cause }
+
+// refused answers code with the text of err, which says why the console
+// refused the request.
+func refused(code int, err error) error {
+	return Error{Code: code, Msg: err.Error(), Cause: err}
+}
 
 func apiErr(code int, format string, a ...any) error {
 	return Error{Code: code, Msg: fmt.Sprintf(format, a...)}
@@ -339,9 +349,12 @@ func Register(mux *http.ServeMux, d Deps) {
 		if err != nil {
 			return nil, err
 		}
+		if _, err := d.Store.GetJob(r.Context(), id); err != nil {
+			return nil, err
+		}
 		rid, err := d.Store.QueueRestoreTest(r.Context(), id, "api")
 		if err != nil && !errors.Is(err, core.ErrRunActive) && !errors.Is(err, core.ErrNotFound) {
-			return nil, apiErr(http.StatusConflict, "%s", err.Error())
+			return nil, refused(http.StatusConflict, err)
 		}
 		if err != nil {
 			return nil, err
@@ -361,7 +374,7 @@ func Register(mux *http.ServeMux, d Deps) {
 		}
 		rid, err := d.Store.QueueRepoCheck(r.Context(), id, "api")
 		if err != nil {
-			return nil, apiErr(http.StatusConflict, "%s", err.Error())
+			return nil, refused(http.StatusConflict, err)
 		}
 		d.Audit(r, "api.job_check", "job %d, run %d", id, rid)
 		return map[string]int64{"run_id": rid}, nil
@@ -370,21 +383,17 @@ func Register(mux *http.ServeMux, d Deps) {
 		q := r.URL.Query()
 		job, _ := strconv.ParseInt(q.Get("job"), 10, 64)
 		agent, _ := strconv.ParseInt(q.Get("agent"), 10, 64)
-		limit := 100
-		if v := q.Get("limit"); v != "" {
-			n, err := strconv.Atoi(v)
-			if err != nil || n < 1 {
-				return nil, apiErr(http.StatusBadRequest, "limit must be a number from 1 to 1000")
-			}
-			limit = min(n, 1000)
+		limit, before, err := page(r)
+		if err != nil {
+			return nil, err
 		}
 		st := q.Get("status")
 		if st != "" && !slices.Contains(core.RunStatuses, st) {
 			return nil, apiErr(http.StatusBadRequest, "unknown status %q", st)
 		}
-		list, err := d.Store.ListRuns(r.Context(), core.RunFilter{JobID: job, AgentID: agent, Status: st, Limit: limit})
+		list, err := d.Store.ListRuns(r.Context(), core.RunFilter{JobID: job, AgentID: agent, Status: st, Limit: limit + 1, Before: before})
 		out := []runJSON{}
-		for _, x := range list {
+		for _, x := range cut(w, r, list, limit, func(x core.Run) core.Cursor { return core.Cursor{At: x.QueuedAt, ID: x.ID} }) {
 			a := toRunJSON(x, d.CanCommands(r))
 			a.Progress = d.Progress(r.Context(), x.ID)
 			out = append(out, a)
@@ -411,7 +420,7 @@ func Register(mux *http.ServeMux, d Deps) {
 		}
 		queued, conflict, err := d.CancelRun(r, id)
 		if conflict {
-			return nil, apiErr(http.StatusConflict, "%s", err.Error())
+			return nil, refused(http.StatusConflict, err)
 		} else if err != nil {
 			return nil, err
 		}
@@ -424,7 +433,7 @@ func Register(mux *http.ServeMux, d Deps) {
 	mux.HandleFunc("GET /api/v1/report", d.Gate(core.PermView, func(w http.ResponseWriter, r *http.Request) (any, error) {
 		rep, err := d.Report(r)
 		if err != nil {
-			return nil, apiErr(http.StatusBadRequest, "%s", err.Error())
+			return nil, refused(http.StatusBadRequest, err)
 		}
 		jobs := []map[string]any{}
 		for _, j := range rep.Jobs {
@@ -449,4 +458,5 @@ func Register(mux *http.ServeMux, d Deps) {
 		return out, err
 	}))
 	registerMore(mux, d)
+	registerRead(mux, d)
 }

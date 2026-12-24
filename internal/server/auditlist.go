@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/max-zit/backupzit/internal/server/core"
 )
 
 const auditPageSize = 100
@@ -18,6 +20,8 @@ type auditFilter struct {
 	User, Action  string
 	Since, Until  time.Time
 	Limit, Offset int
+	// Before keeps what follows this entry in the list (REST API paging).
+	Before *core.Cursor
 }
 
 // auditQuery is the audit-log filter as the page shows it. Dates are days
@@ -84,19 +88,21 @@ func (s *Store) ListAuditFiltered(ctx context.Context, f auditFilter) ([]AuditEn
 	if !f.Until.IsZero() {
 		until = &f.Until
 	}
-	rows, err := s.db.Query(ctx, `SELECT at, username, action, detail, remote FROM audit_log
+	beforeAt, beforeID := cursorArgs(f.Before)
+	rows, err := s.db.Query(ctx, `SELECT id, at, username, action, detail, remote FROM audit_log
 		WHERE ($1::timestamptz IS NULL OR at >= $1)
 		  AND ($2::timestamptz IS NULL OR at < $2)
 		  AND ($3 = '' OR username = $3)
 		  AND ($4 = '' OR action = $4)
+		  AND ($7::timestamptz IS NULL OR (at, id) < ($7::timestamptz, $8::bigint))
 		ORDER BY at DESC, id DESC LIMIT $5 OFFSET $6`,
-		since, until, f.User, f.Action, f.Limit, f.Offset)
+		since, until, f.User, f.Action, f.Limit, f.Offset, beforeAt, beforeID)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (AuditEntry, error) {
 		var a AuditEntry
-		err := r.Scan(&a.At, &a.Username, &a.Action, &a.Detail, &a.Remote)
+		err := r.Scan(&a.ID, &a.At, &a.Username, &a.Action, &a.Detail, &a.Remote)
 		return a, err
 	})
 }

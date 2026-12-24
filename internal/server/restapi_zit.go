@@ -81,7 +81,7 @@ func (s *Server) handleZitInfo(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if wait := s.guard.Blocked(r, ""); wait > 0 {
 			w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
-			writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too many failed sign-ins from this address"})
+			writeRESTError(w, r, http.StatusTooManyRequests, "too many failed sign-ins from this address", nil)
 			return
 		}
 		writeJSON(w, http.StatusOK, base)

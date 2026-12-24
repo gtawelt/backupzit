@@ -22,6 +22,7 @@ const cancelGrace = 10 * time.Minute
 var timeLimitKinds = []string{"backup", "image-backup", "vm-backup", "system-backup", "sql-backup", "sql-log", "copy", "verify"}
 
 var errNotCancellable = errors.New("the run has already finished")
+var errUpdateNotCancellable = errors.New("an agent update cannot be cancelled")
 
 // CancelRun cancels a queued or running run. by is the user ("" for the
 // job's time limit), reason becomes the run's message. It reports whether
@@ -50,7 +51,7 @@ func (s *Store) CancelRun(ctx context.Context, id int64, by, reason string) (que
 		}
 		switch {
 		case status == "running" && kind == "agent-update":
-			return false, errors.New("an agent update cannot be cancelled")
+			return false, errUpdateNotCancellable
 		case status == "running":
 			return false, nil // already being cancelled
 		}

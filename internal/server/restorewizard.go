@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/max-zit/backupzit/internal/api"
 	"github.com/max-zit/backupzit/internal/repo"
+	"github.com/max-zit/backupzit/internal/server/core"
 )
 
 // The restore wizard guides through: what to restore → which machine, job
@@ -74,49 +75,44 @@ func restoreTypeByKey(k string) (restoreType, bool) {
 // and failed VM backups that still hold VMs (jobs requiring application-
 // consistent checkpoints keep the VMs that had one).
 // shortcut: the wizard still reads the history before filtering and paging
-// it in memory; move the filter into the query when histories grow into the
-// tens of thousands of runs.
+// it in memory; the REST API filters and pages in the query.
 func (s *Store) ListRestorePoints(ctx context.Context) ([]Run, error) {
+	return s.listRestorePoints(ctx, core.RestorePointFilter{})
+}
+
+func (s *Store) listRestorePoints(ctx context.Context, f core.RestorePointFilter) ([]Run, error) {
+	beforeAt, beforeID := cursorArgs(f.Before)
 	rows, err := s.db.Query(ctx, `SELECT `+runCols+runFrom+` WHERE r.kind = ANY($1) AND COALESCE(r.snapshot_id,'') <> ''
-		AND NOT r.expired AND (r.status IN ('success','warning') OR (r.status='failed' AND r.kind='vm-backup')) ORDER BY r.queued_at DESC, r.id DESC`,
-		[]string{api.KindBackup, api.KindImageBackup, api.KindVMBackup, api.KindSystemBackup, api.KindCopy, api.KindSQLBackup})
+		AND NOT r.expired AND (r.status IN ('success','warning') OR (r.status='failed' AND r.kind='vm-backup'))
+		AND ($2::bigint=0 OR r.job_id=$2) AND ($3::bigint=0 OR r.agent_id=$3)
+		AND ($4::timestamptz IS NULL OR (r.queued_at, r.id) < ($4::timestamptz, $5::bigint))
+		ORDER BY r.queued_at DESC, r.id DESC LIMIT NULLIF($6::bigint, 0)`,
+		[]string{api.KindBackup, api.KindImageBackup, api.KindVMBackup, api.KindSystemBackup, api.KindCopy, api.KindSQLBackup},
+		f.JobID, f.AgentID, beforeAt, beforeID, f.Limit)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Run, error) { return scanRun(r) })
 }
 
-// wizardEntry is a restore point as one source of one restore type.
-type wizardEntry struct {
-	src   restoreSource
-	point restorePoint
-}
-
-// wizardEntries expands the restore points into (type, source, point).
-func (s *Server) wizardEntries(ctx context.Context) (map[string][]wizardEntry, error) {
-	runs, err := s.store.ListRestorePoints(ctx)
+// restorePoints are the restore points with their size and storage, for the
+// wizard and the REST API.
+func (s *Store) restorePoints(ctx context.Context, f core.RestorePointFilter) ([]restorePoint, error) {
+	runs, err := s.listRestorePoints(ctx, f)
 	if err != nil {
 		return nil, err
 	}
-	jobs, err := s.store.ListJobs(ctx)
+	targets, err := s.ListTargets(ctx)
 	if err != nil {
 		return nil, err
-	}
-	targets, err := s.store.ListTargets(ctx)
-	if err != nil {
-		return nil, err
-	}
-	jobByID := map[int64]Job{}
-	for _, j := range jobs {
-		jobByID[j.ID] = j
 	}
 	targetName := map[int64]string{}
 	for _, t := range targets {
 		targetName[t.ID] = t.Name
 	}
-	out := map[string][]wizardEntry{}
+	out := make([]restorePoint, 0, len(runs))
 	for _, run := range runs {
-		p := restorePoint{Run: run, Target: run.RepoURL}
+		p := restorePoint{Run: run, Target: run.RepoURL, Copy: run.Kind == api.KindCopy}
 		if run.TargetID != nil && targetName[*run.TargetID] != "" {
 			p.Target = targetName[*run.TargetID]
 		}
@@ -127,6 +123,34 @@ func (s *Server) wizardEntries(ctx context.Context) (map[string][]wizardEntry, e
 				p.Size = st.BytesRead
 			}
 		}
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+// wizardEntry is a restore point as one source of one restore type.
+type wizardEntry struct {
+	src   restoreSource
+	point restorePoint
+}
+
+// wizardEntries expands the restore points into (type, source, point).
+func (s *Server) wizardEntries(ctx context.Context) (map[string][]wizardEntry, error) {
+	points, err := s.store.restorePoints(ctx, core.RestorePointFilter{})
+	if err != nil {
+		return nil, err
+	}
+	jobs, err := s.store.ListJobs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	jobByID := map[int64]Job{}
+	for _, j := range jobs {
+		jobByID[j.ID] = j
+	}
+	out := map[string][]wizardEntry{}
+	for _, p := range points {
+		run := p.Run
 		// A job's backups are one source; runs of deleted jobs are grouped
 		// by machine.
 		var j Job
@@ -150,7 +174,6 @@ func (s *Server) wizardEntries(ctx context.Context) (map[string][]wizardEntry, e
 				if srcJob.Kind == JobVM && vmDetails(run) == nil {
 					continue // copied before copies listed their guests
 				}
-				p.Copy = true
 				j = srcJob
 				src = restoreSource{Key: "job:" + strconv.FormatInt(srcJob.ID, 10), Title: srcJob.Name, Detail: srcJob.Hostname}
 			}

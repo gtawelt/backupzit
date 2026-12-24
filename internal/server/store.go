@@ -1173,6 +1173,16 @@ type RunFilter struct {
 	Until time.Time
 	// Offset skips that many of the newest matching runs (paging).
 	Offset int
+	// Before keeps what follows this run in the list (REST API paging).
+	Before *core.Cursor
+}
+
+// cursorArgs are the query arguments of a place in a list (NULL: its start).
+func cursorArgs(c *core.Cursor) (at *time.Time, id int64) {
+	if c == nil {
+		return nil, 0
+	}
+	return &c.At, c.ID
 }
 
 func (s *Store) ListRuns(ctx context.Context, f RunFilter) ([]Run, error) {
@@ -1197,8 +1207,10 @@ func (s *Store) ListRuns(ctx context.Context, f RunFilter) ([]Run, error) {
 		AND ($4::timestamptz IS NULL OR r.queued_at >= $4) AND ($5::text='' OR r.status=$5)
 		AND (cardinality($6::text[])=0 OR r.kind = ANY($6::text[])) AND NOT (r.kind = ANY($7::text[]))
 		AND ($8::timestamptz IS NULL OR r.queued_at < $8)
+		AND ($10::timestamptz IS NULL OR (r.queued_at, r.id) < ($10::timestamptz, $11::bigint))
 		ORDER BY r.queued_at DESC, r.id DESC LIMIT $3 OFFSET $9`
-	rows, err := s.db.Query(ctx, q, f.JobID, f.AgentID, f.Limit, since, f.Status, kinds, notKinds, until, max(f.Offset, 0))
+	beforeAt, beforeID := cursorArgs(f.Before)
+	rows, err := s.db.Query(ctx, q, f.JobID, f.AgentID, f.Limit, since, f.Status, kinds, notKinds, until, max(f.Offset, 0), beforeAt, beforeID)
 	if err != nil {
 		return nil, err
 	}

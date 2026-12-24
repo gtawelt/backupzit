@@ -5,13 +5,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/max-zit/backupzit/internal/apierr"
 	"github.com/max-zit/backupzit/internal/server/restapi"
 )
@@ -161,12 +164,53 @@ type apiError struct {
 	// extra: more fields next to "error", for an answer the client can
 	// recover from (the job that already exists); nil for most errors.
 	extra map[string]any
+	// cause is the error msg came from, if any (see dbFailure).
+	cause error
 }
 
 func (e apiError) Error() string { return e.msg }
+func (e apiError) Unwrap() error { return e.cause }
+
+// dbFailure reports whether err comes from the database or a cut-off
+// request rather than from a rule of the console: its text belongs in the
+// log, not in an answer.
+func dbFailure(err error) bool {
+	var pe *pgconn.PgError
+	var ce *pgconn.ConnectError
+	var ne net.Error
+	return errors.As(err, &pe) || errors.As(err, &ce) || errors.As(err, &ne) ||
+		errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, io.ErrUnexpectedEOF)
+}
+
+// unstorableText reports whether the database refused a text of the
+// request: PostgreSQL stores no NUL character.
+func unstorableText(err error) bool {
+	var pe *pgconn.PgError
+	return errors.As(err, &pe) && (pe.Code == "22021" || pe.Code == "22P05")
+}
 
 func apiErr(code int, format string, a ...any) error {
 	return apiError{code: code, msg: fmt.Sprintf(format, a...)}
+}
+
+// writeRESTError writes an error of the REST API: {"error", "code"}, or the
+// standard problem body for a client that asks for it. The fields of extra
+// come on top and never replace those.
+func writeRESTError(w http.ResponseWriter, r *http.Request, code int, msg string, extra map[string]any) {
+	out := map[string]any{}
+	maps.Copy(out, extra)
+	w.Header().Add("Vary", "Accept")
+	if !apierr.WantsProblem(r.Header.Get("Accept")) {
+		for k, v := range apierr.Body(code, msg) {
+			out[k] = v
+		}
+		writeJSON(w, code, out)
+		return
+	}
+	maps.Copy(out, apierr.Problem(code, msg))
+	w.Header().Set("Content-Type", apierr.ProblemType)
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(out)
 }
 
 // api authenticates a token and checks perm; responses are JSON.
@@ -175,7 +219,7 @@ func (s *Server) api(perm Perm, h apiHandler) http.HandlerFunc {
 		w.Header().Set("Cache-Control", "no-store")
 		if wait := s.guard.Blocked(r, ""); wait > 0 {
 			w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
-			writeJSON(w, http.StatusTooManyRequests, apierr.Body(http.StatusTooManyRequests, "too many failed sign-ins from this address"))
+			writeRESTError(w, r, http.StatusTooManyRequests, "too many failed sign-ins from this address", nil)
 			return
 		}
 		token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
@@ -183,7 +227,7 @@ func (s *Server) api(perm Perm, h apiHandler) http.HandlerFunc {
 		if err != nil {
 			s.guard.Fail(r, "", "API token sign-ins")
 			time.Sleep(300 * time.Millisecond)
-			writeJSON(w, http.StatusUnauthorized, apierr.Body(http.StatusUnauthorized, "missing, invalid or expired API token"))
+			writeRESTError(w, r, http.StatusUnauthorized, "missing, invalid or expired API token", nil)
 			return
 		}
 		if u.Source == "ldap" {
@@ -191,7 +235,7 @@ func (s *Server) api(perm Perm, h apiHandler) http.HandlerFunc {
 			// still exists and which role it has now (B8).
 			role, err := s.checkLDAPToken(r.Context(), u.Username)
 			if err != nil {
-				writeJSON(w, http.StatusUnauthorized, apierr.Body(http.StatusUnauthorized, err.Error()))
+				writeRESTError(w, r, http.StatusUnauthorized, err.Error(), nil)
 				return
 			}
 			if roleRank[role] < roleRank[u.Role] {
@@ -202,11 +246,11 @@ func (s *Server) api(perm Perm, h apiHandler) http.HandlerFunc {
 			caller.CreateJobs = caller.CreateJobs && roleCan(role, PermUsers)
 		}
 		if s.tokenNeeds2FA(r.Context(), u) {
-			writeJSON(w, http.StatusForbidden, apierr.Body(http.StatusForbidden, "two-factor authentication is required for this account: set it up in the console first"))
+			writeRESTError(w, r, http.StatusForbidden, "two-factor authentication is required for this account: set it up in the console first", nil)
 			return
 		}
 		if !u.Can(string(perm)) {
-			writeJSON(w, http.StatusForbidden, apierr.Body(http.StatusForbidden, "the token's role does not allow this"))
+			writeRESTError(w, r, http.StatusForbidden, "the token's role does not allow this", nil)
 			return
 		}
 		u.Username = who
@@ -216,22 +260,20 @@ func (s *Server) api(perm Perm, h apiHandler) http.HandlerFunc {
 		if err != nil {
 			var ae apiError
 			switch {
-			case errors.As(err, &ae) && ae.extra != nil:
-				// The fields of every error (error, code) stay as they are.
-				out := maps.Clone(ae.extra)
-				for k, v := range apierr.Body(ae.code, ae.msg) {
-					out[k] = v
-				}
-				writeJSON(w, ae.code, out)
+			case unstorableText(err):
+				writeRESTError(w, r, http.StatusBadRequest, "the request contains a character that cannot be stored", nil)
+			case dbFailure(err):
+				s.log.Error("api", "path", r.URL.Path, "err", err)
+				writeRESTError(w, r, http.StatusInternalServerError, "internal error", nil)
 			case errors.As(err, &ae):
-				writeJSON(w, ae.code, apierr.Body(ae.code, ae.msg))
+				writeRESTError(w, r, ae.code, ae.msg, ae.extra)
 			case errors.Is(err, ErrNotFound):
-				writeJSON(w, http.StatusNotFound, apierr.Body(http.StatusNotFound, "not found"))
+				writeRESTError(w, r, http.StatusNotFound, "not found", nil)
 			case errors.Is(err, ErrRunActive):
-				writeJSON(w, http.StatusConflict, apierr.Body(http.StatusConflict, "a run of this job is already queued or running"))
+				writeRESTError(w, r, http.StatusConflict, "a run of this job is already queued or running", nil)
 			default:
 				s.log.Error("api", "path", r.URL.Path, "err", err)
-				writeJSON(w, http.StatusInternalServerError, apierr.Body(http.StatusInternalServerError, "internal error"))
+				writeRESTError(w, r, http.StatusInternalServerError, "internal error", nil)
 			}
 			return
 		}

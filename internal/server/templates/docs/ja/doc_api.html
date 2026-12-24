@@ -32,10 +32,15 @@
   <tr><td><code>GET /api/v1/storage</code></td><td>閲覧者</td><td>ストレージ先ごとの使用容量、分かる場合は容量と空き容量、1 日あたりの増加量、満杯までの日数</td></tr>
   <tr><td><code>GET /api/v1/metrics</code></td><td>閲覧者</td><td>Prometheus テキスト形式のメトリクス（下記参照）</td></tr>
   <tr><td><code>POST /api/v1/runs/{id}/restore</code></td><td>復元オペレーター</td><td>エージェントでバックアップのファイルを復元します。本文は <code>{"target": "D:/Restore"}</code> または <code>{"original": true}</code>、任意で <code>"paths"</code>、<code>"agent_id"</code>、<code>"verify": true</code>。<code>{"run_id": 125}</code> を返します。対象は、ファイル、NAS 共有、Microsoft 365、Linux システムのジョブのバックアップ、ファイル、NAS、Microsoft 365、Linux システムのバックアップのコピー、および Proxmox コンテナーのファイルです。Microsoft 365 とコンテナーのファイルはフォルダーにのみ復元します。ディスク イメージ、VM、データベースはコンソールで復元します（409）</td></tr>
+  <tr><td><code>GET /api/v1/restore-points?job=&amp;agent=&amp;limit=</code></td><td>復元オペレーター</td><td>復元に使えるバックアップ（新しい順）: 実行、ジョブ、エージェント、ストレージターゲット、サイズ、コピーかどうか</td></tr>
+  <tr><td><code>GET /api/v1/audit?user=&amp;action=&amp;from=&amp;to=&amp;limit=</code></td><td>管理者</td><td>監査ログ（新しい順）。コンソールのページと同じフィルターを使えます</td></tr>
+  <tr><td><code>GET /api/v1/approvals</code></td><td>閲覧者</td><td>2 人目のユーザーを待っている変更。要求された値は含みません。承認と却下はコンソールでのみ行えます</td></tr>
+  <tr><td><code>GET /api/v1/calendar?from=&amp;to=&amp;agent=</code></td><td>閲覧者</td><td>日ごとのバックアップジョブとコピージョブ: 実行済みのものと、スケジュールがこれから開始するもの。最大 42 日、日付を指定しない場合は今日から 31 日間</td></tr>
   <tr><td><code>GET /api/v1/openapi.json</code></td><td>トークン不要</td><td>この API の OpenAPI 3 仕様（ツールやクライアント生成用。リポジトリの <code>internal/server/openapi.json</code> にもあります）</td></tr>
 </table>
 <p>期間: <code>today</code>、<code>yesterday</code>、<code>last7</code>、<code>last30</code>、<code>last90</code>、<code>thisweek</code>、<code>lastweek</code>、<code>thismonth</code>、<code>lastmonth</code>、または <code>custom</code> と <code>from=2026-09-01&amp;to=2026-09-30</code>。期間を指定しない場合、レポートは前日が対象です。</p>
-<p>エラーは <code>{"error": "..."}</code> を返し、ステータスは 400（不正なリクエスト）、401（トークンがない、無効、または期限切れ）、403（ロールの権限不足）、404（見つからない）、409（現在は実行できない: ジョブがすでに実行中、エージェントがこの要求には古すぎる、または 4 つの目の承認がオン）、429（そのアドレスからのトークンの失敗が多すぎる。ブロックが終わるまで待つ）、500（内部エラー。コンソールのログを参照）です。</p>
+<p><b>長い一覧。</b><code>/runs</code>、<code>/restore-points</code>、<code>/audit</code> は最大 <code>limit</code> 件を返します（既定は 100、最大 1000）。続きがある場合は <code>Link</code> ヘッダーが次のページを示します（<code>rel="next"</code>）。このヘッダーがなくなるまで順に呼び出してください。新しい項目が増えてもページはずれません。</p>
+<p>エラーは <code>{"error": "..."}</code> を返し、ステータスは 400（不正なリクエスト）、401（トークンがない、無効、または期限切れ）、403（ロールの権限不足）、404（見つからない）、409（現在は実行できない: ジョブがすでに実行中、エージェントがこの要求には古すぎる、または 4 つの目の承認がオン）、429（そのアドレスからのトークンの失敗が多すぎる。ブロックが終わるまで待つ）、500（内部エラー。コンソールのログを参照）です。各エラーには固定の <code>code</code> もあります。テキストは変わることがあります。ヘッダー <code>Accept: application/problem+json</code> を付けると、エラーは RFC 9457 の標準形式で返ります。</p>
 
 <h2 id="templates">テンプレートからのジョブ作成</h2>
 <p>FullZit のような中央コンソールは API でバックアップ ジョブを作成できますが、管理者がコンソールで保存した <a href="/docs/jobs#templates">ジョブ テンプレート</a> からだけです。呼び出し側が選べるのはテンプレート、エージェント、ジョブ名だけで、ストレージ、ソース、スケジュール、保持、暗号化、オプションはテンプレートのものになります。そのため、盗まれたトークンでも、ジョブのバックアップ対象を減らしたり、保持期間を短くしたり、バックアップを別の場所に送ったりすることはできません。テンプレートにはバックアップ前後のコマンドが決して含まれないため、盗まれたトークンが選んだエージェントで root または SYSTEM としてコマンドを実行することはできません。</p>
