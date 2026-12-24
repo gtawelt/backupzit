@@ -21,34 +21,37 @@ import (
 	dcl "github.com/lxn/walk/declarative"
 	"github.com/lxn/win"
 	"golang.org/x/sys/windows"
+
+	"github.com/max-zit/backupzit/internal/design"
 )
 
+// The colors are the light theme of the console (internal/design); the
+// medium has no dark one. Their contrasts are checked there.
 var (
-	colBg        = walk.RGB(0xF3, 0xF4, 0xF6)
-	colCard      = walk.RGB(0xFF, 0xFF, 0xFF)
-	colHeader    = walk.RGB(0x1F, 0x29, 0x37)
-	colHeaderSub = walk.RGB(0xCB, 0xD5, 0xE1)
-	colAccent    = walk.RGB(0x25, 0x63, 0xEB)
-	colAccentHi  = walk.RGB(0x1D, 0x4E, 0xD8)
-	colAccentBg  = walk.RGB(0xDB, 0xEA, 0xFE)
-	colText      = walk.RGB(0x11, 0x18, 0x27)
-	// colMuted is 6.9:1 on the window background and 7.6:1 on white (at
-	// least 4.5:1 for text). colDisabledFace and colDisabledText mark disabled
-	// buttons, which still read (3.9:1).
-	colMuted  = walk.RGB(0x4B, 0x55, 0x63)
-	colBorder = walk.RGB(0xE5, 0xE7, 0xEB)
-	// colEdge outlines buttons, tiles and chips: 3.8:1 on white, 3.5:1 on the
-	// window background (at least 3:1 for the edges of controls).
-	colEdge         = walk.RGB(0x7C, 0x84, 0x91)
-	colHover        = walk.RGB(0xF9, 0xFA, 0xFB)
-	colDisabledFace = walk.RGB(0xE5, 0xE7, 0xEB)
-	colDisabledText = walk.RGB(0x6B, 0x72, 0x80)
-	colDanger       = walk.RGB(0xB9, 0x1C, 0x1C)
-	colDangerHi     = walk.RGB(0x99, 0x1B, 0x1B)
-	colWarn         = walk.RGB(0xB4, 0x53, 0x09)
-	colOK           = walk.RGB(0x15, 0x80, 0x3D)
-	colWhite        = walk.RGB(0xFF, 0xFF, 0xFF)
+	colBg        = rgb(design.Light.Bg)
+	colCard      = rgb(design.Light.Panel)
+	colHeader    = rgb(design.Light.Side)
+	colHeaderSub = rgb(design.Light.SideText)
+	colAccent    = rgb(design.Light.Accent)
+	colAccentHi  = rgb(design.Light.AccentHover)
+	colAccentBg  = rgb(design.Light.AccentSoft)
+	colText      = rgb(design.Light.Text)
+	colMuted     = rgb(design.Light.Muted)
+	colBorder    = rgb(design.Light.Line)
+	// colEdge outlines buttons, tiles and chips (at least 3:1).
+	colEdge  = rgb(design.Light.Edge)
+	colHover = rgb(design.Light.Panel2)
+	// Disabled buttons still read (4.4:1).
+	colDisabledFace = rgb(design.Light.Line)
+	colDisabledText = rgb(design.Light.Muted)
+	colDanger       = rgb(design.Light.Bad)
+	colDangerHi     = rgb(design.Light.BadHover)
+	colWarn         = rgb(design.Light.Warn)
+	colOK           = rgb(design.Light.Ok)
+	colWhite        = rgb(design.Light.AccentText)
 )
+
+func rgb(c design.Color) walk.Color { return walk.RGB(c.R, c.G, c.B) }
 
 // uiFamily is the font of bold text (headings, buttons, tiles): Segoe UI,
 // whose bold face Windows PE has.
@@ -922,7 +925,7 @@ func (s *statusChips) paint(c *walk.Canvas, _ walk.Rectangle) error {
 // --- Step list (wizard) ------------------------------------------------------
 
 // StepRail lists the wizard's steps: done ones with a check mark, the
-// current one in blue.
+// current one in the accent color.
 type StepRail struct {
 	AssignTo **stepRail
 	Steps    []string

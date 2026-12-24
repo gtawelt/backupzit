@@ -20,7 +20,7 @@ Ein Paket darf nur Pakete der eigenen oder einer tieferen Schicht importieren.
 
 | # | Schicht | Pakete |
 |---|---|---|
-| 0 | Grundlagen (kennen keine Backups) | `units`, `schedule`, `cloudflare`, `syslogsend`, `totp`, `samlcheck`, `markdown`, `fsutil`, `tlsutil`, `logfile`, `leftover`, `localipc`, `netcfg`, `agentcap`, `hypinv`, `nbd`, `vmlock`, `vss`, `winenc`, `macperm`, `launchd`, `hardened`, `trayhide`, `uilang`, `uicheck`, `imaging/ntfsresize`, `apierr` (stabile REST-Fehlercodes); dazu die reinen, UI- und speicherfreien Regeln `domain/runstate`, `domain/agentstate`, `domain/rpo`, `domain/authz` |
+| 0 | Grundlagen (kennen keine Backups) | `units`, `schedule`, `cloudflare`, `syslogsend`, `totp`, `samlcheck`, `markdown`, `fsutil`, `tlsutil`, `logfile`, `leftover`, `localipc`, `netcfg`, `agentcap`, `hypinv`, `nbd`, `vmlock`, `vss`, `winenc`, `macperm`, `launchd`, `hardened`, `trayhide`, `uilang`, `uicheck`, `imaging/ntfsresize`, `apierr` (stabile REST-Fehlercodes), `design` (gemeinsame Farben aller Oberflächen, erzeugt aus `tokens.json`); dazu die reinen, UI- und speicherfreien Regeln `domain/runstate`, `domain/agentstate`, `domain/rpo`, `domain/authz` |
 | 1 | Speicher | `accesspkg` (verschlüsseltes Zugangspaket), `backend` (Objektspeicher), `repo` (Repository-Format), `storagecfg` (Abbildung gespeicherter Zugangsdaten auf Backend-Optionen) |
 | 2 | Engine | `archiver`, `restorer`, `imaging`, `diskimg`, `checker`, `runinfo`, `apfssnap`, `instantnfs`, `vmspec` (neutrale VM-Beschreibung, nutzt `repo`) |
 | 3 | Workloads | `hyperv`, `vmware`, `vmfs`, `pve`, `m365`, `mssql`, `mysqldb`, `pgsql`, `sysbackup`, `linuxrecovery`, `recovery`, `update` |

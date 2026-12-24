@@ -92,7 +92,7 @@
       </div>
       <div class="choice">
         <label class="check"><input type="checkbox" name="daily_report" {{if .DailyReport}}checked{{end}}> {{T "Daily report at"}}</label>
-        <select name="daily_hour" class="narrow">{{range $h := hours}}<option value="{{$h}}" {{if eq $h $.Data.Email.DailyHour}}selected{{end}}>{{printf "%02d:00" $h}}</option>{{end}}</select>
+        <select name="daily_hour" class="narrow" aria-label="{{T "Daily report at"}}">{{range $h := hours}}<option value="{{$h}}" {{if eq $h $.Data.Email.DailyHour}}selected{{end}}>{{printf "%02d:00" $h}}</option>{{end}}</select>
       </div>
     </fieldset>
     <div class="actions">
