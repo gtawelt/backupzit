@@ -31,6 +31,7 @@
   {{template "reauth_download" $}}
   <p><button class="secondary" formaction="/runs/{{.Data.Run.ID}}/image-download">{{T "Download"}}</button> <span class="muted small">{{T "one file as is, several files or folders as a ZIP archive"}}</span></p>
   <h3 class="mt">{{T "Or restore them on an agent"}}</h3>
+  {{template "restore_own_only" .}}
   <div class="stack">
     <label>{{T "Restore on agent"}}
       <select name="agent_id">{{range .Data.Agents}}<option value="{{.ID}}" {{if eq .ID $.Data.Run.AgentID}}selected{{end}}>{{.Label}}{{with .FreeSpace}} — {{T "free: %s" .}}{{end}}</option>{{end}}</select>

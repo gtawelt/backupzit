@@ -3243,7 +3243,7 @@
     },
     "/api/v1/runs/{id}/restore": {
       "post": {
-        "description": "Role: restore operator. {id} is a successful backup run (files, Linux system, Microsoft 365 or a copy of file backups). An agent writes the files into a folder or back to where they were backed up from. Microsoft 365 backups are written into a folder only: putting them back into Microsoft 365 needs somebody to sign in at Microsoft and is started in the console. Disk images, VMs and databases are restored in the console.",
+        "description": "Role: restore operator. {id} is a successful backup run (files, Linux system, Microsoft 365 or a copy of file backups). An agent writes the files into a folder or back to where they were backed up from. Microsoft 365 backups are written into a folder only: putting them back into Microsoft 365 needs somebody to sign in at Microsoft and is started in the console. Disk images, VMs and databases are restored in the console. 403 if agent_id is another computer than the one the backup is from and the role of the token may not restore there: at first only administrators may (Settings → Security); computers started from the recovery medium are always allowed.",
         "operationId": "restoreFiles",
         "parameters": [
           {

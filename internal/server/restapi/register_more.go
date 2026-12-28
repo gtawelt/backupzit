@@ -232,10 +232,10 @@ func registerRestore(mux *http.ServeMux, d Deps) {
 				paths = append(paths, p)
 			}
 		}
-		if err := d.CheckConsole(r, id, paths); err != nil {
+		if err := d.CheckDestination(r, id, req.AgentID); err != nil {
 			return nil, refused(http.StatusForbidden, err)
 		}
-		if err := d.CheckDestination(r, id, req.AgentID); err != nil {
+		if err := d.CheckConsole(r, id, paths); err != nil {
 			return nil, refused(http.StatusForbidden, err)
 		}
 		rid, err := d.Store.QueueRestore(r.Context(), id, req.AgentID, req.Target, paths, req.Verify)

@@ -11,6 +11,7 @@ func TestRoleMatrix(t *testing.T) {
 		{"admin", PermUsers, true}, {"admin", PermStorage, true},
 		{"operator", PermJobs, true}, {"operator", PermStorage, false}, {"operator", PermUsers, false},
 		{"restore", PermRestore, true}, {"restore", PermJobs, false},
+		{"admin", PermRestoreOther, true}, {"operator", PermRestoreOther, false}, {"restore", PermRestoreOther, false}, {"viewer", PermRestoreOther, false},
 		{"viewer", PermView, true}, {"viewer", PermRun, false},
 		{"unknown", PermView, false}, {"", PermView, false},
 	} {

@@ -146,6 +146,7 @@ func TestTitle(t *testing.T) {
 		"backup.unlock":           {"Unlock a restore point", "storage"},
 		"job.m365_remove":         {"Remove an account that is no longer in Microsoft 365 from the backups", "storage"},
 		"files.restore":           {"Restore files into a new folder (FullZit)", "users"},
+		"settings.restore_to":     {"Let more roles restore onto another computer", "settings"},
 	}
 	if len(Actions) != len(want) {
 		t.Errorf("Actions has %d entries, want %d", len(Actions), len(want))

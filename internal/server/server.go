@@ -671,6 +671,7 @@ func (s *Server) handler(main bool) http.Handler {
 	mux.HandleFunc("POST /settings/unblock", s.ui(PermSettings, s.handleUnblockAddress))
 	mux.HandleFunc("POST /settings/tests", s.ui(PermSettings, s.handleSettingsRestoreTests))
 	mux.HandleFunc("POST /settings/four-eyes", s.ui(PermSettings, s.handleSettingsFourEyes))
+	mux.HandleFunc("POST /settings/restore-elsewhere", s.ui(PermSettings, s.handleSettingsRestoreElsewhere))
 	mux.HandleFunc("POST /settings/history", s.ui(PermSettings, s.handleSettingsHistory))
 	mux.HandleFunc("GET /approvals", s.ui(PermView, s.handleApprovals))
 	mux.HandleFunc("POST /approvals/{id}/{decision}", s.ui(PermView, s.handleApprovalDecision))
@@ -1845,7 +1846,7 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request, user string) 
 			_ = json.Unmarshal(run.Stats, restoreStats)
 		}
 	}
-	data, err := s.restoreFormData(r.Context(), run)
+	data, err := s.restoreFormData(r, run)
 	if err != nil {
 		s.serverError(w, err)
 		return
@@ -1893,36 +1894,47 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request, user string) 
 }
 
 // restoreFormData is what the restore forms (templates/_restore.html) need.
-func (s *Server) restoreFormData(ctx context.Context, run Run) (map[string]any, error) {
-	agents, err := s.store.ListAgents(ctx)
+// They offer only the computers the user may restore to.
+func (s *Server) restoreFormData(r *http.Request, run Run) (map[string]any, error) {
+	ctx := r.Context()
+	all, err := s.store.ListAgents(ctx)
 	if err != nil {
 		return nil, err
 	}
+	scope, err := s.restoreScope(r, run)
+	if err != nil {
+		return nil, err
+	}
+	agents := offer(all, scope.allows)
 	vm := vmDetails(run)
 	sys := s.store.runSystem(ctx, run)
 	sysRows, sysOther, sysTargets := systemForm(sys, agents)
 	var hosts []VMwareHost
 	if vm.Platform() == "vmware" {
-		all, err := s.store.ListVMwareHosts(ctx)
+		list, err := s.store.ListVMwareHosts(ctx)
 		if err != nil {
 			return nil, err
 		}
-		for _, h := range all {
-			if h.ProxyAgentID != nil {
+		for _, h := range list {
+			if h.ProxyAgentID != nil && scope.allowsVMware(h.ID) {
 				hosts = append(hosts, h)
 			}
 		}
 	}
+	var cross *crossRestoreData
+	if scope.any { // another hypervisor is another computer
+		cross = s.crossRestoreFormData(ctx, vm, agents)
+	}
 	return map[string]any{
-		"Run": run, "Agents": agents, "Inventory": inventories(agents), "VMwareHosts": hosts, "Damaged": damagedPacks(run), "DamagedIndex": damagedIndexFiles(run), "RepairCopy": s.repairCopyOffer(ctx, run),
-		"Missing": s.store.stillMissing(ctx, run), "VM": vm, "PVEAgents": pveAgents(agents), "VMAgents": hypervisorAgents(agents, vm.Platform()), "VMPlatform": vm.Platform(),
+		"OwnOnly": !scope.any, "Run": run, "Agents": agents, "Inventory": inventories(agents), "VMwareHosts": hosts, "Damaged": damagedPacks(run), "DamagedIndex": damagedIndexFiles(run), "RepairCopy": s.repairCopyOffer(ctx, run),
+		"Missing": s.store.stillMissing(ctx, run), "VM": vm, "PVEAgents": pveAgents(agents), "VMAgents": hypervisorAgents(offer(all, scope.allowsVM), vm.Platform()), "VMPlatform": vm.Platform(),
 		"System": sys, "LinuxAgents": linuxAgents(agents), "SelectedVMID": 0, "Browsable": s.browsableFileRun(ctx, run),
 		"SystemRows": sysRows, "SystemOther": sysOther, "SystemTargets": sysTargets,
 		"SQL": sqlDetails(run), "SQLPoints": s.store.sqlRestorePoints(ctx, run), "WindowsAgents": sqlRestoreAgents(agents, sqlDetails(run)),
 		"SQLInstance": s.store.jobSQLInstance(ctx, run), "SelectedDB": "", "SQLRestore": sqlRestoreOptions(run),
 		"M365": s.store.isM365Run(ctx, run), "Containers": containerFiles(run), "RestoreAgent": s.store.restoreAgent(ctx, run),
 		"OriginalNote": s.store.originalNote(ctx, run), "CopyUnclear": s.store.copyUnclear(ctx, run),
-		"Cross": s.crossRestoreFormData(ctx, vm, agents),
+		"Cross": cross,
 	}, nil
 }
 
@@ -1933,7 +1945,7 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request, _ string)
 	if b := r.FormValue("back"); strings.HasPrefix(b, "/restore?") {
 		back = b
 	}
-	if k := r.FormValue("kind"); k != "vm" && k != "vm-cross" && k != "system" { // system: handleSystemRestore, for the agent it finds
+	if k := r.FormValue("kind"); k != "vm" && k != "vm-cross" && k != "system" { // these check it for the agent they find
 		if err := s.checkRestoreDestination(r, id, formID(r, "agent_id")); err != nil {
 			redirectErr(w, r, back, err)
 			return

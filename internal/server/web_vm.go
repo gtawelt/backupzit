@@ -66,7 +66,11 @@ func (s *Server) handleVMRestore(w http.ResponseWriter, r *http.Request, runID i
 	case "instant":
 		o.NewVMID = -1
 		var rid int64
-		var err error
+		err := s.checkVMDestination(r, runID, formID(r, "agent_id"))
+		if err != nil {
+			redirectErr(w, r, back, err)
+			return
+		}
 		if hid := formID(r, "vmware_host_id"); hid > 0 {
 			rid, err = s.store.QueueVMwareInstant(r.Context(), runID, hid, o)
 		} else {
@@ -96,11 +100,16 @@ func (s *Server) handleVMRestore(w http.ResponseWriter, r *http.Request, runID i
 		return
 	}
 	var rid int64
+	agentID := formID(r, "agent_id")
+	agentID, o.HVCluster = s.clusterRestoreAgent(r.Context(), agentID, vmid, o.NewVMID == 0)
+	if err := s.checkVMDestination(r, runID, agentID); err != nil {
+		redirectErr(w, r, back, err)
+		return
+	}
 	if hid := formID(r, "vmware_host_id"); hid > 0 {
+		o.HVCluster = false
 		rid, err = s.store.QueueVMwareRestore(r.Context(), runID, hid, o)
 	} else {
-		agentID := formID(r, "agent_id")
-		agentID, o.HVCluster = s.clusterRestoreAgent(r.Context(), agentID, vmid, o.NewVMID == 0)
 		rid, err = s.store.QueueVMRestore(r.Context(), runID, agentID, o)
 	}
 	if err != nil {
@@ -109,6 +118,15 @@ func (s *Server) handleVMRestore(w http.ResponseWriter, r *http.Request, runID i
 	}
 	s.audit(r, "restore.vm", "run #%d: guest %d from backup #%d (new id %d, overwrite %v, remove first %v)", rid, vmid, runID, o.NewVMID, o.Overwrite, o.RemoveFirst)
 	redirectMsg(w, r, fmt.Sprintf("/runs/%d", rid), "VM restore queued.")
+}
+
+// checkVMDestination checks where a whole VM is restored to: the VMware
+// connection of the form, else the hypervisor of agentID.
+func (s *Server) checkVMDestination(r *http.Request, runID, agentID int64) error {
+	if hid := formID(r, "vmware_host_id"); hid > 0 {
+		return s.checkVMwareElsewhere(r, runID, hid)
+	}
+	return s.checkRestoreElsewhere(r, runID, agentID, true)
 }
 
 func (s *Server) handleSystemRestore(w http.ResponseWriter, r *http.Request, runID int64, back string) {
@@ -158,11 +176,13 @@ func (s *Server) handleSystemRestore(w http.ResponseWriter, r *http.Request, run
 		o.NewHardware = true
 		agentID = formID(r, "pve_agent_id")
 	}
-	if o.Mode != "pve-vm" { // a new VM changes nothing on the node itself
-		if err := s.checkRestoreDestination(r, runID, agentID); err != nil {
-			redirectErr(w, r, back, err)
-			return
-		}
+	check := func() error { return s.checkRestoreDestination(r, runID, agentID) }
+	if o.Mode == "pve-vm" { // a new VM changes nothing on the node itself
+		check = func() error { return s.checkRestoreElsewhere(r, runID, agentID, false) }
+	}
+	if err := check(); err != nil {
+		redirectErr(w, r, back, err)
+		return
 	}
 	rid, err := s.store.QueueSystemRestore(r.Context(), runID, agentID, o)
 	if err != nil {

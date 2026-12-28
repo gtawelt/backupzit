@@ -48,6 +48,7 @@
   {{template "reauth_download" $}}
   <p><button>{{T "Download"}}</button> <span class="muted small">{{T "one file as is, several files or folders as a ZIP archive"}}</span></p>
   <h3 class="mt">{{T "Or restore them on an agent"}}</h3>
+  {{template "restore_own_only" .}}
   <div class="stack">
     <div class="row">
       <label>{{T "Agent"}}

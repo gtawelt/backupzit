@@ -328,6 +328,12 @@ func (s *Server) handleBrowse(w http.ResponseWriter, r *http.Request, user strin
 		s.serverError(w, aerr)
 		return
 	}
+	scope, aerr := s.restoreScope(r, run)
+	if aerr != nil {
+		s.serverError(w, aerr)
+		return
+	}
+	agents, data["OwnOnly"] = offer(agents, scope.allows), !scope.any
 	data["Agents"] = agents
 	pd := pageData{Title: fmt.Sprintf("Browse image #%d", run.ID), Nav: "runs", User: user, Data: data}
 	if err != nil {

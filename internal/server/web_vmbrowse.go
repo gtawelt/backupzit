@@ -215,6 +215,12 @@ func (s *Server) handleVMBrowse(w http.ResponseWriter, r *http.Request, user str
 		s.serverError(w, aerr)
 		return
 	}
+	scope, aerr := s.restoreScope(r, p.run)
+	if aerr != nil {
+		s.serverError(w, aerr)
+		return
+	}
+	agents, data["OwnOnly"] = offer(agents, scope.allows), !scope.any
 	data["Agents"] = agents
 	s.render(w, r, "vmbrowse", pd)
 }

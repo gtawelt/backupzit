@@ -222,6 +222,12 @@ func (s *Server) handleFileBrowse(w http.ResponseWriter, r *http.Request, user s
 		s.serverError(w, aerr)
 		return
 	}
+	scope, aerr := s.restoreScope(r, run)
+	if aerr != nil {
+		s.serverError(w, aerr)
+		return
+	}
+	agents, data["OwnOnly"] = offer(agents, scope.allows), !scope.any
 	data["Agents"], data["RestoreAgent"] = agents, s.store.restoreAgent(r.Context(), run)
 	s.m365RestoreForm(r.Context(), run, agents, data)
 	s.render(w, r, "filebrowse", pd)

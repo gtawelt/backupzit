@@ -1031,20 +1031,31 @@ func agentOnHost(a Agent, host string, ips []string) bool {
 var errConsoleHostRestore = errors.New("restores onto the computer the console runs on are for administrators: a file written there can take over the console")
 
 // checkRestoreDestination refuses a restore that writes files or databases
-// on the console's own computer by a user who is no administrator. The agent
-// writes as root: a backup can hold a file somebody else put into a share,
-// and restored there it would hand out the console and with it every
-// computer it backs up (0.82). agentID 0 is the agent that made the backup.
+// onto a computer the user may not restore to: another one than the backup's
+// (checkRestoreElsewhere), or the console's own (checkConsoleHostRestore).
+// agentID 0 is the agent that made the backup.
 func (s *Server) checkRestoreDestination(r *http.Request, runID, agentID int64) error {
-	if mayGetConsoleConfig(r) {
-		return nil
-	}
 	if agentID == 0 {
 		run, err := s.store.GetRun(r.Context(), runID)
 		if err != nil {
 			return err
 		}
 		agentID = s.store.restoreAgent(r.Context(), run)
+	}
+	if err := s.checkConsoleHostRestore(r, agentID); err != nil {
+		return err
+	}
+	return s.checkRestoreElsewhere(r, runID, agentID, false)
+}
+
+// checkConsoleHostRestore refuses a restore that writes files or databases
+// on the console's own computer by a user who is no administrator. The agent
+// writes as root: a backup can hold a file somebody else put into a share,
+// and restored there it would hand out the console and with it every
+// computer it backs up (0.82).
+func (s *Server) checkConsoleHostRestore(r *http.Request, agentID int64) error {
+	if mayGetConsoleConfig(r) {
+		return nil
 	}
 	a, err := s.store.agentAny(r.Context(), agentID)
 	if errors.Is(err, ErrNotFound) {

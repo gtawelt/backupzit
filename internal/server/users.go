@@ -30,6 +30,8 @@ const (
 	PermStorage  = authz.PermStorage
 	PermSettings = authz.PermSettings
 	PermUsers    = authz.PermUsers
+
+	PermRestoreOther = authz.PermRestoreOther // restoreelsewhere.go
 )
 
 type Role = authz.Role
@@ -563,7 +565,7 @@ func (s *Server) handleUsers(w http.ResponseWriter, r *http.Request, user string
 	}
 	s.tokenStops(r.Context(), tokens)
 	s.render(w, r, "users", pageData{Title: "Users", Nav: "users", User: user, Data: map[string]any{
-		"Users": users, "Roles": Roles, "Perms": AllPerms, "LDAP": ls.Enabled, "MinPassword": MinPasswordLength, "Tokens": tokens}})
+		"Users": users, "Roles": s.store.rolesNow(r.Context()), "Perms": AllPerms, "LDAP": ls.Enabled, "MinPassword": MinPasswordLength, "Tokens": tokens}})
 }
 
 func (s *Server) handleUserCreate(w http.ResponseWriter, r *http.Request, _ string) {
@@ -779,6 +781,11 @@ func (s *Server) handleAccount(w http.ResponseWriter, r *http.Request, user stri
 func (s *Server) renderAccount(w http.ResponseWriter, r *http.Request, user, newToken string) {
 	me := currentUser(r)
 	role, _ := roleByKey(me.Role)
+	for _, x := range s.store.rolesNow(r.Context()) {
+		if x.Key == me.Role {
+			role = x
+		}
+	}
 	tokens, err := s.store.ListAPITokens(r.Context(), me.ID)
 	if err != nil {
 		s.serverError(w, err)
