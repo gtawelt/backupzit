@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -88,6 +89,91 @@ func TestRetentionAsksWhatMustStay(t *testing.T) {
 				if tc.removed == 1 && id == ids[0] {
 					t.Error("removed the backup a VM runs from")
 				}
+			}
+		})
+	}
+}
+
+// Restore points somebody ordered to delete stay when they were locked, or a
+// VM was started from them, after the order went out; without an answer of the
+// console nothing is deleted.
+func TestSnapshotDeleteAsksWhatMustStay(t *testing.T) {
+	old := keepRetry
+	keepRetry = time.Millisecond
+	defer func() { keepRetry = old }()
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name   string
+		answer func(w http.ResponseWriter, ids []string)
+		gone   []int // of the two ordered
+		says   string
+	}{
+		{"nothing new", func(w http.ResponseWriter, _ []string) { _ = json.NewEncoder(w).Encode(api.KeepReply{}) }, []int{0, 1}, "deleted 2 restore points"},
+		{"locked meanwhile", func(w http.ResponseWriter, ids []string) {
+			_ = json.NewEncoder(w).Encode(api.KeepReply{KeepSnapshots: ids[:1], LockedSnapshots: ids[:1]})
+		}, []int{1}, "it is locked"},
+		{"a VM runs from it", func(w http.ResponseWriter, ids []string) {
+			_ = json.NewEncoder(w).Encode(api.KeepReply{KeepSnapshots: ids[1:2]})
+		}, []int{0}, "a VM runs from it"},
+		{"paused meanwhile", func(w http.ResponseWriter, _ []string) { _ = json.NewEncoder(w).Encode(api.KeepReply{Hold: true}) }, nil, "retention is paused"},
+		{"database error", func(w http.ResponseWriter, _ []string) { w.WriteHeader(500) }, nil, "did not say"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			where := filepath.Join(dir, "repo")
+			be, err := backend.OpenLocal(where)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r, err := repo.Init(ctx, be, repo.Password("keep-now"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			src := filepath.Join(dir, "src")
+			if err := os.MkdirAll(src, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			var ids []string
+			for i := range 3 {
+				if err := os.WriteFile(filepath.Join(src, "f.txt"), []byte(strings.Repeat("x", 1000*(i+1))), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				sn, err := archiver.Run(ctx, r, archiver.Options{Paths: []string{src}, Version: "test"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				ids = append(ids, sn.ID.String())
+			}
+			r.Close()
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				if strings.HasSuffix(req.URL.Path, "/keep") {
+					tc.answer(w, ids)
+				}
+			}))
+			defer ts.Close()
+			a := &Agent{log: slog.New(slog.NewTextHandler(io.Discard, nil)), client: &Client{cfg: &Config{ServerURL: ts.URL}, http: ts.Client()}}
+			res := a.snapshotDelete(ctx, api.Run{ID: 7, RemoveSnapshots: ids[:2], Repository: api.Repository{URL: where, Password: "keep-now"}})
+			if said := res.Message + " " + strings.Join(res.Errors, " "); !strings.Contains(said, tc.says) {
+				t.Errorf("%s: %s", res.Status, said)
+			}
+			var want []string
+			for _, i := range tc.gone {
+				want = append(want, ids[i])
+			}
+			if !slices.Equal(res.Forgotten, want) {
+				t.Errorf("deleted %v, want %v", res.Forgotten, want)
+			}
+			be, err = backend.OpenLocal(where)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if r, err = repo.Open(ctx, be, repo.Password("keep-now")); err != nil {
+				t.Fatal(err)
+			}
+			defer r.Close()
+			left, err := r.ListSnapshots(ctx)
+			if err != nil || len(left) != 3-len(want) {
+				t.Errorf("%d restore points left, want %d (%v)", len(left), 3-len(want), err)
 			}
 		})
 	}

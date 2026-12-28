@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 
@@ -56,8 +57,9 @@ func (s *Store) queueSnapshotDelete(ctx context.Context, t Target, repoURL strin
 
 // addSnapshotDelete fills in a snapshot-delete run for the agent. The
 // checks of the page run again here: retention paused after a suspicious
-// backup, or a VM running from a backup in the repository (instant
-// recovery), refuse it; snapshots VMs run from are kept anyway.
+// backup, a VM running from a backup in the repository (instant recovery)
+// or a restore point locked since refuse it: the run may have waited days
+// for its agent. The agent asks once more before it deletes (keepNow).
 func (s *Server) addSnapshotDelete(ctx context.Context, run *Run, ar *api.Run) error {
 	if run.TargetID == nil {
 		return errors.New("storage target was deleted")
@@ -65,10 +67,23 @@ func (s *Server) addSnapshotDelete(ctx context.Context, run *Run, ar *api.Run) e
 	if err := s.store.deleteBlocked(ctx, *run.TargetID, run.RepoURL); err != nil {
 		return err
 	}
-	keep, err := s.store.instantSnapshots(ctx)
+	if err := s.store.lockedIn(ctx, *run.TargetID, run.RepoURL, run.Paths); err != nil {
+		return err
+	}
+	keep, locked, err := s.store.keepLists(ctx)
 	if err != nil {
 		return err
 	}
-	ar.RemoveSnapshots, ar.KeepSnapshots = run.Paths, keep
+	ar.RemoveSnapshots, ar.KeepSnapshots, ar.LockedSnapshots = run.Paths, keep, locked
 	return nil
+}
+
+// askedToDelete keeps the snapshots of forgotten that the console asked the
+// snapshot-delete run to remove: an agent must not hide other backups.
+func (s *Store) askedToDelete(ctx context.Context, runID int64, forgotten []string) ([]string, error) {
+	run, err := s.GetRun(ctx, runID)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(forgotten, func(id string) bool { return !slices.Contains(run.Paths, id) }), nil
 }
