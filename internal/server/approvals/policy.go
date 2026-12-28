@@ -65,9 +65,12 @@ var Actions = map[string]ActionInfo{
 	"storage.vm_delete":       {"Delete restore points of a VM", "storage"},
 	"storage.backup_delete":   {"Delete restore points of a backup job", "storage"},
 	"storage.free_versions":   {"Free hidden versions", "storage"},
+	"backup.unlock":           {"Unlock a restore point", "storage"},
 	"storage.repo_delete":     {"Delete a repository without restore points", "storage"},
 	"missing.forget":          {"Remove backups missing from immutable storage from the console", "jobs"},
 	"job.m365_ignore":         {"Ignore a Microsoft 365 item on later runs", "jobs"},
+	"job.m365_remove":         {"Remove an account that is no longer in Microsoft 365 from the backups", "storage"},
+	"files.restore":           {"Restore files into a new folder (FullZit)", "users"},
 	"job.from_template":       {"Create backup job from template (API)", "jobs"},
 }
 
@@ -91,7 +94,7 @@ func Policy(payload json.RawMessage) repo.RetentionPolicy {
 // requester).
 func DeletesBackups(action string, payload json.RawMessage) bool {
 	if action == "repair.forget" || action == "storage.vm_delete" || action == "storage.backup_delete" || action == "missing.forget" ||
-		action == "storage.free_versions" || action == "storage.repo_delete" {
+		action == "storage.free_versions" || action == "backup.unlock" || action == "job.m365_remove" || action == "storage.repo_delete" {
 		return true
 	}
 	if action != "agent.delete" {

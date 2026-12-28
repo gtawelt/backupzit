@@ -175,6 +175,8 @@ type runJSON struct {
 	Expired    bool            `json:"expired"`
 	// Commands: outcome and output of the commands before and after a backup.
 	Commands json.RawMessage `json:"commands,omitempty"`
+	// RestoredTo is the folder a restore over the API made (0.84).
+	RestoredTo string `json:"restored_to,omitempty"`
 	// Progress of a running run, once its agent reports it (0.72).
 	Progress *Progress `json:"progress,omitempty"`
 }
@@ -242,7 +244,7 @@ func toRunJSON(r core.Run, withCommands bool) runJSON {
 	return runJSON{ID: r.ID, Kind: r.Kind, Category: core.RunCategory(r.Kind), Status: r.Status, Trigger: r.Trigger, AgentID: r.AgentID, Agent: r.Hostname,
 		JobID: r.JobID, Job: deref(r.JobName), QueuedAt: r.QueuedAt, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt,
 		DurationS: int(r.Duration().Seconds()), Snapshot: r.SnapshotID, Message: r.Message, Errors: r.Errors,
-		Stats: r.Stats, Suspicious: r.Anomaly, Expired: r.Expired, Commands: r.Commands}
+		Stats: r.Stats, Suspicious: r.Anomaly, Expired: r.Expired, Commands: r.Commands, RestoredTo: r.RestoredTo}
 }
 
 // withRPO adds the RPO standing of a job.

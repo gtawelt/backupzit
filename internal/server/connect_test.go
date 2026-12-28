@@ -769,8 +769,9 @@ func TestActionTokenRoutes(t *testing.T) {
 	}
 	may := []string{"POST /api/v1/jobs/{id}/run", "POST /api/v1/jobs/{id}/test", "POST /api/v1/jobs/{id}/check", "POST /api/v1/jobs/{id}/enable", "POST /api/v1/jobs/{id}/disable"}
 	open := []string{"GET /api/v1/connect", "POST /api/v1/connect/token", "GET /api/v1/openapi.json"} // no token
-	// Reads of more than a viewer's role.
-	closed := []string{"GET /api/v1/runs/{id}/log", "GET /api/v1/audit", "GET /api/v1/restore-points"}
+	// Reads of more than a viewer's role, or with the right to restore files
+	// only (TestFileRestoreAPI).
+	closed := []string{"GET /api/v1/runs/{id}/log", "GET /api/v1/audit", "GET /api/v1/restore-points", "GET /api/v1/runs/{id}/files", "GET /api/v1/runs/{id}/files/find"}
 	n := 0
 	for p, ops := range doc.Paths {
 		for m := range ops {

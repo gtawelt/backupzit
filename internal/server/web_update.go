@@ -75,12 +75,19 @@ type UpdateSettings struct {
 	// KeepPreUpgrade: how many copies made before updates are kept
 	// (containers); nil: 3.
 	KeepPreUpgrade *int `json:"keep_pre_upgrade,omitempty"`
+	// AutoInstall installs new versions of the console by itself, in the hour
+	// that begins at AutoHour (server time), AutoAfterDays days after their
+	// release (nil: 3; autoupdate.go).
+	AutoInstall   bool `json:"auto_install,omitempty"`
+	AutoHour      int  `json:"auto_hour,omitempty"`
+	AutoAfterDays *int `json:"auto_after_days,omitempty"`
 }
 
 type updater struct {
 	dir    string // data directory/update
 	helper bool   // the root helper is installed
 
+	reporting sync.Mutex // one reportUpdateResult at a time
 	mu        sync.Mutex
 	checked   time.Time
 	checkErr  string
@@ -129,6 +136,9 @@ func (s *Server) StartUpdates(ctx context.Context, dataDir string) {
 	// variables a test changes.
 	start, every := updateStartDelay, updateCheckEvery
 	go s.releaseCheckLoop(ctx, s.upd, start, every)
+	if s.upd.helper {
+		go s.runAutoUpdates(ctx)
+	}
 	if s.upd.helper { // refresh the operating system status daily
 		go func() {
 			wait := start
@@ -280,6 +290,8 @@ func (s *Server) checkUpdates(ctx context.Context) error {
 // reportUpdateResult records the outcome of the last update once, and
 // updates the agents after a successful console update.
 func (s *Server) reportUpdateResult(ctx context.Context) {
+	s.upd.reporting.Lock()
+	defer s.upd.reporting.Unlock()
 	var res update.Result
 	if update.ReadJSON(filepath.Join(s.upd.dir, "result.json"), &res) != nil {
 		return
@@ -289,12 +301,21 @@ func (s *Server) reportUpdateResult(ctx context.Context) {
 	if !res.Finished.After(seen) {
 		return
 	}
+	// The failed version is noted before anything ends the wait for the result.
+	if res.Status != "installed" && update.Newer(res.Version, s.Version) {
+		if err := s.store.SetSetting(ctx, settingUpdateFailed, res.Version); err != nil {
+			s.log.Error("note the failed update", "err", err)
+			return // looked at again
+		}
+	}
 	_ = s.store.SetSetting(ctx, "update_result_seen", res.Finished)
+	s.endAutoTry(ctx)
 	detail := fmt.Sprintf("%s → %s: %s", res.From, res.Version, res.Status)
 	if _, err := s.store.AppendAudit(ctx, "", "update.result", detail+": "+res.Message, ""); err != nil {
 		s.log.Error("audit log", "err", err)
 	}
 	if res.Status != "installed" {
+		s.store.releaseStarts() // jobs go on; this version is not tried again by itself
 		s.mailAdmins(ctx, func(l *language) (string, string) {
 			return "[BackupZit] " + l.T("Console update to %s: %s", res.Version, res.Status), res.Message + "\n"
 		})
@@ -337,6 +358,7 @@ type updatePage struct {
 	Dist        distUsage
 	PreUpgrade  uint64
 	PreUpgradeN int
+	Auto        autoStatus
 }
 
 func (s *Server) updatePageData(ctx context.Context) updatePage {
@@ -356,6 +378,7 @@ func (s *Server) updatePageData(ctx context.Context) updatePage {
 	if _, err := os.Stat(filepath.Join(u.dir, "request.json")); err == nil {
 		p.Pending = true
 	}
+	p.Auto = s.autoStatusNow(ctx, p.Settings, p.Available)
 	var res update.Result
 	if update.ReadJSON(filepath.Join(u.dir, "result.json"), &res) == nil {
 		p.Last = &res
@@ -399,11 +422,22 @@ func (s *Server) stageUpdate(ctx context.Context, m *update.Manifest, raw []byte
 	if _, err := os.Stat(filepath.Join(u.dir, "request.json")); err == nil {
 		return errors.New("an update is already being installed")
 	}
+	s.reportUpdateResult(ctx)
+	if s.autoTried(ctx) {
+		return errors.New("an update is already being installed")
+	}
 	if err := fetch(f, filepath.Join(u.dir, f.Name)); err != nil {
 		return fmt.Errorf("download %s: %w", f.Name, err)
 	}
-	return update.WriteJSON(filepath.Join(u.dir, "request.json"),
+	if err := s.store.SetSetting(ctx, settingAutoTry, autoTry{Version: m.Version, At: time.Now()}); err != nil {
+		return err
+	}
+	err := update.WriteJSON(filepath.Join(u.dir, "request.json"),
 		update.Request{Manifest: raw, Signature: sig, File: f.Name, Requested: time.Now().UTC(), User: user}, 0o640)
+	if err != nil {
+		s.endAutoTry(ctx)
+	}
+	return err
 }
 
 func (s *Server) handleUpdateInstall(w http.ResponseWriter, r *http.Request, user string) {

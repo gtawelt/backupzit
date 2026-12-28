@@ -30,6 +30,18 @@ type UpdateSettings struct {
 	Notify            bool   `json:"notify"`
 	KeepAgentVersions *int   `json:"keep_agent_versions,omitempty"`
 	KeepPreUpgrade    *int   `json:"keep_pre_upgrade,omitempty"`
+	// New versions of the console installed by themselves (0.84).
+	AutoInstall   bool `json:"auto_install,omitempty"`
+	AutoHour      int  `json:"auto_hour,omitempty"`
+	AutoAfterDays *int `json:"auto_after_days,omitempty"`
+}
+
+// AutoDays mirrors the server default (3).
+func (u UpdateSettings) AutoDays() int {
+	if u.AutoAfterDays == nil {
+		return 3
+	}
+	return *u.AutoAfterDays
 }
 
 // AgentVersionsKept mirrors the server default (2).
@@ -63,6 +75,16 @@ func (d Deps) UpdateSettingsPost(w http.ResponseWriter, r *http.Request, _ strin
 	// the fields keeps the saved values.
 	old := d.UpdateSettings(r.Context())
 	cfg.KeepAgentVersions, cfg.KeepPreUpgrade = old.KeepAgentVersions, old.KeepPreUpgrade
+	cfg.AutoInstall, cfg.AutoHour, cfg.AutoAfterDays = old.AutoInstall, old.AutoHour, old.AutoAfterDays
+	if r.FormValue("auto_form") != "" { // only where the console can install them
+		hour, err1 := strconv.Atoi(r.FormValue("auto_hour"))
+		days, err2 := strconv.Atoi(r.FormValue("auto_after_days"))
+		if err1 != nil || err2 != nil || hour < 0 || hour > 23 || days < 0 || days > d.MaxAutoDays {
+			d.RedirectErr(w, r, back, d.ErrAutoDays)
+			return
+		}
+		cfg.AutoInstall, cfg.AutoHour, cfg.AutoAfterDays = r.FormValue("auto_install") == "on", hour, &days
+	}
 	maxKeep := d.MaxKeep
 	if maxKeep == 0 {
 		maxKeep = 100
@@ -91,7 +113,8 @@ func (d Deps) UpdateSettingsPost(w http.ResponseWriter, r *http.Request, _ strin
 		d.ServerError(w, err)
 		return
 	}
-	d.Audit(r, "settings.updates", "source %q, agents automatically %v, agent versions kept %d, copies before updates kept %d", cfg.Source, cfg.AutoAgents, cfg.AgentVersionsKept(), cfg.PreUpgradeKept())
+	d.Audit(r, "settings.updates", "source %q, agents automatically %v, agent versions kept %d, copies before updates kept %d, new versions installed automatically %v (from %d:00, %d days after the release)",
+		cfg.Source, cfg.AutoAgents, cfg.AgentVersionsKept(), cfg.PreUpgradeKept(), cfg.AutoInstall, cfg.AutoHour, cfg.AutoDays())
 	if cfg.Source != "" && d.HasUpdater != nil && d.HasUpdater() {
 		if err := d.CheckUpdates(r.Context()); err != nil {
 			d.RedirectErr(w, r, back, fmt.Errorf("saved, but the source cannot be read: %v", err))

@@ -109,7 +109,7 @@ func lvmVolumes(local, all []*lvmPV) []Volume {
 				}
 			}
 		}
-		out = append(out, newVG(cur, group).volumes()...)
+		out = append(out, newVG(cur, group).volumes(maxVolumes-len(out))...)
 	}
 	return out
 }
@@ -147,8 +147,8 @@ func newVG(meta *lvmPV, group []*lvmPV) *lvmVG {
 }
 
 // volumes lists the visible logical volumes (not the hidden parts of
-// mirrors, RAID or thin pools).
-func (g *lvmVG) volumes() []Volume {
+// mirrors, RAID or thin pools), at most limit.
+func (g *lvmVG) volumes(limit int) []Volume {
 	var names []string
 	for n, v := range g.lvs {
 		lv, _ := v.(map[string]any)
@@ -157,6 +157,7 @@ func (g *lvmVG) volumes() []Volume {
 		}
 	}
 	sort.Strings(names)
+	names = names[:min(len(names), limit)]
 	var out []Volume
 	for _, n := range names {
 		v := Volume{ID: "lvm/" + g.name + "/" + n, Name: "LVM " + g.name + "/" + n}
@@ -307,7 +308,7 @@ func readMetadata(r io.ReaderAt, mdaOff int64) (string, error) {
 	size := int64(binary.LittleEndian.Uint64(h[32:])) // #nosec G115 -- a value from a damaged disk that does not fit makes the following read fail
 	off := int64(binary.LittleEndian.Uint64(h[40:]))  // #nosec G115 -- a value from a damaged disk that does not fit makes the following read fail
 	n := int64(binary.LittleEndian.Uint64(h[48:]))    // #nosec G115 -- a value from a damaged disk that does not fit makes the following read fail
-	if n <= 0 || n > 16<<20 {
+	if n <= 0 || n > 4<<20 {                          // the default area has 1 MiB
 		return "", fmt.Errorf("no metadata")
 	}
 	buf := make([]byte, n)

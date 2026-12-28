@@ -43,6 +43,7 @@ func webUpdateSettings(u UpdateSettings) web.UpdateSettings {
 	return web.UpdateSettings{
 		Source: u.Source, AutoAgents: u.AutoAgents, Notify: u.Notify,
 		KeepAgentVersions: u.KeepAgentVersions, KeepPreUpgrade: u.KeepPreUpgrade,
+		AutoInstall: u.AutoInstall, AutoHour: u.AutoHour, AutoAfterDays: u.AutoAfterDays,
 	}
 }
 
@@ -50,6 +51,7 @@ func serverUpdateSettings(u web.UpdateSettings) UpdateSettings {
 	return UpdateSettings{
 		Source: u.Source, AutoAgents: u.AutoAgents, Notify: u.Notify,
 		KeepAgentVersions: u.KeepAgentVersions, KeepPreUpgrade: u.KeepPreUpgrade,
+		AutoInstall: u.AutoInstall, AutoHour: u.AutoHour, AutoAfterDays: u.AutoAfterDays,
 	}
 }
 
@@ -65,6 +67,7 @@ func (s *Server) webDeps() web.Deps {
 			return requestLanguage(r).T(format, args...)
 		},
 		RequestHelper: s.requestHelper,
+		ConfirmAdmin:  s.confirmAdmin,
 
 		ValidAddress: validAddress,
 		UserModeJobErr: func(a core.Agent) error {
@@ -151,8 +154,10 @@ func (s *Server) webDeps() web.Deps {
 		},
 		AgentRepoDir: agentRepoDir,
 
-		Version: s.Version,
-		MaxKeep: maxKeep,
+		Version:     s.Version,
+		MaxKeep:     maxKeep,
+		MaxAutoDays: maxAutoDays,
+		ErrAutoDays: errAutoDays,
 		UpdateSettings: func(ctx context.Context) web.UpdateSettings {
 			return webUpdateSettings(s.updateSettings(ctx))
 		},

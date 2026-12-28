@@ -41,6 +41,8 @@ type Deps struct {
 
 	// Network and SSH/time zone settings: handed to the root helper.
 	RequestHelper func(req update.Request) error
+	// ConfirmAdmin makes the user prove who they are (password or code).
+	ConfirmAdmin func(r *http.Request) error
 
 	// VMware hosts (handlers_vmware.go): store operations and the
 	// server-side probe/confirm machinery behind callbacks; the core
@@ -75,6 +77,8 @@ type Deps struct {
 	// Console self-update (handlers_update.go).
 	Version            string
 	MaxKeep            int // keep-limit ceiling of the settings form (0 = 100)
+	MaxAutoDays        int // longest wait before an automatic update
+	ErrAutoDays        error
 	UpdateSettings     func(ctx context.Context) UpdateSettings
 	SaveUpdateSettings func(ctx context.Context, u UpdateSettings) error
 	CheckUpdates       func(ctx context.Context) error
@@ -156,6 +160,11 @@ func (d Deps) SSHSettings(w http.ResponseWriter, r *http.Request, user string) {
 	}
 	c := netcfg.SSHConfig{Enabled: r.FormValue("enabled") == "on", Port: port}
 	if err := c.Validate(); err != nil {
+		d.RedirectErr(w, r, back, err)
+		return
+	}
+	// SSH is a way into the server itself: not with a stolen session alone.
+	if err := d.ConfirmAdmin(r); err != nil {
 		d.RedirectErr(w, r, back, err)
 		return
 	}

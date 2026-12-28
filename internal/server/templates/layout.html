@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
+<script src="/static/theme.js?v={{.Version}}"></script>
 <title>{{T .Title}} · BackupZit</title>
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/style.css?v={{.Version}}">
@@ -12,7 +13,7 @@
 {{end}}</head>
 <body class="{{if .User}}app{{else}}guest{{end}}"{{if .SessionLeft}} data-session-left="{{.SessionLeft}}" data-session-next="{{.SessionNext}}"{{end}}
  data-msg-copied="{{T "Copied"}}" data-msg-show-less="{{T "show less"}}"
- data-msg-no-disks="{{T "This agent has not reported its disks yet. Windows agents report them within a few minutes of starting."}}"
+ data-msg-no-disks="{{T "This agent has not reported its disks yet. Agents report them within a few minutes of starting."}}"
  data-msg-not-hypervisor="{{T "This agent is not on a Proxmox VE or Hyper-V host. Select the agent installed on the hypervisor host."}}"
  data-msg-no-guests="{{T "No VMs or containers on this node yet."}}"
  data-msg-no-other-disks="{{T "No other disks reported by this agent"}}"

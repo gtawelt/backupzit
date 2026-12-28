@@ -76,6 +76,7 @@ dosfstools
 e2fsprogs
 xfsprogs
 lvm2
+thin-provisioning-tools
 kmod
 udev
 iproute2

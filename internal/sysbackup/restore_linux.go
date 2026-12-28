@@ -73,6 +73,7 @@ func Restore(ctx context.Context, r *repo.Repository, sn *repo.Snapshot, opts Re
 		fn   func() error
 	}{
 		{"check target", j.checkTarget},
+		{"check volume groups", j.sameVG},
 		{"partition", j.eachDisk((*targetDisk).partition)},
 		{"boot code", j.eachDisk((*targetDisk).bootCode)},
 		{"LVM", j.lvm},
@@ -197,6 +198,44 @@ func (j *restoreJob) eachDisk(fn func(*targetDisk) error) func() error {
 func (j *restoreJob) run(name string, args ...string) (string, error) {
 	out, err := command(j.ctx, name, args...)
 	return string(out), err
+}
+
+// note adds a remark to the result.
+func (j *restoreJob) note(format string, args ...any) {
+	j.res.Notes = append(j.res.Notes, fmt.Sprintf(format, args...))
+}
+
+// sameVG looks for a volume group of the backup that this machine has too, on
+// another disk than the targets: LVM cannot have two of one name. It is asked
+// before anything is erased (#218: a Proxmox VE host is always "pve").
+func (j *restoreJob) sameVG() error {
+	used := map[string]bool{}
+	for _, t := range j.disks {
+		for _, p := range t.disk.Partitions {
+			if p.Content == "lvm" && p.VG != "" {
+				used[p.VG] = true
+			}
+		}
+	}
+	if len(used) == 0 {
+		return nil
+	}
+	out, err := j.run("pvs", "--noheadings", "--separator", "|", "-o", "pv_name,vg_name")
+	if err != nil {
+		return nil // looked at again before the volume group is made
+	}
+	for _, l := range strings.Split(out, "\n") {
+		pv, vg, _ := strings.Cut(strings.TrimSpace(l), "|")
+		onTarget := slices.ContainsFunc(j.disks, func(t *targetDisk) bool { return strings.HasPrefix(pv, t.dev) })
+		if used[vg] && !onTarget {
+			return errSameVG(vg)
+		}
+	}
+	return nil
+}
+
+func errSameVG(vg string) error {
+	return fmt.Errorf("a volume group named %q already exists on this machine; restore on another machine, or boot an empty machine or VM from the Linux recovery ISO and restore there", vg)
 }
 
 // checkTarget makes sure the targets are not in use and large enough, and
@@ -404,6 +443,61 @@ func (t *targetDisk) partDev(n int) string {
 	return "/dev/" + repo.PartDevName(filepath.Base(t.dev), n)
 }
 
+// gptArgs are the arguments of sgdisk that make the partitions where they were.
+func (t *targetDisk) gptArgs() []string {
+	// sgdisk moves the start of a partition to the next 2048 sectors unless it is
+	// told otherwise. The first one of a Proxmox VE installation goes from sector
+	// 34 to 2047 and could not be made at all (#218); others would not lie where
+	// they were.
+	args := []string{"--clear", "--set-alignment=1"}
+	if t.disk.ID != "" {
+		args = append(args, "--disk-guid="+t.disk.ID)
+	}
+	for _, n := range t.partNumbers() {
+		p := t.parts[n]
+		first := p.Start / t.sector
+		lastS := (p.Start+t.sizes[n])/t.sector - 1
+		args = append(args, fmt.Sprintf("--new=%d:%d:%d", n, first, lastS), fmt.Sprintf("--typecode=%d:%s", n, p.Type))
+		if p.UUID != "" {
+			args = append(args, fmt.Sprintf("--partition-guid=%d:%s", n, p.UUID))
+		}
+		if p.Name != "" {
+			args = append(args, fmt.Sprintf("--change-name=%d:%s", n, p.Name))
+		}
+		if bits, err := strconv.ParseUint(strings.TrimPrefix(p.Flags, "0x"), 16, 64); err == nil {
+			for b := 0; b < 64; b++ {
+				if bits&(1<<b) != 0 {
+					args = append(args, fmt.Sprintf("--attributes=%d:set:%d", n, b))
+				}
+			}
+		}
+	}
+	return args
+}
+
+// clearStarts writes zeros over the first and last MiB of every place a
+// partition will be. What an earlier system left there would be found as soon as
+// the partition appears: udev starts the old volume group at once, and then the
+// partition is in use (#218, a second restore onto the same disk).
+func (t *targetDisk) clearStarts() error {
+	const mib = 1 << 20
+	f, err := os.OpenFile(t.dev, os.O_WRONLY, 0) // #nosec G304 -- the target disk, which is erased
+	if err != nil {
+		return err
+	}
+	zero := make([]byte, mib)
+	for n, p := range t.parts {
+		size := t.sizes[n]
+		for _, at := range []uint64{p.Start, p.Start + size - min(size, mib)} {
+			if _, err := f.WriteAt(zero[:min(size, mib)], int64(at)); err != nil { // #nosec G115 -- disk offsets are below 2^63
+				_ = f.Close()
+				return fmt.Errorf("clear the place of partition %d: %w", n, err)
+			}
+		}
+	}
+	return errors.Join(f.Sync(), f.Close())
+}
+
 func (t *targetDisk) partition() error {
 	j := t.j
 	nums := t.partNumbers()
@@ -417,31 +511,12 @@ func (t *targetDisk) partition() error {
 		if _, err := j.run("sgdisk", "--zap-all", t.dev); err != nil {
 			return err
 		}
-		args := []string{"--clear"}
-		if t.disk.ID != "" {
-			args = append(args, "--disk-guid="+t.disk.ID)
-		}
-		for _, n := range nums {
-			p := t.parts[n]
-			first := p.Start / t.sector
-			lastS := (p.Start+t.sizes[n])/t.sector - 1
-			args = append(args, fmt.Sprintf("--new=%d:%d:%d", n, first, lastS), fmt.Sprintf("--typecode=%d:%s", n, p.Type))
-			if p.UUID != "" {
-				args = append(args, fmt.Sprintf("--partition-guid=%d:%s", n, p.UUID))
-			}
-			if p.Name != "" {
-				args = append(args, fmt.Sprintf("--change-name=%d:%s", n, p.Name))
-			}
-			if bits, err := strconv.ParseUint(strings.TrimPrefix(p.Flags, "0x"), 16, 64); err == nil {
-				for b := 0; b < 64; b++ {
-					if bits&(1<<b) != 0 {
-						args = append(args, fmt.Sprintf("--attributes=%d:set:%d", n, b))
-					}
-				}
-			}
-		}
-		args = append(args, t.dev)
-		if _, err := j.run("sgdisk", args...); err != nil {
+	}
+	if err := t.clearStarts(); err != nil {
+		return err
+	}
+	if t.disk.Table == "gpt" {
+		if _, err := j.run("sgdisk", append(t.gptArgs(), t.dev)...); err != nil {
 			return err
 		}
 	} else {
@@ -591,7 +666,7 @@ func (j *restoreJob) lvm() error {
 			continue
 		}
 		if out, err := j.run("vgs", "--noheadings", "-o", "vg_name", vg.Name); err == nil && strings.TrimSpace(out) != "" {
-			return fmt.Errorf("a volume group named %q already exists on this machine; restore on another machine or into a VM", vg.Name)
+			return errSameVG(vg.Name)
 		}
 		cfg, err := os.CreateTemp("", "bz-vgcfg-*")
 		if err != nil {
@@ -614,13 +689,77 @@ func (j *restoreJob) lvm() error {
 		if _, err := j.run("vgcfgrestore", "--force", "-f", cfg.Name(), vg.Name); err != nil {
 			return err
 		}
+		pools, err := j.dropThin(vg.Name)
+		if err != nil {
+			return err
+		}
 		if _, err := j.run("vgchange", "-ay", vg.Name); err != nil {
 			return err
 		}
+		j.makeThin(vg.Name, pools)
 		j.vgs = append(j.vgs, vg.Name)
 	}
 	_, _ = j.run("udevadm", "settle")
 	return nil
+}
+
+// thinPool is a thin pool of the machine that was backed up.
+type thinPool struct{ name, size, meta, chunk string }
+
+// parseThin finds the thin pools and the number of volumes in them in the
+// output of lvs (fields separated by |).
+func parseThin(out string) (pools []thinPool, volumes int) {
+	for _, l := range strings.Split(out, "\n") {
+		f := strings.Split(strings.TrimSpace(l), "|")
+		if len(f) != 5 {
+			continue
+		}
+		switch f[1] {
+		case "thin":
+			volumes++
+		case "thin-pool":
+			pools = append(pools, thinPool{f[0], f[2], f[3], f[4]})
+		}
+	}
+	return pools, volumes
+}
+
+// dropThin removes the thin pools of a volume group that was just recreated,
+// with their volumes. A system backup does not hold what was in them (on a
+// Proxmox VE host the disks of its VMs, #218), so the pool's own bookkeeping on
+// the new disk is empty or rubbish, and the volume group could not be used.
+func (j *restoreJob) dropThin(vg string) ([]thinPool, error) {
+	out, err := j.run("lvs", "--noheadings", "--nosuffix", "--units", "b", "--separator", "|", "-o", "lv_name,segtype,lv_size,lv_metadata_size,chunk_size", vg)
+	if err != nil {
+		return nil, err
+	}
+	pools, volumes := parseThin(out)
+	for _, p := range pools {
+		if _, err := j.run("lvremove", "-ff", "-y", vg+"/"+p.name); err != nil {
+			return nil, err
+		}
+	}
+	if volumes > 0 {
+		j.note("what was in the thin pools of the volume group %s (volumes: %d) is not in a system backup; on a Proxmox VE host these are the disks of VMs and containers, which come back from their own backups", vg, volumes)
+	}
+	return pools, nil
+}
+
+// makeThin creates the thin pools again, empty. The machine starts without
+// them too.
+func (j *restoreJob) makeThin(vg string, pools []thinPool) {
+	for _, p := range pools {
+		args := []string{"-y", "--type", "thin-pool", "-L", p.size + "b", "-n", p.name}
+		if p.meta != "" && p.meta != "0" {
+			args = append(args, "--poolmetadatasize", p.meta+"b")
+		}
+		if p.chunk != "" && p.chunk != "0" {
+			args = append(args, "--chunksize", p.chunk+"b")
+		}
+		if _, err := j.run("lvcreate", append(args, vg)...); err != nil {
+			j.note("the empty thin pool %s/%s could not be created again, create it by hand: %v", vg, p.name, err)
+		}
+	}
 }
 
 // fsDev maps a file system device of the layout to the target device.

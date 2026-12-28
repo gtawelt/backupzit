@@ -9,6 +9,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
+	"iter"
 	"strings"
 	"unicode/utf16"
 )
@@ -55,10 +56,7 @@ func VolumesAcross(disk io.ReaderAt, size int64, more func() ([]Disk, error)) (v
 		return nil, err
 	}
 	var pvs []*lvmPV
-	for i, p := range parts {
-		if p.FS != "lvm" {
-			continue
-		}
+	for i, p := range physicalVolumes(parts) {
 		pv, err := readPV(p.r)
 		if err != nil {
 			parts[i].Name += fmt.Sprintf(" (LVM: %v)", err)
@@ -77,10 +75,7 @@ func VolumesAcross(disk io.ReaderAt, size int64, more func() ([]Disk, error)) (v
 			if err != nil {
 				continue // another disk without a readable table holds no PV of ours
 			}
-			for _, p := range ps {
-				if p.FS != "lvm" {
-					continue
-				}
+			for _, p := range physicalVolumes(ps) {
 				if pv, err := readPV(p.r); err == nil {
 					all = append(all, pv)
 				}
@@ -88,6 +83,28 @@ func VolumesAcross(disk io.ReaderAt, size int64, more func() ([]Disk, error)) (v
 		}
 	}
 	return append(parts, lvmVolumes(pvs, all)...), nil
+}
+
+// physicalVolumes yields the partitions that hold an LVM physical volume.
+// Many entries of a crafted table can point to one of them, and its metadata
+// (up to 4 MiB of text) would be read for each: every place counts once, and
+// there is a limit.
+func physicalVolumes(parts []Volume) iter.Seq2[int, Volume] {
+	return func(yield func(int, Volume) bool) {
+		seen := map[int64]bool{}
+		for i, p := range parts {
+			if p.FS != "lvm" || seen[p.Offset] {
+				continue
+			}
+			if len(seen) == maxLVMDisks {
+				return
+			}
+			seen[p.Offset] = true
+			if !yield(i, p) {
+				return
+			}
+		}
+	}
 }
 
 // missingPVs tells whether a volume group of pvs has physical volumes
@@ -141,6 +158,13 @@ func diskPartitions(disk io.ReaderAt, size int64) ([]Volume, error) {
 	}
 	return parts, nil
 }
+
+// Bounds of what one disk can hold: real ones have a handful of physical
+// volumes and at most some hundred logical ones.
+const (
+	maxLVMDisks = 16
+	maxVolumes  = 4096
+)
 
 // looksLikeFS reports a file system boot sector (NTFS/FAT also end in 55AA).
 func looksLikeFS(head []byte) bool {
