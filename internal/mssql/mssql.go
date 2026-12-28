@@ -207,7 +207,10 @@ func (s *Server) Restore(ctx context.Context, o RestoreOptions) (err error) {
 		return errors.New("invalid database name")
 	}
 	var exists int
-	_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sys.databases WHERE name = @p1`, o.Target).Scan(&exists)
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sys.databases WHERE name = @p1`, o.Target).Scan(&exists); err != nil {
+		// Not "it does not exist": the restore would go over it.
+		return fmt.Errorf("look for the database %s: %w", o.Target, permissionHint(err))
+	}
 	if exists > 0 && !o.Replace {
 		return fmt.Errorf("database %s exists; restore under another name or choose to replace it", o.Target)
 	}
@@ -304,7 +307,11 @@ func (s *Server) fileList(ctx context.Context, file string) ([]backupFile, strin
 		}
 		out = append(out, f)
 	}
+	err = rows.Err()
 	_ = rows.Close()
+	if err != nil {
+		return nil, "", err // a file missing in the list would not be moved
+	}
 	name, err := s.headerName(ctx, file)
 	if err != nil {
 		return nil, "", err
@@ -362,6 +369,20 @@ func safeFile(name string) string {
 		}
 		return r
 	}, name)
+}
+
+// stageFile is a file name for the backup of db that no other database of
+// this run uses: safeFile maps several characters to "_", and SQL Server
+// would add the second backup to the first one's file, from which a restore
+// then takes the wrong database (0.80, L9). Windows ignores the case.
+func stageFile(db, ext string, used map[string]bool) string {
+	base := safeFile(db)
+	name := base + ext
+	for i := 2; used[strings.ToLower(name)]; i++ {
+		name = fmt.Sprintf("%s-%d%s", base, i, ext)
+	}
+	used[strings.ToLower(name)] = true
+	return name
 }
 
 // SafeFile is safeFile for callers naming backup files.

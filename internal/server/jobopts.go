@@ -304,6 +304,7 @@ func optionsFromForm(r *http.Request, old JobOptions, canCommands bool) JobOptio
 		}
 		if r.FormValue("m365_users_mode") == "all" {
 			o.M365ExcludeUsers = lines(r.FormValue("m365_users_exclude"))
+			o.M365ExcludeOneDrive = lines(r.FormValue("m365_onedrive_exclude"))
 		} else {
 			o.M365PickNoneUsers = r.FormValue("m365_users_mode") == "list" && len(lines(r.FormValue("m365_users"))) == 0
 		}
@@ -314,7 +315,7 @@ func optionsFromForm(r *http.Request, old JobOptions, canCommands bool) JobOptio
 	} else {
 		o.M365Tenant, o.M365Client, o.M365Secret, o.M365NoMail, o.M365NoOneDrive = old.M365Tenant, old.M365Client, old.M365Secret, old.M365NoMail, old.M365NoOneDrive
 		o.M365Calendar, o.M365SharePoint, o.M365Sites = old.M365Calendar, old.M365SharePoint, old.M365Sites
-		o.M365ExcludeUsers, o.M365ExcludeSites = old.M365ExcludeUsers, old.M365ExcludeSites
+		o.M365ExcludeUsers, o.M365ExcludeSites, o.M365ExcludeOneDrive = old.M365ExcludeUsers, old.M365ExcludeSites, old.M365ExcludeOneDrive
 	}
 	o.HVCluster = old.HVCluster
 	return o
@@ -424,7 +425,7 @@ func (s *Server) handleJobEdit(w http.ResponseWriter, r *http.Request, _ string)
 	// retention, a schedule that runs less, fewer sources, more excludes)
 	// wait for a second user; the other changes are saved now (B1).
 	var change jobChange
-	held := false
+	held, wanted := false, j
 	if s.store.fourEyes(r.Context()) {
 		change, held = holdWeakenedIdle(old, &j, func(id int64) bool {
 			p, err := s.store.GetJob(r.Context(), id)
@@ -437,10 +438,19 @@ func (s *Server) handleJobEdit(w http.ResponseWriter, r *http.Request, _ string)
 		redirectErr(w, r, back+"/edit", errAlreadyRequested)
 		return
 	}
-	note, err := s.m365Precheck(r.Context(), requestLanguage(r), j)
+	// The app to check is the one asked for, also when it waits: a mistake
+	// shows now and not at the approval (K2).
+	check := j
+	if held && slices.Contains(change.Held, "m365_app") {
+		check = wanted
+	}
+	note, err := s.m365Precheck(r.Context(), requestLanguage(r), check)
 	if err != nil {
 		redirectErr(w, r, back+"/edit", err)
 		return
+	}
+	if held && slices.Contains(change.Held, "m365_app") {
+		change.M365Secret = s.store.seal(ctxM365Secret, wanted.Options.M365Secret)
 	}
 	if err := s.store.UpdateJob(r.Context(), j); err != nil {
 		redirectErr(w, r, back+"/edit", err)
@@ -459,23 +469,26 @@ func (s *Server) handleJobEdit(w http.ResponseWriter, r *http.Request, _ string)
 
 // commandsAudit notes changed commands in the audit log.
 func commandsAudit(old, cur JobOptions) string {
-	if old.PreCommand == cur.PreCommand && old.PostCommand == cur.PostCommand {
-		return ""
+	out := ""
+	if old.PreCommand != cur.PreCommand || old.PostCommand != cur.PostCommand {
+		out = "; commands changed: before " + commandMark(cur.PreCommand) + ", after " + commandMark(cur.PostCommand)
 	}
-	// Commands often carry passwords: the log shows that they changed and a
-	// short fingerprint of each, not their text.
-	return fmt.Sprintf("; commands changed: pre %s -> %s, post %s -> %s",
-		commandPrint(old.PreCommand), commandPrint(cur.PreCommand), commandPrint(old.PostCommand), commandPrint(cur.PostCommand))
+	// The checks of a boot test are commands too, inside the VMs.
+	if !slices.Equal(old.BootChecks, cur.BootChecks) {
+		out += "; boot test checks changed: " + commandMark(strings.Join(cur.BootChecks, "\n"))
+	}
+	return out
 }
 
-// commandPrint is "none" for an empty command, else the first bytes of its
-// SHA-256.
-func commandPrint(c string) string {
+// commandMark stands for a command in the audit log: enough to compare it
+// with the one on the job's page. The text may hold a password, and more
+// people read the log, its CSV, the syslog and the diagnostics (C15).
+func commandMark(c string) string {
 	if c == "" {
 		return "none"
 	}
-	sum := sha256.Sum256([]byte(c))
-	return hex.EncodeToString(sum[:4])
+	h := sha256.Sum256([]byte(c))
+	return "sha256:" + hex.EncodeToString(h[:4])
 }
 
 func everyChoices() []int { return []int{15, 30, 60, 120, 180, 240, 360, 480, 720} }

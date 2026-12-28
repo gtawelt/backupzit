@@ -75,7 +75,7 @@ Then open `https://<address>:8443`, sign in as `admin`, add storage, enroll an a
 | **Hyper-V** VMs, also **failover clusters** | agentless, resilient change tracking (also for VMs that are off); optionally application-consistent only (VSS in the guest, for AD and SQL Server); all VMs except chosen ones; data disks can be left out; a clustered VM keeps its history when it moves to another node, also during a backup | new VM on the same or another Hyper-V host, also onto a Cluster Shared Volume as a cluster role; restored over the existing VM, the vTPM (BitLocker) is kept |
 | **Databases** | SQL Server, PostgreSQL, MySQL/MariaDB with native tools; log backups; MySQL/MariaDB tables without their data | a single database to any point in time, under a new name or in place |
 | **NAS shares** | SMB or NFS share read by any agent, nothing installed on the NAS | into a folder or back onto the share |
-| **Microsoft 365** | Exchange Online mail (.eml), calendars (.ics), contacts (.vcf), OneDrive and SharePoint through Microsoft Graph, read-only permissions | browse and download, or restore into a folder |
+| **Microsoft 365** | Exchange Online mail (.eml), calendars (.ics), contacts (.vcf), OneDrive and SharePoint through Microsoft Graph, read-only permissions | browse and download, restore into a folder, or put back into Microsoft 365 (always into new folders and calendars, with a sign-in for each restore) |
 
 VMs of all three hypervisors can also be restored on another one: a Hyper-V, Proxmox VE or VMware VM becomes a new VM on any of the other two, with its CPUs, memory, firmware (BIOS/UEFI, Secure Boot), disks and network adapters converted and disk controllers the guest has drivers for.
 
@@ -95,14 +95,14 @@ Single files and folders are restored straight from the disks of VM backups of a
 **Management:**
 - Schedules, job chains (run B after A; a job can also be started alone, without the jobs chained after it), backup windows, RPO and retention per job.
 - Email, Slack, Teams, Discord, ntfy, Gotify, Telegram and webhook notifications.
-- Reports (PDF and CSV, emailed on a schedule) and a calendar of runs; each run shows its compression ratio and how much data was already stored.
+- Reports (PDF and CSV, emailed on a schedule, also per agent tag, for example one site) and a calendar of runs; each run shows its compression ratio and how much data was already stored.
 - The dashboard warns about computers without a backup job, agents whose clock is off, and two machines using one agent (for example a cloned VM).
 - A Windows tray icon (can be hidden per agent, or with `HIDETRAY=1` at installation) and a macOS menu bar app with the backup status and *Back up now*.
 - Removing an agent can also uninstall it from the computer, keeping or deleting its backups.
 - A diagnostics zip for support requests (without passwords or keys), and a light and dark theme.
 - Roles (Administrator, Backup operator, Restore operator, Viewer).
 - LDAP / Active Directory and single sign-on (SAML, OpenID Connect).
-- Two-factor sign-in and a REST API with an OpenAPI specification ([openapi.json](internal/server/openapi.json)): status, agents, jobs, runs, restores (also starting a file restore), reports, storage and Prometheus metrics, and jobs created from templates an administrator made (for a central console; the caller chooses only the template, the agent and the name); webhooks for finished runs.
+- Two-factor sign-in with several authenticator apps and security keys (WebAuthn) per account, and a REST API with an OpenAPI specification ([openapi.json](internal/server/openapi.json)): status, agents, jobs, runs, restores (also starting a file restore), reports, storage and Prometheus metrics, and jobs created from templates an administrator made (for a central console; the caller chooses only the template, the agent and the name); webhooks for finished runs.
 - Signed self-updates of the console and of the agents.
 - A backup of the console itself, encrypted with its own key (no agent has it).
 
@@ -306,7 +306,7 @@ The complete guide (all job kinds, restores, bare-metal recovery, security, trou
 
 ## Installing agents
 
-On the console's *Agents* page, *Create enrollment token* shows an **enrollment code** (`BZ1-…`). One code is valid for 7 days and works for any number of machines.
+On the console's *Agents* page, *Create enrollment token* shows an **enrollment code** (`BZ1-…`). One code is valid for 7 days and works for any number of machines. Next to it the console shows a ready script for Windows and one for Linux (for SSH, PowerShell or an RMM): it downloads the agent from your own console, checks it and enrolls the computer.
 
 **Windows** (10, 11, Server 2016 and newer; Windows 7 / 2008 R2 / 2012 R2 use the `-legacy.msi`):
 - Run the MSI and paste the code when the installer asks for it.
@@ -370,11 +370,11 @@ Without internet access, upload the release files on the same page. Updating wit
 | Linux agent | Debian, Ubuntu, AlmaLinux, Rocky Linux (64-bit), Proxmox VE 7, 8 and 9 |
 | macOS agent (**beta**) | macOS 13 and newer on Apple silicon and Intel (one universal package): files and folders. Not on a Mac: system / bare-metal backups (the sealed system volume is reinstalled), disk images, hypervisor hosts and the VMware proxy, NAS share jobs |
 | Hypervisors | Proxmox VE 7/8/9, Hyper-V (Windows Server 2016+ including failover clusters, Windows 10/11), VMware ESXi 6.7, 7, 8 (also with the free license), vCenter Server 7, 8 |
-| Microsoft 365 | any tenant with an app registration (application permissions, read-only) |
+| Microsoft 365 | any tenant with an app registration (application permissions, read-only); a second one, without a secret, for restores into the tenant |
 
 What is tested, untested and not supported is listed in [docs/SUPPORT_MATRIX.md](docs/SUPPORT_MATRIX.md); the threat model of the console is in [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
 
-**Planned:** instant recovery for Hyper-V, restore directly into Microsoft 365 mailboxes, Teams chats.
+**Planned:** instant recovery for Hyper-V, Teams chats.
 
 ## Agent CLI (standalone)
 
@@ -584,7 +584,7 @@ Install the Windows agent on the Hyper-V host and create a *Hyper-V* job; VMs ar
 Yes. Boot the Windows recovery ISO (built with the Windows recovery kit from the console's Recovery media page) or the Linux recovery ISO, pick the backup in the console and restore the disks; drivers for different hardware are handled.
 
 **Does BackupZit back up Microsoft 365?**
-Yes: Exchange Online mail (.eml), calendars, contacts, OneDrive and SharePoint through Microsoft Graph with read-only application permissions.
+Yes: Exchange Online mail (.eml), calendars, contacts, OneDrive and SharePoint through Microsoft Graph with read-only application permissions. Since 0.80 a backup can also be put back into the tenant: always into new folders, calendars and contact folders, with a sign-in at Microsoft for each restore.
 
 **Where are backups stored, and are they safe from ransomware?**
 On SFTP/NAS, S3-compatible storage, SMB, Azure Blob Storage, USB or local disks, encrypted with AES-256 and deduplicated. Immutable backups (S3 Object Lock or the write-once hardened repository), detection of ransomware-like changes and automatic restore tests protect them.

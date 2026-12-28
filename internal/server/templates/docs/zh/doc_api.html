@@ -7,6 +7,12 @@
 <pre>Authorization: Bearer bzt_...</pre>
 <p>令牌可以设置过期时间，可由其所有者或管理员撤销（<a href="/users">用户</a>），所有者被禁用后令牌会被撤销（重新启用所有者不会恢复这些令牌）。使用令牌执行的操作会以令牌名称记录在审计日志中。由管理员设置的新密码也会撤销所有者的令牌。 与创建用户一样，创建令牌需要输入您的密码或双因素验证码（单点登录用户：10 分钟内的一次登录）。LDAP 用户和单点登录用户的令牌必须在 365 天内过期；使用令牌时不会在身份提供方核对单点登录账户。 从 0.62 开始，LDAP 用户的令牌在使用时也会在目录中检查（最多每 15 分钟一次）：在目录中被删除或不属于任何 BackupZit 组的账户会使令牌停止工作，目录中的角色降低也会降低令牌的权限；在无法访问目录期间，其最后一次答复在一天内有效。</p>
 
+<p><b>FullZit 的操作</b>是角色列表中的一个受限选项：此类令牌的读取权限与查看者相同，只能启动现有作业的备份、还原测试和数据检查，以及启用或禁用作业。其他一切请求返回 403。</p>
+
+<h2 id="fullzit">一键连接 FullZit</h2>
+<p>FullZit 是面向多个产品的中央控制台，无需复制即可获得令牌：在 FullZit 中点击 <b>Connect</b>，在此处以管理员身份登录并点击<b>允许</b>。对于尚未连接的 FullZit，您需要输入其地址，这样别人发给您的链接就无法连接另一个 FullZit；用密码或双因素验证码确认（单点登录：5 分钟内的一次登录）。选择它可以做什么：读取、执行操作（如上），以及从作业模板创建作业；最后一项每次默认关闭。</p>
+<p>访问权限有效期为 365 天，由 LDAP 或单点登录用户允许时为 90 天，续期方式相同。当允许它的管理员被禁用、删除或不再是管理员，另一位管理员重置其密码，或您在<a href="/settings/fullzit">设置 → FullZit 连接</a>中点击<b>结束</b>时，访问即终止。连接新地址时，其他管理员会收到电子邮件，审计日志记录每一步。如果 Web 访问仅限于特定地址，则 FullZit 的服务器必须在其中。</p>
+
 <h2>端点</h2>
 <p>所有响应均为 JSON。基础 URL：<code>https://&lt;控制台&gt;:8443</code>。启用<i>端口 8443 仅供代理使用</i>（参见 <a href="/docs/security#web-access">Web 控制台访问</a>）时，API（包括 <code>/api/v1/metrics</code> 和 <code>openapi.json</code>）只在 Web 端口（通常为 443）上应答；设置了<i>允许的地址</i>时只应答这些地址，因此也请把监控主机加进去。</p>
 <table>
@@ -22,7 +28,7 @@
   <tr><td><code>POST /api/v1/jobs/{id}/check</code></td><td>还原操作员</td><td>对存放作业备份的存储启动数据检查：读取并校验所有已存储的数据。<code>{"run_id": 123}</code> (202)；如果作业还没有备份，或该存储的检查已在队列中或正在运行，则返回 409</td></tr>
   <tr><td><code>GET /api/v1/runs?job=&amp;agent=&amp;status=&amp;limit=</code></td><td>查看者</td><td>最近的运行，最新的在前：作业或代理最多 <code>limit</code> 次运行（默认 100，最多 1000）；指定 <code>status</code> 时只返回该状态的运行，因此 <code>status=failed&amp;limit=20</code> 返回最新的 20 次失败运行。未知的状态或小于 1 的 limit 会以 400 拒绝</td></tr>
   <tr><td><code>GET /api/v1/runs/{id}</code></td><td>查看者</td><td>单次运行及其消息、错误和统计信息；<code>category</code> 将其 <code>kind</code> 归类为 <code>backup</code>、<code>restore_test</code>、<code>check</code>、<code>restore</code> 或 <code>other</code></td></tr>
-  <tr><td><code>GET /api/v1/report?period=&amp;from=&amp;to=&amp;agent=&amp;job=</code></td><td>查看者</td><td>某个时段的<a href="/docs/monitoring">报告</a>：合计、成功率和每个作业的详情</td></tr>
+  <tr><td><code>GET /api/v1/report?period=&amp;from=&amp;to=&amp;agent=&amp;job=&amp;tag=</code></td><td>查看者</td><td>某个时段的<a href="/docs/monitoring">报告</a>：合计、成功率和每个作业的详情</td></tr>
   <tr><td><code>GET /api/v1/targets</code></td><td>查看者</td><td>存储目标（不含凭据）；<code>agents_only</code> 表示仅代理可访问的存储，<code>uploads</code> 为同时上传数</td></tr>
   <tr><td><code>GET /api/v1/agents/{id}</code></td><td>查看者</td><td>单个代理</td></tr>
   <tr><td><code>POST /api/v1/agents/{id}/log</code></td><td>备份操作员</td><td>请求代理发送其日志：<code>{"run_id": 124}</code>；代理发送后用下一个端点读取（需要代理 0.38.0 或更高版本）</td></tr>
@@ -38,7 +44,7 @@
   <tr><td><code>GET /api/v1/calendar?from=&amp;to=&amp;agent=</code></td><td>查看者</td><td>每天的备份作业和复制作业：已运行的以及计划将启动的；最多 42 天，不指定日期时为从今天起 31 天</td></tr>
   <tr><td><code>GET /api/v1/openapi.json</code></td><td>无需令牌</td><td>本 API 的 OpenAPI 3 规范，供工具和客户端生成器使用（也在仓库中：<code>internal/server/openapi.json</code>）</td></tr>
 </table>
-<p>时段：<code>today</code>、<code>yesterday</code>、<code>last7</code>、<code>last30</code>、<code>last90</code>、<code>thisweek</code>、<code>lastweek</code>、<code>thismonth</code>、<code>lastmonth</code>，或 <code>custom</code> 加 <code>from=2026-09-01&amp;to=2026-09-30</code>。不指定时段时，报告涵盖昨天。</p>
+<p>时段：<code>today</code>、<code>yesterday</code>、<code>last7</code>、<code>last30</code>、<code>last90</code>、<code>thisweek</code>、<code>lastweek</code>、<code>thismonth</code>、<code>lastmonth</code>，或 <code>custom</code> 加 <code>from=2026-09-01&amp;to=2026-09-30</code>。不指定时段时，报告涵盖昨天。<code>tag=</code> 将报告限制为带有该标签的代理（参见<a href="/docs/monitoring#report-tags">按标签生成报告</a>）；如果没有代理带有该标签，报告为空，<code>note</code> 会说明原因。</p>
 <p><b>长列表。</b><code>/runs</code>、<code>/restore-points</code>、<code>/audit</code> 最多返回 <code>limit</code> 条（默认 100，最多 1000）。如果还有更多，<code>Link</code> 标头会给出下一页（<code>rel="next"</code>）：请依次调用，直到响应中不再有该标头。新条目不会使页面错位。</p>
 <p>错误返回 <code>{"error": "..."}</code>，状态码为 400（请求有误）、401（令牌缺失、无效或已过期）、403（角色权限不足）、404（未找到）、409（当前无法执行：作业已在运行、代理版本过旧无法处理该请求，或已启用四眼审批）、429（该地址的失败令牌尝试过多；请等待封锁结束）或 500（内部错误；请查看控制台的日志）。每个错误还有固定的 <code>code</code>；文本可能会改变。使用标头 <code>Accept: application/problem+json</code> 时，错误以 RFC 9457 的标准格式返回。</p>
 
@@ -92,6 +98,7 @@ if (-not $s.ok) { Write-Warning "BackupZit needs attention: $($s.failed_24h) fai
   <tr><td><code>backupzit_job_rpo_met</code></td><td>同上，另加 <code>rpo_hours</code></td><td>在 RPO 内为 1，未达成为 0（设置了 RPO 的作业）</td></tr>
   <tr><td><code>backupzit_storage_used_bytes</code></td><td><code>target_id</code>、<code>target</code></td><td>存储库占用的空间</td></tr>
   <tr><td><code>backupzit_storage_free_bytes</code></td><td><code>target_id</code>、<code>target</code></td><td>可用空间（存储报告时）</td></tr>
+  <tr><td><code>backupzit_storage_warn_bytes</code></td><td><code>target_id</code>、<code>target</code></td><td>警告大小（已设置时）</td></tr>
 </table>
 <p>例如当 <code>time() - backupzit_job_last_success_timestamp_seconds &gt; 2*86400</code>（两天没有成功备份）时告警。标签 <code>agent</code> 在 <code>backupzit_agent_online</code> 和 <code>backupzit_agent_last_seen_timestamp_seconds</code> 中是计算机上报的主机名；在作业指标中，它是代理的<i>控制台中显示的名称</i>（未设置时为主机名）。</p>
 {{template "docpager" .}}

@@ -352,7 +352,7 @@ func (r *Repository) prune(ctx context.Context, opts PruneOptions) (*PruneStats,
 	say("reading the backups")
 	step(PruneRead, 0, 0)
 	start := time.Now()
-	sns, err := r.ListSnapshots(ctx)
+	sns, err := r.listAllSnapshots(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -383,7 +383,7 @@ func (r *Repository) prune(ctx context.Context, opts PruneOptions) (*PruneStats,
 		st.RecoverHeld, st.HeldUntil = liveNotes, heldUntil
 		say("keeping the data of interrupted backups that can still be recovered (%d notes, until %s at the latest)", liveNotes, heldUntil.UTC().Format("2006-01-02 15:04 UTC"))
 	}
-	oldIndexes, err := r.be.List(ctx, "index")
+	oldIndexes, err := r.oldIndexFiles(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -729,6 +729,9 @@ func (r *Repository) prune(ctx context.Context, opts PruneOptions) (*PruneStats,
 		if r.wroteObject(packName(p)) {
 			continue
 		}
+		if err := r.lockErr(); err != nil {
+			return nil, err
+		}
 		if err := r.be.Remove(ctx, packName(p)); err != nil && !errors.Is(err, backend.ErrNotFound) {
 			return nil, fmt.Errorf("remove pack %s: %w", p.Short(), err)
 		}
@@ -780,10 +783,16 @@ func (r *Repository) removeObjectsDone(ctx context.Context, names []string, done
 		go func() {
 			defer wg.Done()
 			for n := range jobs {
-				if err := backend.RemoveQuiet(ctx, r.be, n); err != nil {
+				err := r.lockErr() // e.g. the computer slept meanwhile
+				if err == nil {
+					if err = backend.RemoveQuiet(ctx, r.be, n); err != nil {
+						err = errFmt(n, err)
+					}
+				}
+				if err != nil {
 					mu.Lock()
 					if firstErr == nil {
-						firstErr = errFmt(n, err)
+						firstErr = err
 						cancel()
 					}
 					mu.Unlock()

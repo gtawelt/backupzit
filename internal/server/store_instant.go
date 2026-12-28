@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/max-zit/backupzit/internal/api"
 )
 
@@ -51,7 +53,7 @@ type InstantVM struct {
 
 // RunningInstantVMs lists the VMs that still run from a backup.
 func (s *Store) RunningInstantVMs(ctx context.Context) ([]InstantVM, error) {
-	rows, err := s.db.Query(ctx, `SELECT r.id, r.agent_id, `+agentNameSQL+`, (r.details->>'instant_vmid')::int, coalesce(r.details->>'name',''), coalesce(r.finished_at, r.queued_at)
+	rows, err := s.db.Query(ctx, `SELECT r.id, r.agent_id, `+agentNameSQL+`, coalesce(r.details->>'instant_vmid',''), coalesce(r.details->>'name',''), coalesce(r.finished_at, r.queued_at)
 		FROM runs r JOIN agents a ON a.id=r.agent_id
 		WHERE r.kind='vm-instant' AND r.status='success' AND r.details->>'state'='running' ORDER BY r.id`)
 	if err != nil {
@@ -61,9 +63,11 @@ func (s *Store) RunningInstantVMs(ctx context.Context) ([]InstantVM, error) {
 	var out []InstantVM
 	for rows.Next() {
 		var v InstantVM
-		if err := rows.Scan(&v.RunID, &v.AgentID, &v.Hostname, &v.VMID, &v.Name, &v.StartedAt); err != nil {
+		var vmid string // as the agent reported it: one that is no number must not hide the others
+		if err := rows.Scan(&v.RunID, &v.AgentID, &v.Hostname, &vmid, &v.Name, &v.StartedAt); err != nil {
 			return nil, err
 		}
+		v.VMID, _ = strconv.Atoi(vmid)
 		out = append(out, v)
 	}
 	return out, rows.Err()
@@ -218,12 +222,6 @@ func (s *Store) QueueInstantEnd(ctx context.Context, instantRunID int64, finish 
 	if d.State != "running" {
 		return 0, fmt.Errorf("VM %d was already %s", d.InstantVMID, d.State)
 	}
-	var busy bool
-	_ = s.db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM runs WHERE kind IN ('vm-instant-finish','vm-instant-discard')
-		AND status IN ('queued','running') AND (vm_restore->>'instant_run')::bigint=$1)`, instantRunID).Scan(&busy)
-	if busy {
-		return 0, errors.New("finishing or discarding this VM is already queued")
-	}
 	kind := api.KindVMInstantDiscard
 	if finish {
 		kind = api.KindVMInstantFinish
@@ -269,8 +267,15 @@ func (s *Store) QueueInstantEnd(ctx context.Context, instantRunID int64, finish 
 		hostID = &host.ID
 	}
 	opts, _ := json.Marshal(o)
-	id, err := insertRun(ctx, s.db, runSpec{AgentID: ir.AgentID, JobID: ir.JobID, Kind: kind, Trigger: "manual",
-		RepoURL: ir.RepoURL, TargetID: ir.TargetID, SnapshotID: ir.SnapshotID, VMRestore: opts, VMwareHost: hostID})
+	// One of the two, once: a discard queued next to a finish would delete
+	// the VM that was just moved to its storage.
+	id, err := s.insertRunOnceSpec(ctx, fmt.Sprintf("instant-end:%d", instantRunID),
+		runSpec{AgentID: ir.AgentID, JobID: ir.JobID, Kind: kind, Trigger: "manual",
+			RepoURL: ir.RepoURL, TargetID: ir.TargetID, SnapshotID: ir.SnapshotID, VMRestore: opts, VMwareHost: hostID},
+		runConflict{Kinds: []string{api.KindVMInstantFinish, api.KindVMInstantDiscard}, InstantRun: &instantRunID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, errors.New("finishing or discarding this VM is already queued")
+	}
 	return id, err
 }
 

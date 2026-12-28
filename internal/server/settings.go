@@ -3,6 +3,8 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net"
 	"net/http"
 	"path/filepath"
 	"strconv"
@@ -13,7 +15,7 @@ import (
 func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request, user string) {
 	tab := r.PathValue("tab")
 	switch tab {
-	case "email", "chat", "security", "ldap", "sso", "tests", "certificate", "updates", "console", "network", "diagnostics", "history":
+	case "email", "chat", "security", "ldap", "sso", "tests", "certificate", "updates", "console", "network", "diagnostics", "history", "fullzit":
 	case "":
 		http.Redirect(w, r, "/settings/email", http.StatusSeeOther)
 		return
@@ -45,11 +47,18 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request, user str
 		webInfo, webErr = s.web.status()
 		webAddr = s.web.WebAddress()
 	}
+	var connections []FullZitConnection
+	if tab == "fullzit" {
+		if connections, err = s.store.ListConnections(r.Context()); err != nil {
+			s.serverError(w, err)
+			return
+		}
+	}
 	s.render(w, r, "settings", pageData{Title: "Settings", Nav: "settings", User: user, Data: map[string]any{
 		"Tab": tab, "History": hist, "Chat": s.store.chatSettings(r.Context()), "Tests": s.store.restoreTestSettings(r.Context()), "SecretKeyID": s.store.SecretKeyID(), "Approvers": s.approvers(r.Context()), "SecretKeyFile": filepath.Join(filepath.Dir(s.DistDir), SecretKeyFile), "Email": e, "HasPassword": e.Password != "", "Sessions": s.sessionSettings(r.Context()),
 		"Protection": s.guard.settings(r.Context()), "Blocks": blocks, "ClientIP": s.guard.ClientIP(r), "ProxyHint": s.unsetProxyHint(r.Context()),
 		"LDAP": ldapForPage(r.Context(), s.store), "ADFilter": adUserFilter, "LDAPFilter": ldapUserFilter,
-		"Cert": certForPage(s.certSettings(r.Context())), "CertInfo": webInfo, "CertErr": webErr, "WebAddress": webAddr, "ConsoleFingerprint": s.CertFingerprint, "Updates": s.updatePageData(r.Context()), "OS": s.osPageData(), "ConsoleBackup": s.consoleBackupPage(r.Context()), "Network": s.networkPageData(r.Context()), "WebAccess": s.webAccess(r.Context()), "WebPort": s.webPortActive(), "SSO": s.ssoPage(r), "AuditSyslog": s.auditSyslogSettings(r.Context()), "Diag": s.diagnosticsPage(r.Context()),
+		"Cert": certForPage(s.certSettings(r.Context())), "CertInfo": webInfo, "CertErr": webErr, "WebAddress": webAddr, "ConsoleFingerprint": s.CertFingerprint, "Updates": s.updatePageData(r.Context()), "OS": s.osPageData(), "ConsoleBackup": s.consoleBackupPage(r.Context()), "Network": s.networkPageData(r.Context()), "WebAccess": s.webAccess(r.Context()), "WebPort": s.webPortActive(), "SSO": s.ssoPage(r), "AuditSyslog": s.auditSyslogSettings(r.Context()), "Diag": s.diagnosticsPage(r.Context()), "Connections": connections, "MailRefused": refusedRecipients(),
 	}})
 }
 
@@ -88,6 +97,32 @@ func (s *Server) emailFromForm(r *http.Request) (EmailSettings, error) {
 	return e, e.Validate()
 }
 
+// emailAudit is the audit entry of changed email settings: who gets the
+// alerts now, and through which server (never the password).
+func emailAudit(old, cur EmailSettings) string {
+	out := fmt.Sprintf("email notifications enabled=%v", cur.Enabled)
+	change := func(what, a, b string) {
+		if a != b {
+			out += fmt.Sprintf("; %s: %q → %q", what, a, b)
+		}
+	}
+	change("recipients", strings.Join(old.To, ", "), strings.Join(cur.To, ", "))
+	change("sender", old.From, cur.From)
+	change("server", net.JoinHostPort(old.Host, strconv.Itoa(old.Port)), net.JoinHostPort(cur.Host, strconv.Itoa(cur.Port)))
+	if old.Password != cur.Password || old.Username != cur.Username {
+		out += "; account changed"
+	}
+	for _, x := range []struct {
+		what     string
+		old, cur bool
+	}{{"failures", old.OnFailure, cur.OnFailure}, {"warnings", old.OnWarning, cur.OnWarning}, {"successes", old.OnSuccess, cur.OnSuccess}, {"daily report", old.DailyReport, cur.DailyReport}} {
+		if x.old != x.cur {
+			out += fmt.Sprintf("; %s %v → %v", x.what, x.old, x.cur)
+		}
+	}
+	return out
+}
+
 func splitAddrs(s string) []string {
 	var out []string
 	for _, f := range strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ';' || r == '\n' || r == ' ' }) {
@@ -116,17 +151,26 @@ func (s *Server) handleSettingsEmail(w http.ResponseWriter, r *http.Request, _ s
 		defer cancel()
 		l := notifyLanguage(e)
 		body := l.T("This is a test message from BackupZit.") + "\n\n" + l.T("Email notifications are configured correctly.")
-		if err := sendMail(ctx, e, "[BackupZit] "+l.T("Test message"), body); err != nil {
+		refused, err := sendMailTo(ctx, e, "[BackupZit] "+l.T("Test message"), body, nil, nil)
+		if err != nil {
 			redirectErr(w, r, "/settings/email", errors.New("test email failed: "+err.Error()))
+			return
+		}
+		if len(refused) > 0 {
+			// The page lists them with the reasons.
+			redirectErr(w, r, "/settings/email", errors.New("The mail server took the test email, but refused some of the recipients. Settings were not saved yet."))
 			return
 		}
 		redirectMsg(w, r, "/settings/email", "Test email sent to "+strings.Join(e.To, ", ")+". Settings were not saved yet.")
 		return
 	}
+	var before EmailSettings
+	_ = s.store.GetSetting(r.Context(), settingEmail, &before)
 	if err := s.store.SetSetting(r.Context(), settingEmail, e); err != nil {
 		s.serverError(w, err)
 		return
 	}
-	s.audit(r, "settings.email", "email notifications enabled=%v", e.Enabled)
+	forgetRefusedRecipients()
+	s.audit(r, "settings.email", "%s", emailAudit(before, e))
 	redirectMsg(w, r, "/settings/email", "Settings saved.")
 }

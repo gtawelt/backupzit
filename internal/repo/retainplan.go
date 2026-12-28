@@ -5,6 +5,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 )
 
 // The rules a job's retention follows, shared by the agent (retention
@@ -23,6 +24,13 @@ func partTag(sn *Snapshot) string {
 	return ""
 }
 
+// Recovered tells whether sn was recovered from an interrupted backup and so
+// holds only the folders that run finished. Copies made before 0.80 lost the
+// tag; the folders it was made of (0.73 and newer) still tell.
+func (sn *Snapshot) Recovered() bool {
+	return slices.Contains(sn.Tags, RecoveredTags[0]) || len(sn.RecoveredTrees) > 0
+}
+
 // JobRetentionRemove selects the snapshots a policy removes (see
 // RetentionRemove), for each part of a split VMware backup on its own:
 // the parts back up different VMs, so one part's backups must never take
@@ -37,15 +45,17 @@ func partTag(sn *Snapshot) string {
 func JobRetentionRemove(sns []*Snapshot, p RetentionPolicy) []*Snapshot {
 	var complete, recovered []*Snapshot
 	for _, sn := range sns {
-		if slices.Contains(sn.Tags, RecoveredTags[0]) {
+		if sn.Recovered() {
 			recovered = append(recovered, sn)
 		} else {
 			complete = append(complete, sn)
 		}
 	}
 	out := retentionRemoveComplete(complete, p)
+	now := time.Now()
 	for _, rec := range recovered {
-		if slices.ContainsFunc(complete, func(sn *Snapshot) bool { return sn.Time.After(rec.Time) }) {
+		// One dated in the future is not known to be newer (L7).
+		if slices.ContainsFunc(complete, func(sn *Snapshot) bool { return sn.Time.After(rec.Time) && !sn.inFuture(now) }) {
 			out = append(out, rec)
 		}
 	}
@@ -77,9 +87,17 @@ func retentionRemoveComplete(sns []*Snapshot, p RetentionPolicy) []*Snapshot {
 // removes, with the failing VMs whose newest good restore point is held
 // and the newest clean image held (nil when none). Snapshots for which
 // pinned returns true (e.g. one a VM runs from) are never removed; pinned
-// may be nil.
-func RetentionPlan(mine []*Snapshot, p RetentionPolicy, pinned func(*Snapshot) bool) (remove []*Snapshot, held []string, clean *Snapshot) {
-	for _, sn := range JobRetentionRemove(mine, p) {
+// may be nil. others are backups of the same job the policy does not deal
+// with here (the other proxies of a split VMware backup): they tell which
+// VMs failed or were not found, and which moved to another proxy.
+func RetentionPlan(mine []*Snapshot, p RetentionPolicy, pinned func(*Snapshot) bool, others ...*Snapshot) (remove []*Snapshot, held []string, clean *Snapshot) {
+	return RetentionPlanBy(mine, p, nil, pinned, others...)
+}
+
+// RetentionPlanBy is RetentionPlan with what the console knows about the
+// backups (JobRetentionRemoveBy); o may be nil.
+func RetentionPlanBy(mine []*Snapshot, p RetentionPolicy, o *Origins, pinned func(*Snapshot) bool, others ...*Snapshot) (remove []*Snapshot, held []string, clean *Snapshot) {
+	for _, sn := range JobRetentionRemoveBy(mine, p, o) {
 		if pinned == nil || !pinned(sn) {
 			remove = append(remove, sn)
 		}
@@ -88,10 +106,34 @@ func RetentionPlan(mine []*Snapshot, p RetentionPolicy, pinned func(*Snapshot) b
 	// point: the snapshots of those runs (kept because the other VMs were
 	// backed up) fill the policy's slots and would push it out while the
 	// VM keeps failing (0.70 review L4).
-	remove, held = KeepLastGoodOfFailing(mine, remove)
+	remove, held = KeepLastGoodOfFailing(mine, remove, others...)
 	// Image backups of a disk with bad sectors hold zeros where it could
 	// not be read: they must not push the newest complete image out (#141).
 	remove, clean = KeepNewestCleanImage(mine, remove)
+	if o != nil {
+		// The same among the confirmed backups alone: a forged one that claims to
+		// hold a VM or a clean image must not end the protection of a real one.
+		var real, realOthers []*Snapshot
+		for _, sn := range mine {
+			if o.confirmed(sn) {
+				real = append(real, sn)
+			}
+		}
+		for _, sn := range others {
+			if o.confirmed(sn) {
+				realOthers = append(realOthers, sn)
+			}
+		}
+		var more []string
+		remove, more = KeepLastGoodOfFailing(real, remove, realOthers...)
+		held = append(held, more...)
+		sort.Strings(held)
+		held = slices.Compact(held)
+		var c *Snapshot
+		if remove, c = KeepNewestCleanImage(real, remove); clean == nil {
+			clean = c
+		}
+	}
 	return remove, held, clean
 }
 
@@ -132,30 +174,34 @@ func KeepNewestCleanImage(mine, remove []*Snapshot) ([]*Snapshot, *Snapshot) {
 // names those VMs. Snapshots record the VMs they hold (Guests) and those
 // whose backup failed (Stats.Failed). A VM that is simply gone (deleted,
 // renamed) is not "failed" and keeps the normal retention.
-func KeepLastGoodOfFailing(mine, remove []*Snapshot) ([]*Snapshot, []string) {
+func KeepLastGoodOfFailing(mine, remove []*Snapshot, others ...*Snapshot) ([]*Snapshot, []string) {
 	removing := map[ID]bool{}
 	for _, sn := range remove {
 		removing[sn.ID] = true
 	}
-	byTime := append([]*Snapshot(nil), mine...)
+	byTime := append(slices.Clone(mine), others...)
 	sort.Slice(byTime, func(i, j int) bool { return byTime[i].Time.After(byTime[j].Time) })
 	failedNewer := map[string]bool{}
 	seen := map[string]bool{}
 	protect := map[ID]bool{}
 	var held []string
 	for _, sn := range byTime {
-		for _, g := range sn.Guests {
-			k := FailKey(g)
-			if k == "" || seen[k] {
+		for _, p := range sn.parts() {
+			// sn is the newest snapshot that holds it, unless one was seen; the
+			// last key tells two VMs of one name apart.
+			if seen[p.keys[len(p.keys)-1]] {
 				continue
 			}
-			seen[k] = true // sn is the newest snapshot that holds g
-			if failedNewer[k] && removing[sn.ID] {
+			failed := slices.ContainsFunc(p.keys, func(k string) bool { return failedNewer[k] })
+			for _, k := range p.keys {
+				seen[k] = true
+			}
+			if failed && removing[sn.ID] {
 				protect[sn.ID] = true
-				held = append(held, k)
+				held = append(held, p.name)
 			}
 		}
-		for _, f := range sn.Stats.Failed {
+		for _, f := range append(slices.Clone(sn.Stats.Failed), sn.Stats.Missing...) {
 			if !seen[f] {
 				failedNewer[f] = true
 			}

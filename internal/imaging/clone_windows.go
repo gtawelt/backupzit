@@ -391,6 +391,10 @@ func Clone(ctx context.Context, opts CloneOptions) (*RestoreStats, error) {
 		return nil, fmt.Errorf("target disk %d is too small: %d bytes, the partitions need %d", opts.TargetDisk, target.Size, last+(target.Size-end))
 	}
 
+	if err := dynamicFits(img, target.Size); err != nil {
+		return nil, err
+	}
+
 	// Plan the shrinking of NTFS partitions before the target is touched,
 	// like a restore: a volume that cannot be shrunk leaves it as it was.
 	shrinks := map[int]*ntfsresize.Plan{}
@@ -423,6 +427,7 @@ func Clone(ctx context.Context, opts CloneOptions) (*RestoreStats, error) {
 	// disk signature, before the target is touched (a failing source read
 	// leaves the target as it was).
 	var head []byte
+	var headTail uint32
 	if style == StyleMBR && img.Style == StyleMBR {
 		head = make([]byte, min(uint64(BlockSize), src.Size))
 		if _, err := srcF.ReadAt(head, 0); err != nil {
@@ -430,6 +435,9 @@ func Clone(ctx context.Context, opts CloneOptions) (*RestoreStats, error) {
 		}
 		if len(head) < 440 {
 			return nil, fmt.Errorf("disk head: %d bytes, too short for MBR boot code", len(head))
+		}
+		if head, headTail, err = withLDMTail(srcF, src, head); err != nil {
+			return nil, fmt.Errorf("disk %d: read the description of the dynamic disk: %w", src.Number, err)
 		}
 	}
 
@@ -461,7 +469,8 @@ func Clone(ctx context.Context, opts CloneOptions) (*RestoreStats, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer windows.CloseHandle(dh)
+	f := diskFile(dh, target.Number)
+	defer f.Close()
 
 	// Take the disk offline while writing so Windows does not mount the
 	// new, still empty partitions.
@@ -478,10 +487,14 @@ func Clone(ctx context.Context, opts CloneOptions) (*RestoreStats, error) {
 	if err := writeLayout(dh, style, diskID, sig, plan, img.SectorSize, target.Size); err != nil {
 		return nil, fmt.Errorf("write partition table: %w", err)
 	}
-	f := os.NewFile(uintptr(dh), physicalDrivePath(target.Number))
 
 	if style == StyleMBR && img.Style == StyleMBR {
 		if err := restoreMBRBootCode(f, img, head); err != nil {
+			return nil, err
+		}
+		whole := *img
+		whole.HeadTail = headTail
+		if err := restoreLDM(f, &whole, head, target.Size); err != nil {
 			return nil, err
 		}
 	}

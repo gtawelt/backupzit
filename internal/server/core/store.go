@@ -164,7 +164,7 @@ func RunCategory(kind string) string {
 		return "restore_test"
 	case api.KindRepoCheck:
 		return "check"
-	case api.KindRestore, api.KindImageRestore, api.KindImageFileRestore, api.KindVMRestore, api.KindVMFileRestore, api.KindSystemRestore, api.KindSQLRestore:
+	case api.KindRestore, api.KindImageRestore, api.KindImageFileRestore, api.KindVMRestore, api.KindVMFileRestore, api.KindSystemRestore, api.KindSQLRestore, api.KindM365Restore:
 		return "restore"
 	}
 	return "other"
@@ -219,6 +219,7 @@ type Target struct {
 	Uploads    int
 	Encrypted  bool
 	AgentsOnly bool
+	WarnBytes  int64 // size warning (0: none)
 	CreatedAt  time.Time
 }
 
@@ -294,6 +295,7 @@ type Report struct {
 	Suspicious                        int
 	SuccessRate                       float64
 	BytesRead, BytesStored            uint64
+	Tag, Note                         string
 	Jobs                              []JobReport
 }
 

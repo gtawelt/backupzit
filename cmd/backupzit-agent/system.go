@@ -28,6 +28,11 @@ func cmdSystemBackup(ctx context.Context, args []string) error {
 		return err
 	}
 	defer r.Close()
+	unlock, err := lockShared(ctx, rf, r, false)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	last := time.Now()
 	sn, err := sysbackup.Backup(ctx, r, sysbackup.BackupOptions{Excludes: excludes, Version: version,
 		Progress: func(p string, s *repo.SnapshotStats) {
@@ -133,6 +138,11 @@ func cmdSystemRestore(ctx context.Context, args []string) error {
 		return err
 	}
 	defer r.Close()
+	unlock, err := lockShared(ctx, rf, r, true)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	sn, err := r.LoadSnapshot(ctx, fs.Arg(0))
 	if err != nil {
 		return err

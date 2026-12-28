@@ -30,6 +30,9 @@ type SystemLayout struct {
 	FilesOnly []string `json:"files_only,omitempty"`
 	// Warnings explain what the backup left out of the disk layout.
 	Warnings []string `json:"warnings,omitempty"`
+	// Problems are why the machine cannot be recreated completely from this
+	// backup (0.80); the run reports them as warnings.
+	Problems []string `json:"problems,omitempty"`
 }
 
 // SystemDisk is a disk with its partition table.

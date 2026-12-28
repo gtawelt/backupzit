@@ -74,20 +74,26 @@ type Deps struct {
 	Version   string
 	SourceURL func(version string) string
 
-	Coverage      func(ctx context.Context) map[int64]*core.JobCoverage
-	LastTests     func(ctx context.Context) (map[int64]*core.LastTest, error)
-	Progress      func(ctx context.Context, runID int64) *Progress
-	CanCommands   func(r *http.Request) bool
-	CancelRun     func(r *http.Request, id int64) (queued bool, conflict bool, err error)
-	Report        func(r *http.Request) (*core.Report, error)
-	FourEyes      func(ctx context.Context) bool
-	StorageUsage  func(ctx context.Context, now time.Time) (map[int64]*core.TargetUsage, error)
-	MetricsText   func(ctx context.Context, now time.Time) (string, error)
-	OpenAPI       http.HandlerFunc
-	RestoreAgent  func(ctx context.Context, runID int64) int64
+	Coverage     func(ctx context.Context) map[int64]*core.JobCoverage
+	LastTests    func(ctx context.Context) (map[int64]*core.LastTest, error)
+	Progress     func(ctx context.Context, runID int64) *Progress
+	CanCommands  func(r *http.Request) bool
+	CancelRun    func(r *http.Request, id int64) (queued bool, conflict bool, err error)
+	Report       func(r *http.Request) (*core.Report, error)
+	FourEyes     func(ctx context.Context) bool
+	StorageUsage func(ctx context.Context, now time.Time) (map[int64]*core.TargetUsage, error)
+	MetricsText  func(ctx context.Context, now time.Time) (string, error)
+	OpenAPI      http.HandlerFunc
+	RestoreAgent func(ctx context.Context, runID int64) int64
+	// SignInRestore reports a backup whose restore to the original location
+	// needs a sign-in in the console (Microsoft 365).
+	SignInRestore func(ctx context.Context, runID int64) (bool, error)
 	CheckConsole  func(r *http.Request, runID int64, paths []string) error
-	Describe      func(stored string) string
-	NextScheduled func(stored string, t time.Time) time.Time
+	// CheckDestination refuses restores onto the console's own computer for
+	// users who may not read the console's configuration.
+	CheckDestination func(r *http.Request, runID, agentID int64) error
+	Describe         func(stored string) string
+	NextScheduled    func(stored string, t time.Time) time.Time
 }
 
 // JSON shapes (stable field names, independent of the core DTOs).
@@ -443,6 +449,7 @@ func Register(mux *http.ServeMux, d Deps) {
 				"restore_test": j.LastTest, "restore_test_at": j.LastTestAt})
 		}
 		return map[string]any{"from": rep.From, "to": rep.To, "label": rep.Label, "scope": rep.Scope,
+			"tag": rep.Tag, "note": rep.Note,
 			"backups": rep.Backups, "success": rep.Success, "warning": rep.Warning, "failed": rep.Failed,
 			"success_rate": rep.SuccessRate, "read_bytes": rep.BytesRead, "uploaded_bytes": rep.BytesStored,
 			"restores": rep.Restores, "restore_tests": rep.Tests, "restore_tests_failed": rep.TestsFailed,

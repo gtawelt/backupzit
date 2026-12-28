@@ -106,6 +106,9 @@ func (s *Store) checkNewUser(ctx context.Context, u *User, password string) (str
 	if _, ok := roleByKey(u.Role); !ok {
 		return "", errors.New("choose a role")
 	}
+	if u.Email = strings.TrimSpace(u.Email); u.Email != "" && !validMailAddress(u.Email) {
+		return "", errors.New("invalid email address")
+	}
 	var exists bool
 	_ = s.db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE lower(username)=lower($1))`, u.Username).Scan(&exists)
 	if exists {
@@ -205,7 +208,17 @@ func (s *Server) executeUserApproval(ctx context.Context, a Approval) (ok bool, 
 		s.initialPasswordUsed(a.ObjectName)
 		return true, nil
 	case "user.2fa_reset":
-		return true, s.store.resetTwoFactorFor(ctx, a.ObjectID)
+		u, err := s.store.GetUser(ctx, a.ObjectID)
+		if err != nil {
+			return true, err
+		}
+		if err := s.store.resetTwoFactorFor(ctx, a.ObjectID); err != nil {
+			return true, err
+		}
+		if u.TwoFactor {
+			s.mailFactorNoticeTo(&u, "-", noticeOff, "")
+		}
+		return true, nil
 	case "settings.ldap":
 		var l LDAPSettings
 		if err := s.store.openPayload(a.Payload, &l); err != nil {

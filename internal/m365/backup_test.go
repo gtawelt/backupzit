@@ -71,6 +71,16 @@ func newFakeGraph(t *testing.T) *httptest.Server {
 			return
 		}
 		p = strings.TrimPrefix(p, "/v1.0")
+		if _, ok := gonePaths.Load(p); ok {
+			w.WriteHeader(http.StatusNotFound)
+			writeJSON(w, map[string]any{"error": map[string]string{"code": "MailboxNotEnabledForRESTAPI", "message": "The mailbox is either inactive, soft-deleted, or is hosted on-premise."}})
+			return
+		}
+		if _, ok := lockedPaths.Load(p); ok {
+			w.WriteHeader(http.StatusLocked)
+			writeJSON(w, map[string]any{"error": map[string]string{"code": "notAllowed", "message": "Access to this site has been blocked. Please contact the administrator to resolve this problem."}})
+			return
+		}
 		day := time.Date(2026, 9, 30, 7, 15, 0, 0, time.UTC)
 		switch {
 		case p == "/users":

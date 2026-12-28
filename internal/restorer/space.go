@@ -52,7 +52,7 @@ type spaceVol struct {
 	path string // an existing folder on it
 	// need is the size of the new files and the growth of the replaced
 	// ones; overlap the largest replaced part: a file is written next to
-	// the old one (.bzpart) before it replaces it.
+	// the old one (its part file) before it replaces it.
 	need, overlap uint64
 	replaced      bool // files of the restore replace existing ones
 	skip          bool // compressing file system: not checked
@@ -167,6 +167,9 @@ func (sc *spaceCheck) walk(ctx context.Context, t *repo.Tree, prefix []string, v
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if len(prefix) > repo.MaxTreeDepth {
+		return repo.ErrTreeTooDeep
+	}
 	rs := sc.rs
 	// The restore has no folder above the volumes at the original location
 	// on Windows: files there are not restored.
@@ -196,7 +199,10 @@ func (sc *spaceCheck) walk(ctx context.Context, t *repo.Tree, prefix []string, v
 			}
 			st, err := rs.r.LoadTree(ctx, *n.Subtree)
 			if err != nil {
-				return fmt.Errorf("load tree for %s: %w", rs.dest(comps), err)
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				continue // the restore reports the folder and goes on
 			}
 			if err := sc.walk(ctx, st, comps, subVol, subExists); err != nil {
 				return err

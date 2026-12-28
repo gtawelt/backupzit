@@ -4941,7 +4941,7 @@ freely, subject to the following restrictions:
    distribution.
 
 ==============================================================================
-github.com/klauspost/compress v1.20.5 — Apache License 2.0
+github.com/klauspost/compress v1.21.0 — Apache License 2.0
 ==============================================================================
 
 Copyright (c) 2012 The Go Authors. All rights reserved.
@@ -5484,7 +5484,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ==============================================================================
-github.com/masahiro331/go-ext4-filesystem v0.0.0-20261121070946-2c847b6f8831 — Apache License 2.0 (the fork at github.com/gtawelt/go-ext4-filesystem v0.0.0-20261206184046-6cd1d5714cf5, changes listed in its NOTICE.BackupZit)
+github.com/masahiro331/go-ext4-filesystem v0.0.0-20261121070946-2c847b6f8831 — Apache License 2.0 (the fork at github.com/gtawelt/go-ext4-filesystem v0.0.0-20261228120405-122aca6f9655, changes listed in its NOTICE.BackupZit)
 ==============================================================================
 
 Apache License
@@ -5710,12 +5710,14 @@ the link's folder). Changes by BackupZit that upstream does not have
 - ext4/ext4.go: the extent tree walk stops after as many nodes and extents
   as the volume has blocks (at most 4 Mi): a crafted tree can point many
   internal nodes at one block.
+- ext4/fs.go, ext4/file.go (2026-12-27): a directory whose blocks are named
+  twice, and pointer blocks that name themselves, end with an error.
 - The upstream tests are left out.
 
 Drop this fork once upstream has these checks.
 
 ==============================================================================
-github.com/masahiro331/go-xfs-filesystem v0.0.0-20261121071311-4626f2d5e0aa — Apache License 2.0
+github.com/masahiro331/go-xfs-filesystem v0.0.0-20261121071311-4626f2d5e0aa — Apache License 2.0 (patched copy in third_party/go-xfs-filesystem, changes listed in its NOTICE.BackupZit)
 ==============================================================================
 
 Apache License
@@ -5919,6 +5921,24 @@ Apache License
    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
    See the License for the specific language governing permissions and
    limitations under the License.
+
+NOTICE of github.com/masahiro331/go-xfs-filesystem:
+
+This is a copy of github.com/masahiro331/go-xfs-filesystem at
+v0.0.0-20261121071311-4626f2d5e0aa (Apache License 2.0, see LICENSE),
+used by BackupZit through a replace directive in its go.mod.
+
+Changes by BackupZit that upstream does not have (2026-12-23), so that a
+crafted image from inside a VM cannot use up the memory or a CPU core:
+- xfs/xfs.go: NewFS refuses more allocation groups than the volume holds;
+  the block map of a file is a list of runs instead of one map entry per
+  block; an inode with several names in a folder is read once.
+- xfs/inode.go: each block of an extent B+tree and of a directory is read
+  once, a directory has at most 1 Mi blocks, and the target of a symbolic
+  link kept in the inode is not larger than an inode.
+- The upstream tests are left out.
+
+Drop this copy once upstream has these checks.
 
 ==============================================================================
 github.com/masterzen/simplexml v0.0.0-20190410153822-31eea3082786 — Apache License 2.0
@@ -8006,7 +8026,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ==============================================================================
-golang.org/x/crypto v0.61.0 — BSD License
+golang.org/x/crypto v0.62.0 — BSD License
 ==============================================================================
 
 Copyright 2009 The Go Authors.
@@ -8818,7 +8838,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ==============================================================================
-github.com/klauspost/compress v1.20.5, internal/snapref — BSD License
+github.com/klauspost/compress v1.21.0, internal/snapref — BSD License
 ==============================================================================
 
 Copyright (c) 2011 The Snappy-Go Authors. All rights reserved.
@@ -8850,7 +8870,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ==============================================================================
-github.com/klauspost/compress v1.20.5, s2 — BSD License
+github.com/klauspost/compress v1.21.0, s2 — BSD License
 ==============================================================================
 
 Copyright (c) 2011 The Snappy-Go Authors. All rights reserved.
@@ -8883,7 +8903,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ==============================================================================
-github.com/klauspost/compress v1.20.5, zstd/internal/xxhash — MIT License
+github.com/klauspost/compress v1.21.0, zstd/internal/xxhash — MIT License
 ==============================================================================
 
 Copyright (c) 2016 Caleb Spare

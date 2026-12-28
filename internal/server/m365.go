@@ -86,6 +86,12 @@ func (s *Store) checkM365Job(j *Job) error {
 	if len(o.M365ExcludeUsers) == 0 {
 		o.M365ExcludeUsers = nil
 	}
+	if o.M365ExcludeOneDrive, err = m365UserList(o.M365ExcludeOneDrive); err != nil {
+		return err
+	}
+	if o.M365NoOneDrive || len(users) > 0 || len(o.M365ExcludeOneDrive) == 0 {
+		o.M365ExcludeOneDrive = nil // of all accounts' OneDrives only
+	}
 	j.Paths, j.Excludes, j.ImageDisk, j.ImagePartitions = users, nil, nil, nil
 	if !strings.HasPrefix(o.M365Secret, secretPrefix) {
 		o.M365Secret = s.seal(ctxM365Secret, o.M365Secret)
@@ -146,8 +152,17 @@ func (s *Server) addM365(ctx context.Context, run *Run, ar *api.Run) error {
 		return err
 	}
 	o := j.Options
+	// The repository is the one of the tenant the job had when the run was
+	// queued: another tenant's data must not go there (C14).
+	if repoFolder(run.RepoURL) != m365RepoDir(o.M365Tenant) {
+		return errors.New("the job was changed to another Microsoft 365 tenant after this backup was queued; start the backup again")
+	}
+	if err := s.store.setSourceRef(ctx, run, o.M365Tenant); err != nil {
+		return err
+	}
 	ar.M365 = &api.M365Source{Tenant: o.M365Tenant, Client: o.M365Client, Secret: secret, Mail: !o.M365NoMail, OneDrive: !o.M365NoOneDrive,
-		Calendar: o.M365Calendar, SharePoint: o.M365SharePoint, Sites: o.M365Sites, ExcludeUsers: o.M365ExcludeUsers, ExcludeSites: o.M365ExcludeSites}
+		Calendar: o.M365Calendar, SharePoint: o.M365SharePoint, Sites: o.M365Sites, ExcludeUsers: o.M365ExcludeUsers, ExcludeSites: o.M365ExcludeSites,
+		ExcludeOneDrive: o.M365ExcludeOneDrive}
 	// Single items the job skips (#182): agents before 0.77 ignore the list
 	// and keep warning about them.
 	if ar.M365.Ignore, err = s.store.m365IgnoreKeys(ctx, j.ID); err != nil {
@@ -158,6 +173,9 @@ func (s *Server) addM365(ctx context.Context, run *Run, ar *api.Run) error {
 
 // m365MinVersion is the oldest agent that can run a job with these options.
 func m365MinVersion(o JobOptions) string {
+	if len(o.M365ExcludeOneDrive) > 0 {
+		return agentcap.M365ExcludeOneDrive
+	}
 	if len(o.M365ExcludeUsers) > 0 || len(o.M365ExcludeSites) > 0 {
 		return agentcap.M365Exclude
 	}
@@ -297,19 +315,7 @@ func joinNote(l *language, msg, note string) string {
 // 365 data, which is restored into a folder or downloaded, not to an
 // original location.
 func (s *Store) isM365Run(ctx context.Context, run Run) bool {
-	if run.JobID == nil {
-		return false
-	}
-	j, err := s.GetJob(ctx, *run.JobID)
-	if err != nil {
-		return false
-	}
-	if j.Kind == JobCopy && j.SourceJobID != nil {
-		if j, err = s.GetJob(ctx, *j.SourceJobID); err != nil {
-			return false
-		}
-	}
-	return j.Kind == JobM365
+	return s.sourceKind(ctx, run) == JobM365
 }
 
 // hasRole reports whether the granted permissions include n or one that

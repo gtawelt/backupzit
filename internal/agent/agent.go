@@ -256,6 +256,27 @@ func (c *Client) post(ctx context.Context, path string, in, out any, auth bool) 
 	return nil
 }
 
+// UnknownToConsole tells whether the console answers that it does not know the
+// agent of cfg (it was removed there). No answer, or any other one, is no.
+func UnknownToConsole(ctx context.Context, cfg *Config) bool {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	// A download that does not exist: the console checks the agent first.
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, cfg.ServerURL+api.PathDownloadPrefix+"none", nil)
+	if err != nil {
+		return false
+	}
+	req.Header.Set("Authorization", "Bearer "+cfg.AgentUUID+":"+cfg.Secret)
+	resp, err := httpClient(cfg.Fingerprint).Do(req)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	var e api.Error
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	return resp.StatusCode == http.StatusUnauthorized && json.Unmarshal(b, &e) == nil && e.Error != ""
+}
+
 // Agent runs the poll loop.
 type Agent struct {
 	client  *Client
@@ -293,6 +314,9 @@ type Agent struct {
 	userCancelled map[int64]bool
 	// inventoryAt is when the disk inventory was last sent.
 	inventoryAt time.Time
+	// hv is the hypervisor inventory being read or waiting for a poll
+	// (inventory.go).
+	hv hypervisorScan
 	// relaying is true while the agent reads storage for the console (relay.go).
 	relaying bool
 	wg       sync.WaitGroup
@@ -377,10 +401,11 @@ func (a *Agent) PollOnce(ctx context.Context) (time.Duration, error) {
 	a.janitor(ctx)
 	if sendInventory {
 		req.Disks = a.diskInventory()
-		if !userMode {
-			req.Hypervisor = a.hypervisorInventory(ctx)
+		if !userMode && a.scanWanted(invEvery) {
+			a.scanHypervisor(ctx)
 		}
 	}
+	hypervisorSent := a.addHypervisor(&req)
 	req.Leftovers = a.leftoverReport(sendInventory)
 	if !busy {
 		req.BlockDisks = a.blockDiskReport(ctx, sendInventory)
@@ -393,9 +418,10 @@ func (a *Agent) PollOnce(ctx context.Context) (time.Duration, error) {
 	if err != nil {
 		return 30 * time.Second, err
 	}
+	hypervisorSent()
 	if sendInventory {
 		a.mu.Lock()
-		a.inventoryAt = time.Now()
+		a.inventoryAt, a.hv.asked = time.Now(), false
 		a.mu.Unlock()
 	}
 	if req.Leftovers != nil {
@@ -418,9 +444,7 @@ func (a *Agent) PollOnce(ctx context.Context) (time.Duration, error) {
 	}
 	a.applyHideTray(resp.HideTray)
 	if resp.SendInventory {
-		a.mu.Lock()
-		a.inventoryAt = time.Time{}
-		a.mu.Unlock()
+		a.inventoryChanged()
 		a.pollSoon()
 	}
 	a.cancelRuns(resp.Cancel, resp.CancelledByUser)
@@ -442,7 +466,7 @@ func (a *Agent) PollOnce(ctx context.Context) (time.Duration, error) {
 			if strings.HasPrefix(run.Kind, "vm-") {
 				// Guests may have come or gone: the console sees them at
 				// the next idle poll, not after up to 15 minutes.
-				a.inventoryAt = time.Time{}
+				a.inventoryAt, a.hv.asked = time.Time{}, false
 			}
 			a.mu.Unlock()
 		}(*resp.Run)
@@ -480,6 +504,10 @@ func (a *Agent) cancelRuns(ids, byUser []int64) {
 // Wait blocks until running work has finished.
 func (a *Agent) Wait() { a.wg.Wait() }
 
+// failedPollPause is the shortest wait after a failed poll. A variable for
+// tests.
+var failedPollPause = 5 * time.Second
+
 // Run polls until ctx is cancelled. While a run is in progress, polling
 // continues as a heartbeat.
 func (a *Agent) Run(ctx context.Context) {
@@ -507,6 +535,15 @@ func (a *Agent) Run(ctx context.Context) {
 			iv = 15 * time.Second
 		}
 		a.mu.Unlock()
+		if err != nil {
+			// Whatever asks for an early poll: a console or DNS server that is
+			// down must not be asked again without a pause (#205).
+			select {
+			case <-ctx.Done():
+			case <-time.After(failedPollPause):
+				iv -= failedPollPause
+			}
+		}
 		select {
 		case <-ctx.Done():
 			a.Wait()
@@ -519,6 +556,7 @@ func (a *Agent) Run(ctx context.Context) {
 
 func (a *Agent) execute(ctx context.Context, run api.Run) {
 	ctx = withRunID(ctx, run.ID)
+	ctx, repoCreated := watchRepoCreated(ctx)
 	ctx = leftover.WithRun(ctx, run.ID) // what the run creates on a hypervisor is recorded with it
 	ctx, repoID := withRepoIDSlot(ctx, run.Repository.URL)
 	a.log.Info("run started", "run", run.ID, "kind", run.Kind, "job", run.JobName)
@@ -586,6 +624,8 @@ func (a *Agent) execute(ctx context.Context, run api.Run) {
 		res = a.backup(ctx, run)
 	case api.KindRestore:
 		res = a.restore(ctx, run)
+	case api.KindM365Restore:
+		res = a.m365Restore(ctx, run)
 	case api.KindImageBackup:
 		res = a.imageBackup(ctx, run)
 	case api.KindImageFileRestore:
@@ -626,28 +666,20 @@ func (a *Agent) execute(ctx context.Context, run api.Run) {
 		res = a.vmBackup(ctx, run)
 	case api.KindVMRestore:
 		res = a.vmRestore(ctx, run)
-		a.mu.Lock()
-		a.inventoryAt = time.Time{} // guest list changed
-		a.mu.Unlock()
+		a.inventoryChanged() // guest list changed
 	case api.KindSQLBackup, api.KindSQLLog:
 		res = a.sqlBackup(ctx, run)
 	case api.KindSQLRestore:
 		res = a.sqlRestore(ctx, run)
 	case api.KindVMReplica, api.KindVMReplicaStart:
 		res = a.vmReplica(ctx, run)
-		a.mu.Lock()
-		a.inventoryAt = time.Time{}
-		a.mu.Unlock()
+		a.inventoryChanged()
 	case api.KindVMInstant, api.KindVMInstantFinish, api.KindVMInstantDiscard:
 		res = a.vmInstant(ctx, run)
-		a.mu.Lock()
-		a.inventoryAt = time.Time{}
-		a.mu.Unlock()
+		a.inventoryChanged()
 	case api.KindImageRestore:
 		res = a.imageRestore(ctx, run)
-		a.mu.Lock()
-		a.inventoryAt = time.Time{} // disk layout changed
-		a.mu.Unlock()
+		a.inventoryChanged() // disk layout changed
 	default:
 		res = api.RunResult{Status: api.StatusFailed, Message: "unsupported run kind " + run.Kind}
 	}
@@ -668,6 +700,9 @@ func (a *Agent) execute(ctx context.Context, run api.Run) {
 		}
 	}
 	res.Commands = commands
+	if run.RepoHasBackups && repoCreated.Load() {
+		noteNewRepo(&res)
+	}
 	if strings.HasPrefix(run.Repository.URL, "usb://") && res.Status != api.StatusFailed && (run.Kind == api.KindBackup || run.Kind == api.KindImageBackup || run.Kind == api.KindVMBackup || run.Kind == api.KindSystemBackup || run.Kind == api.KindCopy) {
 		// Record which of the rotating disks holds this backup.
 		if _, loc, err := backend.ResolveUSB(run.Repository.URL); err == nil {
@@ -835,6 +870,27 @@ func backendOptions(rs api.Repository) (opts backend.Options, cleanup func(), er
 	return opts, cleanup, nil
 }
 
+// initMu: the runs of this agent create repositories one at a time.
+var initMu sync.Mutex
+
+// initRepo creates the repository at be, or opens it when another run of
+// this agent has created it meanwhile: two first runs at the same time into
+// new storage would each write a master key and a configuration, and the
+// data of one of them could not be read again.
+func initRepo(ctx context.Context, be backend.Backend, password string, log *slog.Logger) (*repo.Repository, error) {
+	initMu.Lock()
+	defer initMu.Unlock()
+	r, err := repo.Open(ctx, be, repo.Password(password), repo.Log(log))
+	if errors.Is(err, repo.ErrNotInitialized) {
+		return repo.Init(ctx, be, repo.Password(password), repo.Log(log), repo.Settle(initSettle))
+	}
+	return r, err
+}
+
+// initSettle: agents of other computers may create the same repository at
+// this moment (a variable for tests).
+var initSettle = 3 * time.Second
+
 func (a *Agent) openRepo(ctx context.Context, rs api.Repository, create bool) (*repo.Repository, func(), error) {
 	opts, cleanup, err := backendOptions(rs)
 	if err != nil {
@@ -849,7 +905,9 @@ func (a *Agent) openRepo(ctx context.Context, rs api.Repository, create bool) (*
 	be = backend.Throttle(be)
 	r, err := repo.Open(ctx, be, repo.Password(rs.Password), repo.Log(a.log), repo.IndexProgress(a.indexProgress(be.Location())))
 	if errors.Is(err, repo.ErrNotInitialized) && create {
-		r, err = repo.Init(ctx, be, repo.Password(rs.Password), repo.Log(a.log))
+		if r, err = initRepo(ctx, be, rs.Password, a.log); err == nil {
+			noteRepoCreated(ctx)
+		}
 	}
 	if err != nil {
 		_ = be.Close()
@@ -901,7 +959,7 @@ func (a *Agent) backup(ctx context.Context, run api.Run) api.RunResult {
 	// connected) is left out like a pattern that matched nothing, instead of
 	// failing the whole backup (#188).
 	paths, missing := existingSources(paths)
-	paths = longPaths(paths)
+	paths, kernel := kernelSources(longPaths(paths), runtime.GOOS)
 	var notes []string
 	if len(unmatched) > 0 {
 		notes = append(notes, "Nothing matched "+strings.Join(unmatched, ", ")+".")
@@ -910,8 +968,19 @@ func (a *Agent) backup(ctx context.Context, run api.Run) api.RunResult {
 		notes = append(notes, "Not found, so not backed up: "+strings.Join(missing, ", ")+".")
 		a.log.Warn("backup: sources not found", "run", run.ID, "paths", strings.Join(missing, ", "))
 	}
+	if len(kernel) > 0 {
+		a.log.Warn("backup: sources below /proc or /sys left out", "run", run.ID, "paths", strings.Join(kernel, ", "))
+	}
 	if len(paths) == 0 {
-		return api.RunResult{Status: api.StatusFailed, Message: "Nothing to back up: no folder or file matches " + strings.Join(append(slices.Clip(unmatched), missing...), ", ")}
+		return api.RunResult{Status: api.StatusFailed, Message: "Nothing to back up: no folder or file matches " + strings.Join(slices.Concat(unmatched, missing, kernel), ", ")}
+	}
+	// Those a pattern (/*/*) found are left out like below any other folder;
+	// one the job names is told.
+	kernel = slices.DeleteFunc(kernel, func(p string) bool {
+		return !slices.ContainsFunc(run.Paths, func(s string) bool { return filepath.Clean(s) == filepath.Clean(p) })
+	})
+	if len(kernel) > 0 {
+		notes = append(notes, "Not backed up, because /proc and /sys only show the running system: "+strings.Join(kernel, ", ")+". Name the real folder instead.")
 	}
 	var skipped []string
 	for _, u := range unmatched {
@@ -919,7 +988,7 @@ func (a *Agent) backup(ctx context.Context, run api.Run) api.RunResult {
 			skipped = append(skipped, u)
 		}
 	}
-	skipped = append(skipped, missing...)
+	skipped = append(append(skipped, missing...), kernel...)
 	// The backup's paths carry their long names on Windows (longPaths); the
 	// missing ones and unmatched patterns must match those paths when
 	// retention asks which older backup holds them.
@@ -1070,7 +1139,7 @@ func (a *Agent) backupPaths(ctx context.Context, run api.Run, paths []string, us
 	}
 	res.Message = strings.TrimSpace(res.Message + " " + note)
 	if (len(skipped) > 0 || len(unreadable) > 0) && run.Retention != nil && !run.Retention.Empty() &&
-		a.retentionDropsSources(ctx, r, run, skipped, unreadable) {
+		a.retentionDropsSources(ctx, r, withOwnOrigin(run, sn.ID.String()), skipped, unreadable) {
 		// A source of the job is missing from this backup: with a drive gone
 		// for longer than the job keeps backups, retention would remove
 		// every backup that holds it (G1). The older backups stay, as after
@@ -1115,10 +1184,15 @@ func addSentence(msg, s string) string {
 func (a *Agent) restore(ctx context.Context, run api.Run) api.RunResult {
 	if run.NAS != nil && run.RestoreTarget == "" {
 		// Back to the share: mount it where the backup read it, writable.
-		share := api.Run{NAS: run.NAS}
-		run.NAS = nil
-		return a.withNAS(ctx, share, true, func([]string) api.RunResult { return a.restore(ctx, run) })
+		share := api.Run{ID: run.ID, NAS: wholeShare(run.NAS)}
+		return a.withNAS(ctx, share, true, func(paths []string) api.RunResult { return a.restoreFiles(ctx, run, paths[0]) })
 	}
+	return a.restoreFiles(ctx, run, "")
+}
+
+// restoreFiles restores files of a backup; share is where the network share
+// of a restore to its original location is connected ("": none is).
+func (a *Agent) restoreFiles(ctx context.Context, run api.Run, share string) api.RunResult {
 	r, closeRepo, err := a.openRepo(ctx, run.Repository, false)
 	if err != nil {
 		return failed(fmt.Errorf("open repository: %w", err))
@@ -1132,6 +1206,14 @@ func (a *Agent) restore(ctx context.Context, run api.Run) api.RunResult {
 	sn, err := r.LoadSnapshot(ctx, run.SnapshotID)
 	if err != nil {
 		return failed(err)
+	}
+	if run.FilesOnly && (len(sn.Images) > 0 || len(sn.Guests) > 0) {
+		return failed(errors.New("this copy holds disk images, not files: restore it with the command line agent (see Documentation)"))
+	}
+	if run.RestoreTarget == "" {
+		if err := checkShareRestore(sn.Paths, run.Includes, share); err != nil {
+			return failed(err)
+		}
 	}
 	// The size is known when the whole backup is restored; a part shows
 	// the bytes and files restored so far.

@@ -140,6 +140,9 @@ func TestTitle(t *testing.T) {
 		"missing.forget":        {"Remove backups missing from immutable storage from the console", "jobs"},
 		"job.m365_ignore":       {"Ignore a Microsoft 365 item on later runs", "jobs"},
 		"job.from_template":     {"Create backup job from template (API)", "jobs"},
+
+		"job.release_hold_volume": {"Resume retention after a suspicious backup and accept its amount of new data as usual", "jobs"},
+		"settings.console":        {"Turn off or reduce the backup of the console", "settings"},
 	}
 	if len(Actions) != len(want) {
 		t.Errorf("Actions has %d entries, want %d", len(Actions), len(want))

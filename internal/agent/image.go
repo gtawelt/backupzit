@@ -53,6 +53,7 @@ func (a *Agent) imageBackup(ctx context.Context, run api.Run) api.RunResult {
 		Key:        jobDiskFromAPI(run.ImageDiskKey),
 		Partitions: run.ImagePartitions,
 		Exclude:    exclude,
+		Foreign:    foreignFilter(run),
 		Notes:      func(s string) { notes = append(notes, s) },
 		VSS:        a.VSS,
 		Version:    a.version,
@@ -98,6 +99,16 @@ func (a *Agent) imageRestore(ctx context.Context, run api.Run) api.RunResult {
 	sn, err := r.LoadSnapshot(ctx, run.SnapshotID)
 	if err != nil {
 		return failed(err)
+	}
+	// The disk the backup lies on, or the recovery medium, is no target: the
+	// restore would erase what it reads from. The command line and the recovery
+	// program refuse it too.
+	disks, err := imaging.ListDisks()
+	if err != nil {
+		return failed(err)
+	}
+	if p, bad := recovery.ProtectedDisks(disks, append([]string{run.Repository.URL}, recovery.BootMediumPaths()...))[run.TargetDisk]; bad {
+		return failed(fmt.Errorf("disk %d holds %s, which this restore reads from: choose another disk", run.TargetDisk, p))
 	}
 	st, err := imaging.Restore(ctx, r, sn, imaging.RestoreOptions{Image: run.ImageIndex, TargetDisk: run.TargetDisk, Identity: identityFromAPI(run.TargetIdentity), KeepOffline: run.KeepOffline})
 	if err != nil {

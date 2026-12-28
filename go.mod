@@ -23,7 +23,7 @@ require (
 	github.com/jchv/go-webview2 v0.0.0-20260205173254-56598839c808
 	github.com/johannesboyne/gofakes3 v1.4.0
 	github.com/kardianos/service v1.3.0
-	github.com/klauspost/compress v1.20.5
+	github.com/klauspost/compress v1.21.0
 	github.com/letsencrypt/pebble/v2 v2.10.3
 	github.com/lxn/walk v0.0.0-20210112085537-c389da54e794
 	github.com/lxn/win v0.0.0-20210218163916-a377121e959e
@@ -37,7 +37,7 @@ require (
 	github.com/robfig/cron/v3 v3.0.1
 	github.com/vmware/govmomi v0.56.2
 	github.com/willscott/go-nfs v0.1.0
-	golang.org/x/crypto v0.61.0
+	golang.org/x/crypto v0.62.0
 	golang.org/x/net v0.65.0
 	golang.org/x/oauth2 v0.38.0
 	golang.org/x/sys v0.51.0
@@ -117,8 +117,12 @@ require (
 
 // The fork: plausibility checks of the superblock and the extent tree for
 // crafted images; see its NOTICE.BackupZit.
-replace github.com/masahiro331/go-ext4-filesystem => github.com/gtawelt/go-ext4-filesystem v0.0.0-20261206184046-6cd1d5714cf5
+replace github.com/masahiro331/go-ext4-filesystem => github.com/gtawelt/go-ext4-filesystem v0.0.0-20261228120405-122aca6f9655
 
 // The fork: blockwise AES-CMAC, pipelined ReadAt/WriteAt (#71) and the
 // hardened connection layer; see its NOTICE.BackupZit.
 replace github.com/cloudsoda/go-smb2 => github.com/gtawelt/go-smb2 v0.0.0-20261202233209-d14920a31216
+
+// Patched copy: bounds for crafted images; see
+// third_party/go-xfs-filesystem/NOTICE.BackupZit.
+replace github.com/masahiro331/go-xfs-filesystem => ./third_party/go-xfs-filesystem

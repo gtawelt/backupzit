@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	sched "github.com/max-zit/backupzit/internal/server/scheduler"
@@ -44,10 +46,16 @@ type Scheduler struct {
 	StaleAfter time.Duration
 	// Notifier, if set, sends alerts and daily reports on every tick.
 	Notifier *Notifier
+	// notifying is set while a pass of Notifier runs, notices waits for it.
+	notifying atomic.Bool
+	notices   sync.WaitGroup
 	// started is when the console started: no agent could poll before
 	// (FailStaleRuns).
 	started time.Time
 }
+
+// clockSlack is how far a noted time may be ahead of the clock.
+const clockSlack = 10 * time.Minute
 
 func NewScheduler(store *Store, log *slog.Logger) *Scheduler {
 	return &Scheduler{store: store, log: log, interval: 20 * time.Second, StaleAfter: 10 * time.Minute, started: time.Now()}
@@ -57,6 +65,7 @@ func NewScheduler(store *Store, log *slog.Logger) *Scheduler {
 func (s *Scheduler) Run(ctx context.Context) {
 	t := time.NewTicker(s.interval)
 	defer t.Stop()
+	defer s.notices.Wait()
 	for {
 		s.Tick(ctx, time.Now())
 		select {
@@ -67,11 +76,31 @@ func (s *Scheduler) Run(ctx context.Context) {
 	}
 }
 
+// notify starts a pass of the notifier next to the scheduler: a mail
+// server or webhook that does not answer takes up to 20 seconds per notice,
+// and new backups must not wait for a backlog of them (0.80 L3). While a
+// pass runs no second one starts; what it does not send stays marked as due
+// in the database and goes out with a later tick.
+func (s *Scheduler) notify(ctx context.Context, now time.Time) {
+	if s.Notifier == nil || !s.notifying.CompareAndSwap(false, true) {
+		return
+	}
+	s.notices.Add(1)
+	go func() {
+		defer s.notices.Done()
+		defer s.notifying.Store(false)
+		defer func() {
+			if x := recover(); x != nil {
+				s.log.Error("send notices", "panic", x)
+			}
+		}()
+		s.Notifier.Pass(ctx, now)
+	}()
+}
+
 // Tick performs one scheduling pass.
 func (s *Scheduler) Tick(ctx context.Context, now time.Time) {
-	if s.Notifier != nil {
-		defer s.Notifier.Pass(ctx, now)
-	}
+	defer s.notify(ctx, now)
 	s.store.refreshVMware(ctx, now)
 	s.store.autoLeftoverCleanup(ctx, now)
 	if ids, err := s.store.FailStaleRuns(ctx, s.StaleAfter, s.started); err != nil {
@@ -152,8 +181,23 @@ func (s *Scheduler) Tick(ctx context.Context, now time.Time) {
 		if j.LastSched != nil {
 			from = *j.LastSched
 		}
+		// The clock was ahead once and has been set back: a start noted in
+		// the future would keep the job from running until then.
+		if from.After(now.Add(clockSlack)) {
+			s.log.Warn("the last start of a job is in the future (the clock was changed); its schedule goes on from now", "job", j.Name, "was", from)
+			if _, err := s.store.db.Exec(ctx, `UPDATE jobs SET last_scheduled_at=$2, created_at=LEAST(created_at, $2) WHERE id=$1`, j.ID, now); err != nil {
+				s.log.Error("update job schedule", "job", j.ID, "err", err)
+			}
+			continue
+		}
 		next := NextRun(j.Schedule, from)
 		if next.IsZero() || next.After(now) {
+			continue
+		}
+		// An interval goes on while the backup window is closed: its start
+		// waits for the window to open instead of being queued, cancelled and
+		// reported as missed (C11).
+		if !j.Options.InWindow(now.Hour()) && !fixedTimes(j.Schedule) {
 			continue
 		}
 		// Advance the marker first so a missed window is not queued repeatedly.
@@ -195,6 +239,13 @@ func (s *Scheduler) Tick(ctx context.Context, now time.Time) {
 	} else if len(ids) > 0 {
 		s.log.Info("queued checks of the stored data", "runs", ids)
 	}
+}
+
+// fixedTimes tells whether a schedule names the times of its starts (they
+// lie in the job's window, checkSchedule).
+func fixedTimes(stored string) bool {
+	sc, err := ParseSchedule(stored)
+	return err == nil && (sc.Kind == SchedDaily || sc.Kind == SchedMonthly)
 }
 
 // chainAfter decides the chained jobs (and, for split starts, the copies)

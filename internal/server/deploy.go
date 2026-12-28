@@ -199,7 +199,7 @@ func (s *Server) handleDeployDownload(w http.ResponseWriter, r *http.Request) {
 	}
 	dp.mu.Unlock()
 	if !ok {
-		http.NotFound(w, r)
+		s.servePackage(w, r) // the key of an installation script (installscript.go)
 		return
 	}
 	http.ServeFile(w, r, f.path)
@@ -841,9 +841,9 @@ func psCertPin(fingerprint string) string {
 	}
 	return `$fp = '` + base64.StdEncoding.EncodeToString(sum) + `'
 [Net.ServicePointManager]::ServerCertificateValidationCallback = {
-	param($sender, $cert, $chain, $errors)
-	$sha = [System.Security.Cryptography.SHA256]::Create()
-	[Convert]::ToBase64String($sha.ComputeHash($cert.GetRawCertData())) -ceq $fp
+  param($sender, $cert, $chain, $errors)
+  $sha = [System.Security.Cryptography.SHA256]::Create()
+  [Convert]::ToBase64String($sha.ComputeHash($cert.GetRawCertData())) -ceq $fp
 }
 `
 }

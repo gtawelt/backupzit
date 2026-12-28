@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/max-zit/backupzit/internal/backend"
 )
 
 // CopyOfTag marks a snapshot copied from another repository:
@@ -82,7 +84,8 @@ type CopyOptions struct {
 // Copy copies snapshots from src to dst (both opened with their own keys).
 // Only blobs missing in dst are transferred, so repeated copies upload just
 // the new data. Snapshots already copied earlier are skipped. Copies get
-// tags (replacing the source's) plus "copy-of:<id>". The caller holds
+// tags (replacing the source's) plus "copy-of:<id>", and RecoveredTags when
+// the source is a recovered point. The caller holds
 // locks on both repositories. A snapshot that cannot be read is left out
 // (CopyStats.Unreadable); the error is returned only when none can be.
 //
@@ -203,14 +206,47 @@ func Copy(ctx context.Context, src, dst *Repository, sns []*Snapshot, tags []str
 		return st, copied, err
 	}
 	p.Phase = CopyTransfer
+	// Blobs planned with a backup that then could not be read: a later one that
+	// needs them too brings them itself.
+	carry := map[BlobHandle]copyBlob{}
 	for i, sn := range todo {
 		if err := ctx.Err(); err != nil {
 			return finish(err)
 		}
 		p.Snapshot, p.Time = i+1, sn.Time
 		report()
+		if len(carry) > 0 {
+			blobs, err := src.BlobsOf(ctx, []*Snapshot{sn})
+			if err != nil {
+				return finish(fmt.Errorf("snapshot %s: %w", sn.ID.Short(), err))
+			}
+			for h := range blobs {
+				if b, ok := carry[h]; ok && !dst.hasBlob(h) {
+					plan[i] = append(plan[i], b)
+					p.Total += uint64(b.loc.Length)
+				}
+			}
+		}
+		began := p.Done
 		if err := copyBlobs(ctx, src, dst, plan[i], st, &p, reads, report, nil); err != nil {
-			return finish(fmt.Errorf("snapshot %s: %w", sn.ID.Short(), err))
+			if ctx.Err() != nil || !errors.Is(err, errDamagedData) {
+				return finish(fmt.Errorf("snapshot %s: %w", sn.ID.Short(), err))
+			}
+			// One damaged block must not keep every newer backup from being
+			// copied: like a backup whose lists cannot be read, above.
+			if planErr == nil {
+				planErr = fmt.Errorf("snapshot %s: %w", sn.ID.Short(), err)
+			}
+			st.Unreadable = append(st.Unreadable, fmt.Sprintf("backup %s of %s not copied, it cannot be read: %v",
+				sn.ID.Short(), sn.Time.Local().Format("2006-01-02 15:04"), err))
+			var planned uint64
+			for _, b := range plan[i] {
+				carry[b.h] = b
+				planned += uint64(b.loc.Length)
+			}
+			p.Total -= planned - (p.Done - began) // the rest is not copied
+			plan[i] = nil
+			continue
 		}
 		plan[i] = nil
 		// Snapshots reference only blobs that are already stored.
@@ -221,17 +257,40 @@ func Copy(ctx context.Context, src, dst *Repository, sns []*Snapshot, tags []str
 		c.ID = ID{}
 		c.Parent = nil
 		c.Tags = append(append([]string{}, tags...), CopyOfTag+sn.ID.String())
+		if sn.Recovered() {
+			// Only part of a backup: the copy's retention must know it too.
+			c.Tags = append(c.Tags, RecoveredTags...)
+		}
 		if _, err := dst.SaveSnapshot(ctx, &c); err != nil {
 			return finish(err)
 		}
 		copied = append(copied, &c)
 		st.Snapshots++
 	}
+	if st.Snapshots > 0 {
+		planErr = nil // the others are copied; the caller reports Unreadable
+	}
 	return finish(planErr)
 }
 
 // errShortRead marks a ranged read that returned fewer bytes than asked.
 var errShortRead = errors.New("pack shorter than the index says")
+
+// errDamagedData: the source's data itself is damaged or missing, not the
+// connection to it: reading it again does not help.
+var errDamagedData = errors.New("damaged data")
+
+// packCut tells whether a range could not be read because the pack is gone or
+// shorter than the index says.
+func (r *Repository) packCut(ctx context.Context, c *copyRange) bool {
+	if errors.Is(c.err, backend.ErrNotFound) {
+		// Only the pack, not the whole repository (a share that went away).
+		_, err := r.be.Size(ctx, "config")
+		return err == nil
+	}
+	size, err := r.be.Size(ctx, packName(c.pack))
+	return err == nil && size >= 0 && uint64(size) < c.off+c.n
+}
 
 type copyBlob struct {
 	h   BlobHandle
@@ -343,7 +402,13 @@ func copyBlobs(ctx context.Context, src, dst *Repository, blobs []copyBlob, st *
 				return cerr
 			}
 			rerr := fmt.Errorf("read pack %s: %w", r.pack.Short(), r.err)
-			ok := bad != nil
+			if bad == nil {
+				if src.packCut(ctx, r) {
+					return fmt.Errorf("%w (%w)", rerr, errDamagedData)
+				}
+				return rerr
+			}
+			ok := true
 			for _, b := range r.blobs {
 				ok = ok && bad(b, rerr, true)
 			}
@@ -363,7 +428,7 @@ func copyBlobs(ctx context.Context, src, dst *Repository, blobs []copyBlob, st *
 					p.Done += uint64(b.loc.Length)
 					continue
 				}
-				return fmt.Errorf("read blob %s: %w", b.h.ID.Short(), err)
+				return fmt.Errorf("read blob %s: %w (%w)", b.h.ID.Short(), err, errDamagedData)
 			}
 			// The blob was verified (decrypted, unpacked, hashed): its
 			// compressed form goes to dst as it is, only sealed anew.

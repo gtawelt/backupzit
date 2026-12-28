@@ -78,6 +78,14 @@ func IsNotFound(err error) bool {
 		e.Code == "MailboxNotEnabledForRESTAPI" || e.Code == "MailboxNotHostedInExchangeOnline" || e.Code == "ResourceNotFound")
 }
 
+// IsLocked reports a OneDrive or SharePoint site that exists but is locked in
+// Microsoft 365 (an account without a license for a while, or an
+// administrator's lock): nothing can be read from it (#195).
+func IsLocked(err error) bool {
+	var e *Error
+	return errors.As(err, &e) && e.Status == http.StatusLocked
+}
+
 // Throttled reports how often Microsoft asked to slow down and how long
 // the client waited.
 func (c *Client) Throttled() (int, time.Duration) {
@@ -195,7 +203,9 @@ func (c *Client) do(ctx context.Context, path string) (*http.Response, error) {
 		resp, err := c.http.Do(req)
 		if err != nil {
 			if ctx.Err() != nil || try >= maxTries {
-				return nil, err
+				// Without the address: a file is fetched from one that is
+				// itself the right to read it.
+				return nil, plainErr(err)
 			}
 			if err := sleep(ctx, retryWait(try, "")); err != nil {
 				return nil, err
@@ -310,7 +320,7 @@ func withPrefer(ctx context.Context) context.Context {
 // item does (#190).
 func (c *Client) getJSON(ctx context.Context, path string, v any) error {
 	b, err := c.getBody(ctx, path)
-	if errors.Is(err, errNoProgress) && ctx.Err() == nil {
+	if (errors.Is(err, errNoProgress) || errors.Is(err, errCutOff)) && ctx.Err() == nil {
 		b, err = c.getBody(ctx, path)
 	}
 	if err != nil {

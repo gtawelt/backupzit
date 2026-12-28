@@ -173,10 +173,15 @@ func TestOpenAPIErrorsHappen(t *testing.T) {
 		doc                openAPIOperation
 	}
 	var ops []operation
+	var open []string
 	role := regexp.MustCompile(`^Role: ([a-z ]+)`)
 	for p, byMethod := range doc.Paths {
 		for m, op := range byMethod {
 			if op.OperationID == "getOpenAPI" {
+				continue
+			}
+			if op.open() { // no role and no token: nothing below applies
+				open = append(open, op.OperationID)
 				continue
 			}
 			x := operation{strings.ToUpper(m), p, "viewer", op}
@@ -206,6 +211,17 @@ func TestOpenAPIErrorsHappen(t *testing.T) {
 			}
 		}
 	}
+	slices.Sort(open)
+	if want := []string{"exchangeConnectCode", "getConnect"}; !slices.Equal(open, want) {
+		t.Errorf("operations without a token: %q, want %q", open, want)
+	}
+	// Refused codes; the eleventh of a minute waits (a FullZit asks without
+	// a token, so there is no failed sign-in to count).
+	exchange := operation{method: "POST", path: "/api/v1/connect/token"}
+	for range 5 {
+		expect(exchange, "", exchange.path, 400)
+	}
+	expect(exchange, "", exchange.path, 429)
 	_, job := historyRuns(t, e, 1)
 	admin := tokens["administrator"]
 	for _, x := range ops {
@@ -217,7 +233,7 @@ func TestOpenAPIErrorsHappen(t *testing.T) {
 		if at > 0 {
 			expect(x, tokens[apiRoleOrder[at-1]], missing, 403)
 		}
-		if x.doc.OperationID != "createJob" { // needs more than its role
+		if id := x.doc.OperationID; id != "createJob" && id != "endConnection" { // need more than their role
 			if resp, body := apiRequest(t, e, tokens[x.role], x.method, missing, "", "{}"); resp.StatusCode == 403 {
 				t.Errorf("%s %s refuses its documented role %q: %s", x.method, missing, x.role, body)
 			}
@@ -266,6 +282,8 @@ func TestOpenAPIErrorsHappen(t *testing.T) {
 		switch x.doc.OperationID {
 		case "getZitInfo":
 			continue // reads none of these tables
+		case "endConnection":
+			continue // refuses a token without a connection before it reads
 		case "createJob":
 			body = `{"template_id":1,"agent_id":1,"name":"a"}`
 		case "restoreFiles":

@@ -291,7 +291,7 @@ func TestAgentRemoveFourEyes(t *testing.T) {
 	x.e.pool.QueryRow(x.e.ctx, `SELECT id FROM approvals WHERE status='pending' ORDER BY id DESC LIMIT 1`).Scan(&id)
 	admin2 := newClient(t, x.e)
 	admin2.login("admin2", pw)
-	if _, loc, _ := admin2.do("POST", fmt.Sprintf("/approvals/%d/approve", id), url.Values{}); !strings.Contains(loc, "err=") || !x.agentExists() {
+	if _, loc, _ := admin2.do("POST", fmt.Sprintf("/approvals/%d/approve", id), url.Values{"unconfirmed": {"1"}}); !strings.Contains(loc, "err=") || !x.agentExists() {
 		t.Fatalf("approved without confirming the approver: %s", loc)
 	}
 	if _, loc, _ := admin2.do("POST", fmt.Sprintf("/approvals/%d/approve", id), url.Values{"reauth_password": {pw}}); !strings.Contains(loc, "msg=") {
@@ -621,4 +621,31 @@ func testRemoveConnectionProxy(t *testing.T, mode string) {
 			t.Errorf("expired: proxy-a %v %v, proxy-b %v %v; want the older of each", expired(runs[pa][0]), expired(runs[pa][1]), expired(runs[pb][0]), expired(runs[pb][1]))
 		}
 	}
+}
+
+// With four eyes, the kept backups of an agent removed before are deleted
+// once a second administrator approves (0.82, U9: it always failed).
+func TestRemovedAgentsBackupsDeletedAfterApproval(t *testing.T) {
+	x := newRemoveEnv(t, "test")
+	const pw = "correct-horse-9"
+	x.admin.do("POST", "/users", url.Values{"reauth_password": {"admin-pass-123"}, "username": {"admin2"}, "role": {"admin"}, "password": {pw}, "password2": {pw}})
+	if _, loc, _ := x.admin.do("POST", fmt.Sprintf("/agents/%d/delete", x.agentID), url.Values{"backups": {"keep"}}); !strings.Contains(loc, "msg=") || x.agentExists() {
+		t.Fatalf("remove: %s", loc)
+	}
+	if _, loc, _ := x.admin.do("POST", "/settings/four-eyes", url.Values{"four_eyes": {"on"}}); !strings.Contains(loc, "msg=") {
+		t.Fatalf("four-eyes: %s", loc)
+	}
+	if _, loc, _ := x.admin.do("POST", fmt.Sprintf("/agents/%d/delete", x.agentID), url.Values{"backups": {"last"}, "confirm": {x.host}, "reauth_password": {"admin-pass-123"}}); !strings.Contains(loc, "msg=Waiting") {
+		t.Fatalf("not held: %s", loc)
+	}
+	var id int64
+	if err := x.e.pool.QueryRow(x.e.ctx, `SELECT id FROM approvals WHERE status='pending'`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	admin2 := newClient(t, x.e)
+	admin2.login("admin2", pw)
+	if _, loc, _ := admin2.do("POST", fmt.Sprintf("/approvals/%d/approve", id), url.Values{"reauth_password": {pw}}); !strings.Contains(loc, "msg=") {
+		t.Fatalf("approve: %s", loc)
+	}
+	x.waitSnapshots(t, 1)
 }

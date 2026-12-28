@@ -61,6 +61,9 @@ type Options struct {
 	// is backed up (addresses; matched without case).
 	ExcludeUsers []string
 	ExcludeSites []string
+	// NoOneDrive are accounts whose OneDrive is not backed up (addresses;
+	// matched without case) while their other data is (#195).
+	NoOneDrive []string
 	// Ignore are paths of single items (as in Result.ItemErrors, compared
 	// without case) that the job's admin chose to skip because they fail
 	// on every run (#182): an ignored item that would have to be
@@ -87,6 +90,11 @@ type Result struct {
 	// without a mailbox or OneDrive (all accounts mode).
 	Accounts []string
 	Skipped  []string
+	// Locked are the OneDrives (account addresses) and SharePoint sites
+	// (web addresses) locked in Microsoft 365: they could not be read, and
+	// what the previous backup had of them is kept (all accounts or sites
+	// mode; one the job names is an error).
+	Locked []string
 	// Sites are the SharePoint sites backed up.
 	Sites []string
 	// ItemErrors are the paths of the single messages, files, events and
@@ -121,6 +129,8 @@ type backup struct {
 	ignore   map[string]bool // Options.Ignore, lower case
 	ignored  int
 	itemErrs []string
+	locked   []string
+	siteURLs map[string]string // address of each site by its folder name
 }
 
 // Backup reads the accounts from Microsoft 365 and saves a snapshot.
@@ -189,6 +199,9 @@ func Backup(ctx context.Context, r *repo.Repository, c *Client, opts Options) (*
 			return nil, err
 		}
 		if !found {
+			if listed(b.locked, u.UserPrincipalName) {
+				continue // told as locked, not as "without OneDrive"
+			}
 			res.Skipped = append(res.Skipped, u.UserPrincipalName)
 			continue
 		}
@@ -209,6 +222,9 @@ func Backup(ctx context.Context, r *repo.Repository, c *Client, opts Options) (*
 	if len(root.Nodes) == 0 {
 		if len(b.stats.Errors) > 0 {
 			return nil, errors.New(b.stats.Errors[0])
+		}
+		if len(b.locked) > 0 {
+			return nil, fmt.Errorf("nothing to back up: locked in Microsoft 365: %s", strings.Join(b.locked, ", "))
 		}
 		return nil, errors.New("none of the accounts has a mailbox or a OneDrive (check the licenses and the permissions Mail.Read and Files.Read.All)")
 	}
@@ -239,6 +255,7 @@ func Backup(ctx context.Context, r *repo.Repository, c *Client, opts Options) (*
 		Tree:           treeID,
 		Stats:          b.stats,
 		ProgramVersion: opts.Version,
+		M365Sites:      b.siteURLs,
 	}
 	if cu, err := user.Current(); err == nil {
 		sn.Username = cu.Username
@@ -251,7 +268,7 @@ func Backup(ctx context.Context, r *repo.Repository, c *Client, opts Options) (*
 		return nil, fmt.Errorf("save snapshot: %w", err)
 	}
 	res.Snapshot = sn
-	res.ItemErrors, res.Ignored = b.itemErrs, b.ignored
+	res.ItemErrors, res.Ignored, res.Locked = b.itemErrs, b.ignored, b.locked
 	return res, nil
 }
 
@@ -273,15 +290,15 @@ func (b *backup) account(ctx context.Context, u User, ptree *repo.Tree, explicit
 			b.addError(u.UserPrincipalName, errors.New("the account has no Exchange Online mailbox"))
 		}
 	}
-	if b.opts.OneDrive {
-		n, ok, err := b.drive(ctx, u, b.subtree(ctx, ptree, OneDriveDir))
+	if b.opts.OneDrive && !listed(b.opts.NoOneDrive, u.UserPrincipalName) && (u.Mail == "" || !listed(b.opts.NoOneDrive, u.Mail)) {
+		n, ok, err := b.drive(ctx, u, b.subtree(ctx, ptree, OneDriveDir), explicit)
 		if err != nil {
 			return repo.Node{}, false, err
 		}
 		if ok {
 			t.Nodes = append(t.Nodes, n)
 			found = true
-		} else if explicit && !b.opts.Mail {
+		} else if explicit && !b.opts.Mail && !listed(b.locked, u.UserPrincipalName) {
 			b.addError(u.UserPrincipalName, errors.New("the account has no OneDrive"))
 		}
 	}
@@ -316,13 +333,12 @@ func (b *backup) mailbox(ctx context.Context, u User, ptree *repo.Tree) (repo.No
 	folders, err := b.c.mailFolders(ctx, u.ID, "")
 	if err != nil {
 		if IsNotFound(err) {
-			return repo.Node{}, false, nil
+			return b.goneService(ctx, u, MailDir, ptree)
 		}
 		if isDenied(err) {
 			return repo.Node{}, false, fmt.Errorf("read the mailbox of %s: %w (grant the application permission Mail.Read with admin consent)", u.UserPrincipalName, err)
 		}
-		b.addError(u.UserPrincipalName+"/"+MailDir, err)
-		return repo.Node{}, false, nil
+		return b.keep(ctx, u.UserPrincipalName+"/"+MailDir, MailDir, ptree, err)
 	}
 	t, err := b.mailFolderList(ctx, u, u.UserPrincipalName+"/"+MailDir, folders, ptree)
 	if err != nil {
@@ -354,7 +370,13 @@ func (b *backup) mailFolder(ctx context.Context, u User, at string, f MailFolder
 	if f.ChildCount > 0 {
 		children, err := b.c.mailFolders(ctx, u.ID, f.ID)
 		if err != nil {
+			if ctx.Err() != nil {
+				return repo.Node{}, ctx.Err()
+			}
 			b.addError(at, err)
+			if err := b.keepMissing(ctx, t, ptree, repo.NodeDir); err != nil {
+				return repo.Node{}, err
+			}
 		} else {
 			ct, err := b.mailFolderList(ctx, u, at, children, ptree)
 			if err != nil {
@@ -364,11 +386,13 @@ func (b *backup) mailFolder(ctx context.Context, u User, at string, f MailFolder
 		}
 	}
 	var msgs []Message
+	complete := true
 	if err := b.c.messages(ctx, u.ID, f.ID, func(m []Message) error { msgs = append(msgs, m...); return nil }); err != nil {
 		if ctx.Err() != nil {
 			return repo.Node{}, ctx.Err()
 		}
 		b.addError(at, err)
+		complete = false
 	}
 	items := make([]item, len(msgs))
 	used := map[string]bool{}
@@ -387,22 +411,137 @@ func (b *backup) mailFolder(ctx context.Context, u User, at string, f MailFolder
 		return repo.Node{}, err
 	}
 	t.Nodes = append(t.Nodes, nodes...)
+	if !complete {
+		if err := b.keepMissing(ctx, t, ptree, repo.NodeFile); err != nil {
+			return repo.Node{}, err
+		}
+	}
 	return b.dirNode(ctx, "", t)
 }
 
-func (b *backup) drive(ctx context.Context, u User, ptree *repo.Tree) (repo.Node, bool, error) {
+// keep records why the folder name cannot be read and returns the state the
+// previous backup has of it (ok false: there is none). Without that a list
+// that fails, on one run or on all, would drop the folder from the new
+// backups, and retention would delete the last ones that hold it.
+func (b *backup) keep(ctx context.Context, at, name string, ptree *repo.Tree, why error) (repo.Node, bool, error) {
+	if ctx.Err() != nil {
+		return repo.Node{}, false, ctx.Err()
+	}
+	b.addError(at, why)
+	if ptree == nil {
+		return repo.Node{}, false, nil
+	}
+	n, err := b.dirNode(ctx, name, ptree)
+	if err != nil {
+		return n, false, err
+	}
+	return n, true, b.countKept(ctx, ptree)
+}
+
+// keepMissing adds the entries of a type that the previous backup has of a
+// folder and t has not, for a folder that could be listed only in part.
+func (b *backup) keepMissing(ctx context.Context, t, ptree *repo.Tree, typ string) error {
+	if ptree == nil {
+		return nil
+	}
+	have := make(map[string]bool, len(t.Nodes))
+	for i := range t.Nodes {
+		have[strings.ToLower(t.Nodes[i].Name)] = true
+	}
+	kept := &repo.Tree{}
+	for _, n := range ptree.Nodes {
+		if n.Type == typ && !have[strings.ToLower(n.Name)] {
+			kept.Nodes = append(kept.Nodes, n)
+		}
+	}
+	t.Nodes = append(t.Nodes, kept.Nodes...)
+	return b.countKept(ctx, kept)
+}
+
+// errDriveLocked: the root of a drive could not be listed because it is
+// locked.
+var errDriveLocked = errors.New("locked in Microsoft 365")
+
+// goneService is for a mailbox, calendar, address book or OneDrive that
+// Microsoft 365 does not have (ok false: nothing to back up). When the previous
+// backup holds it, the account lost its license: its state is kept and the
+// account named, or retention would delete the last copy without a word.
+func (b *backup) goneService(ctx context.Context, u User, name string, ptree *repo.Tree) (repo.Node, bool, error) {
+	if ptree == nil || len(ptree.Nodes) == 0 {
+		return repo.Node{}, false, nil
+	}
+	return b.lockedDrive(ctx, u.UserPrincipalName, u.UserPrincipalName+"/"+name, name, ptree, false)
+}
+
+// lockedDrive notes a locked OneDrive or library and returns the state of
+// the previous backup to keep (ok false: there is none). what is the account
+// or site; explicit makes it an error, because the job names it.
+func (b *backup) lockedDrive(ctx context.Context, what, at, name string, ptree *repo.Tree, explicit bool) (repo.Node, bool, error) {
+	if explicit {
+		b.addError(at, errors.New("locked in Microsoft 365 and not backed up (no license, or locked by an administrator); what the previous backup had is kept"))
+	}
+	if !listed(b.locked, what) {
+		b.locked = append(b.locked, what)
+	}
+	if ptree == nil {
+		return repo.Node{}, false, nil
+	}
+	// Without this, retention would delete the last copy with the older
+	// backups just because the account lost its license.
+	n, err := b.dirNode(ctx, name, ptree)
+	if err != nil {
+		return n, false, err
+	}
+	// Counted as unchanged: the backup would else seem to have lost these
+	// files, as after a mass deletion.
+	return n, true, b.countKept(ctx, ptree)
+}
+
+// countKept counts the files of a tree that is taken over as it is.
+func (b *backup) countKept(ctx context.Context, t *repo.Tree) error {
+	var files, bytes uint64
+	for i := range t.Nodes {
+		n := &t.Nodes[i]
+		if n.Type == repo.NodeFile {
+			files++
+			bytes += n.Size
+		}
+		if n.Type == repo.NodeDir && n.Subtree != nil {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			// One that cannot be read is told by the data check, as for
+			// every backup that holds it.
+			if st, err := b.r.LoadTree(ctx, *n.Subtree); err == nil {
+				if err := b.countKept(ctx, st); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	b.count(func(s *repo.SnapshotStats) { s.Files += files; s.FilesSkipped += files; s.Bytes += bytes })
+	return nil
+}
+
+func (b *backup) drive(ctx context.Context, u User, ptree *repo.Tree, explicit bool) (repo.Node, bool, error) {
+	at := u.UserPrincipalName + "/" + OneDriveDir
 	d, err := b.c.Drive(ctx, u.ID)
+	if IsLocked(err) {
+		return b.lockedDrive(ctx, u.UserPrincipalName, at, OneDriveDir, ptree, explicit)
+	}
 	if err != nil {
 		if IsNotFound(err) {
-			return repo.Node{}, false, nil
+			return b.goneService(ctx, u, OneDriveDir, ptree)
 		}
 		if isDenied(err) {
 			return repo.Node{}, false, fmt.Errorf("read the OneDrive of %s: %w (grant the application permission Files.Read.All with admin consent)", u.UserPrincipalName, err)
 		}
-		b.addError(u.UserPrincipalName+"/"+OneDriveDir, err)
-		return repo.Node{}, false, nil
+		return b.keep(ctx, at, OneDriveDir, ptree, err)
 	}
-	t, err := b.driveFolder(ctx, d, "root", u.UserPrincipalName+"/"+OneDriveDir, ptree)
+	t, err := b.driveFolder(ctx, d, "root", at, ptree)
+	if errors.Is(err, errDriveLocked) {
+		return b.lockedDrive(ctx, u.UserPrincipalName, at, OneDriveDir, ptree, explicit)
+	}
 	if err != nil {
 		return repo.Node{}, false, err
 	}
@@ -416,8 +555,14 @@ func (b *backup) driveFolder(ctx context.Context, drive, id, at string, ptree *r
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
+		if id == "root" && IsLocked(err) {
+			return nil, errDriveLocked
+		}
 		b.addError(at, err)
-		return &repo.Tree{}, nil
+		if ptree == nil {
+			return &repo.Tree{}, nil
+		}
+		return ptree, b.countKept(ctx, ptree)
 	}
 	sort.Slice(children, func(i, j int) bool { return children[i].Name < children[j].Name })
 	t := &repo.Tree{}
@@ -603,11 +748,11 @@ type repoError struct{ err error }
 func (e *repoError) Error() string { return e.err.Error() }
 
 // store downloads one item into the repository, once more if the download
-// stopped making progress (#190). What the first try stored is found again
+// stopped making progress (#190) or was cut off. What the first try stored is found again
 // by its content, so nothing is kept twice.
 func (b *backup) store(ctx context.Context, it item, buf []byte) ([]repo.ID, uint64, error) {
 	ids, size, err := b.storeOnce(ctx, it, buf)
-	if errors.Is(err, errNoProgress) && ctx.Err() == nil {
+	if (errors.Is(err, errNoProgress) || errors.Is(err, errCutOff)) && ctx.Err() == nil {
 		ids, size, err = b.storeOnce(ctx, it, buf)
 	}
 	return ids, size, err

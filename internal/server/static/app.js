@@ -641,10 +641,12 @@ document.addEventListener("DOMContentLoaded", function () { document.querySelect
     table.querySelectorAll("tr[data-kind]").forEach(function (tr) {
       var kinds = tr.getAttribute("data-kind").split(" ");
       var ok = (!kind || kinds.indexOf(kind) >= 0) && (!q || tr.textContent.toLowerCase().indexOf(q) >= 0);
+      tr.toggleAttribute("data-filtered", !ok);
       tr.hidden = !ok;
       if (ok) shown++;
     });
     if (empty) empty.hidden = shown > 0;
+    table.dispatchEvent(new CustomEvent("bz-filtered", { detail: { active: !!(kind || q) } }));
   }
   bar.querySelectorAll("[data-filter-kind]").forEach(function (b) {
     b.addEventListener("click", function () {
@@ -1140,7 +1142,10 @@ document.addEventListener("DOMContentLoaded", function () {
     var form = Array.prototype.filter.call(document.querySelectorAll("form[data-keep-form]"), function (f) {
       return f.getAttribute("data-keep-form") === kept.form && f.getAttribute("action") === kept.action;
     })[0];
-    if (form) restore(form, kept.fields);
+    if (!form) return;
+    var fold = form.closest("details");
+    if (fold) fold.open = true; // the form of a folded section, e.g. a scheduled report
+    restore(form, kept.fields);
   });
 })();
 
@@ -1186,3 +1191,134 @@ document.addEventListener("DOMContentLoaded", function () {
     if (f.querySelector("[data-showfor]")) syncShowFor(f);
   });
 });
+
+// Long lists grouped by agent (#206): <button data-group-toggle="ID"> for a
+// table or list whose rows carry data-group. On from data-group-many rows on
+// until somebody chooses; the choice and the closed groups are remembered in
+// this browser. Without scripts the plain list stays.
+document.addEventListener("DOMContentLoaded", function () { document.querySelectorAll("[data-group-toggle]").forEach(function (btn) {
+  var id = btn.getAttribute("data-group-toggle");
+  var box = document.getElementById(id);
+  if (!box) return;
+  var rows = Array.prototype.slice.call(box.querySelectorAll("[data-group]"));
+  var names = [];
+  rows.forEach(function (r) { var n = r.getAttribute("data-group"); if (names.indexOf(n) < 0) names.push(n); });
+  if (names.length < Number(btn.getAttribute("data-group-min") || 2)) return; // nothing to group
+  names.sort(function (a, b) { return a.localeCompare(b); });
+  var parent = rows[0].parentNode;
+  function load(k) { try { return JSON.parse(localStorage.getItem("bz-group-" + id + k)); } catch (e) { return null; } }
+  function save(k, v) { try { localStorage.setItem("bz-group-" + id + k, JSON.stringify(v)); } catch (e) { /* private mode */ } }
+  var on = load("");
+  if (typeof on !== "boolean") on = rows.length >= Number(btn.getAttribute("data-group-many"));
+  var closed = load("-closed");
+  if (!Array.isArray(closed)) closed = [];
+  var searching = false;
+  var heads = {};
+  names.forEach(function (n) {
+    var table = parent.tagName !== "UL";
+    var h = document.createElement(table ? "tr" : "li");
+    h.className = "grouphead";
+    var b = document.createElement("button");
+    b.type = "button";
+    b.append(n + " ", document.createElement("small"));
+    if (table) {
+      var td = document.createElement("td");
+      td.colSpan = rows[0].cells.length;
+      td.append(b);
+      h.append(td);
+    } else h.append(b);
+    b.addEventListener("click", function () {
+      var i = closed.indexOf(n);
+      if (i < 0) closed.push(n); else closed.splice(i, 1);
+      save("-closed", closed);
+      show();
+    });
+    heads[n] = h;
+  });
+  function show() {
+    names.forEach(function (n) {
+      // A search opens every group: a hit must not stay hidden.
+      var open = !on || searching || closed.indexOf(n) < 0, hits = 0;
+      rows.forEach(function (r) {
+        if (r.getAttribute("data-group") !== n) return;
+        var hit = !r.hasAttribute("data-filtered");
+        if (hit) hits++;
+        r.hidden = !hit || !open;
+      });
+      heads[n].hidden = !hits;
+      heads[n].querySelector("button").setAttribute("aria-expanded", String(open));
+      heads[n].querySelector("small").textContent = "(" + hits + ")";
+    });
+  }
+  function arrange() {
+    btn.classList.toggle("on", on);
+    btn.setAttribute("aria-pressed", String(on));
+    if (on) names.forEach(function (n) {
+      parent.append(heads[n]);
+      rows.forEach(function (r) { if (r.getAttribute("data-group") === n) parent.append(r); });
+    }); else {
+      names.forEach(function (n) { heads[n].remove(); });
+      rows.forEach(function (r) { parent.append(r); });
+    }
+    show();
+  }
+  btn.addEventListener("click", function () { on = !on; save("", on); arrange(); });
+  box.addEventListener("bz-filtered", function (e) { searching = e.detail.active; show(); });
+  btn.hidden = false;
+  if (on) arrange();
+}); });
+
+// Security keys and passkeys (WebAuthn): the page's form carries the key's
+// answer in a hidden field; the console checks it.
+(function () {
+  function b64(buf) {
+    var s = "";
+    new Uint8Array(buf).forEach(function (c) { s += String.fromCharCode(c); });
+    return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+  function bytes(s) {
+    var bin = atob(s.replace(/-/g, "+").replace(/_/g, "/"));
+    return Uint8Array.from(bin, function (c) { return c.charCodeAt(0); });
+  }
+  function ids(list) { return list.map(function (c) { return { type: c.type, id: bytes(c.id) }; }); }
+  function ask(form, url, run) {
+    form.addEventListener("submit", function (e) {
+      if (form.hasAttribute("data-key-done")) return;
+      e.preventDefault();
+      var error = form.querySelector("[data-key-error]");
+      var btn = form.querySelector("button");
+      function fail(text) { btn.disabled = false; error.textContent = text; error.hidden = false; }
+      error.hidden = true;
+      if (!window.PublicKeyCredential || !navigator.credentials) { fail(form.getAttribute("data-unsupported")); return; }
+      btn.disabled = true;
+      fetch(url, { method: "POST", credentials: "same-origin" }).then(function (r) {
+        if (r.status === 401) { location.href = "/login"; }
+        if (!r.ok) throw new Error(String(r.status));
+        return r.json();
+      }).then(run).then(function () {
+        form.setAttribute("data-key-done", "");
+        form.submit();
+      }).catch(function () { fail(form.getAttribute("data-failed")); });
+    });
+  }
+  document.addEventListener("DOMContentLoaded", function () {
+    document.querySelectorAll("[data-key-login]").forEach(function (form) {
+      ask(form, "/login/2fa/key/start", function (o) {
+        return navigator.credentials.get({ publicKey: { challenge: bytes(o.challenge), rpId: o.rp_id, allowCredentials: ids(o.allow), userVerification: "discouraged", timeout: 120000 } }).then(function (c) {
+          form.elements.assertion.value = JSON.stringify({ id: b64(c.rawId), client_data: b64(c.response.clientDataJSON),
+            authenticator_data: b64(c.response.authenticatorData), signature: b64(c.response.signature) });
+        });
+      });
+    });
+    document.querySelectorAll("[data-key-add]").forEach(function (form) {
+      ask(form, "/account/2fa/key/start", function (o) {
+        return navigator.credentials.create({ publicKey: { challenge: bytes(o.challenge), rp: { id: o.rp_id, name: o.rp_name },
+          user: { id: bytes(o.user_id), name: o.user_name, displayName: o.user_name },
+          pubKeyCredParams: o.algs.map(function (a) { return { type: "public-key", alg: a }; }), excludeCredentials: ids(o.exclude),
+          authenticatorSelection: { residentKey: "discouraged", userVerification: "discouraged" }, attestation: "none", timeout: 120000 } }).then(function (c) {
+          form.elements.registration.value = JSON.stringify({ id: b64(c.rawId), client_data: b64(c.response.clientDataJSON), attestation: b64(c.response.attestationObject) });
+        });
+      });
+    });
+  });
+})();

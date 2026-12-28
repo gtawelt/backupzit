@@ -92,6 +92,10 @@ type Snapshot struct {
 	// RecoveredTrees are the folders of interrupted backups a recovered
 	// snapshot holds (SaveRecovered, 0.73): not offered again.
 	RecoveredTrees []ID `json:"recovered_trees,omitempty"`
+	// M365Sites are the addresses of the SharePoint sites of a Microsoft 365
+	// backup by their folder name below SharePoint (0.80): a restore into
+	// the tenant needs them.
+	M365Sites map[string]string `json:"m365_sites,omitempty"`
 }
 
 // SnapshotStats summarises a backup run.
@@ -133,6 +137,9 @@ type SnapshotStats struct {
 	// Failed names the guests of a VM backup that could not be backed up in
 	// this run: they have no restore point in it.
 	Failed []string `json:"failed,omitempty"`
+	// Missing names what the job should have backed up and did not find
+	// (MissingGuest, MissingDisk).
+	Missing []string `json:"missing,omitempty"`
 	// CloudOnlyFiles and CloudOnlyBytes count the files whose content is
 	// only in the cloud (iCloud Drive with Optimize Mac Storage, OneDrive
 	// Files On-Demand) and was not in the previous backup: they were not

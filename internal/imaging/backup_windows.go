@@ -36,6 +36,9 @@ type BackupOptions struct {
 	Hostname   string
 	Version    string
 	Tags       []string
+	// Foreign tells the backups of another console, which may carry the
+	// job's tag too (nil: none).
+	Foreign func(*repo.Snapshot) bool
 	// Progress is called with bytes processed and total bytes to process.
 	Progress func(done, total uint64)
 }
@@ -62,9 +65,19 @@ func Backup(ctx context.Context, r *repo.Repository, opts BackupOptions) (*repo.
 		return nil, err
 	}
 	var disks []*Disk
+	var gone []repo.DiskImage
+	var missing []string
 	if opts.Disk == AllDisks {
 		c := ChooseAllDisks(all, opts.Exclude)
 		disks = c.Disks
+		// A disk that failed, went offline or lost its partition table is
+		// simply not in the list: the job's previous backup tells.
+		if sns, _, err := r.ListReadableSnapshots(ctx); err == nil {
+			if l := jobImages(sns, opts.Tags, opts.Foreign); len(l) > 0 {
+				gone = GoneDisks(l[0], c, opts.Exclude)
+				missing = goneKeys(l, c, opts.Exclude, time.Now())
+			}
+		}
 		if opts.Notes != nil {
 			for _, n := range c.Notes() {
 				opts.Notes(n)
@@ -122,7 +135,11 @@ func Backup(ctx context.Context, r *repo.Repository, opts BackupOptions) (*repo.
 	start := time.Now()
 	before := r.Stats()
 	var stats repo.SnapshotStats
+	stats.Missing = missing
 	addErr := func(item string, err error) { stats.Errors = append(stats.Errors, fmt.Sprintf("%s: %v", item, err)) }
+	for _, d := range gone {
+		addErr(fmt.Sprintf("disk %d (%s)", d.Number, strings.TrimSpace(d.Model+" "+d.Serial)), errors.New("was in the previous backup of this job and is not connected, offline or without a partition table now: it is not in this backup"))
+	}
 
 	// Snapshot every included volume that VSS supports, of all disks at once.
 	var snaps *vss.Set
@@ -130,6 +147,9 @@ func Backup(ctx context.Context, r *repo.Repository, opts BackupOptions) (*repo.
 		var vols []string
 		for _, disk := range disks {
 			for _, p := range disk.Partitions {
+				if included(opts.Partitions, p.Number) && p.VolumeGUIDPath == "" && dataPartition(p) {
+					addErr(fmt.Sprintf("disk %d partition %d", disk.Number, p.Number), errors.New("no Windows volume was found for it (a dynamic disk, or a volume that could not be opened), so it is read live, without a snapshot: files that change meanwhile may be damaged in this backup"))
+				}
 				if included(opts.Partitions, p.Number) && p.VolumeGUIDPath != "" && vssCapable(p.FileSystem) {
 					vols = append(vols, p.VolumeGUIDPath)
 				}
@@ -235,6 +255,9 @@ func imageDisk(ctx context.Context, r *repo.Repository, disk *Disk, parts []int,
 	if _, err := diskF.ReadAt(head, 0); err != nil {
 		return img, fmt.Errorf("disk %d: read disk head: %w", disk.Number, err)
 	}
+	if head, img.HeadTail, err = withLDMTail(diskF, disk, head); err != nil {
+		addErr(fmt.Sprintf("disk %d", disk.Number), fmt.Errorf("the description of the dynamic disk could not be read (%w): Windows will not show its volumes after a restore of the whole disk", err))
+	}
 	if img.Head, _, err = r.SaveBlob(ctx, repo.DataBlob, head); err != nil {
 		return img, err
 	}
@@ -301,7 +324,14 @@ func imagePartition(ctx context.Context, r *repo.Repository, disk *os.File, p Pa
 		_, _ = ioctl(volH, fsctlAllowExtendedDasdIO, nil, 0)
 		f := os.NewFile(uintptr(volH), "volume")
 		defer f.Close()
-		src = f
+		if n, err := deviceLength(volH); err == nil && n < p.Length {
+			src = &volumeThenDisk{vol: f, volLen: int64(n), disk: src} // #nosec G115 -- smaller than the partition
+		} else {
+			src = f
+		}
+		if len(p.behind) > 0 {
+			addErr(partitionLabel(*pi), fmt.Errorf("this partition of a dynamic disk holds more volumes (%s): they are in this backup, but read live, without a snapshot: files that change meanwhile may be damaged there", strings.Join(p.behind, ", ")))
+		}
 	}
 
 	// Find allocated blocks for NTFS; read everything otherwise.
@@ -355,6 +385,18 @@ func imagePartition(ctx context.Context, r *repo.Repository, disk *os.File, p Pa
 	}
 	pi.Maps, err = r.SaveBlockMap(ctx, ids)
 	return err
+}
+
+// deviceLength returns the size of a disk or volume in bytes.
+func deviceLength(h windows.Handle) (uint64, error) {
+	out, err := ioctl(h, ioctlDiskGetLengthInfo, nil, 8)
+	if err != nil {
+		return 0, err
+	}
+	if len(out) < 8 {
+		return 0, io.ErrUnexpectedEOF
+	}
+	return binary.LittleEndian.Uint64(out), nil
 }
 
 // usedBlocks returns which BlockSize blocks of an NTFS volume contain

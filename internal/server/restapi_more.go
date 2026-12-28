@@ -6,6 +6,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/max-zit/backupzit/internal/api"
 )
 
 // lastGoodBackups and metricsText stay server-side: the metricsText
@@ -16,7 +18,7 @@ import (
 // success or warnings.
 func (s *Store) lastGoodBackups(ctx context.Context) (map[int64]time.Time, error) {
 	rows, err := s.db.Query(ctx, `SELECT job_id, max(finished_at) FROM runs
-		WHERE job_id IS NOT NULL AND status IN ('success','warning') AND trigger<>'recovered' AND kind = ANY($1) AND `+batchOK("runs")+` GROUP BY job_id`, timeLimitKinds)
+		WHERE job_id IS NOT NULL AND kind = ANY($1) AND `+goodRun("runs")+` GROUP BY job_id`, append([]string{api.KindSQLLog}, scheduledKinds...))
 	if err != nil {
 		return nil, err
 	}
@@ -125,6 +127,12 @@ func (s *Server) metricsText(ctx context.Context, now time.Time) (string, error)
 	for _, t := range targets {
 		if u := usage[t.ID]; u != nil && u.Total > 0 {
 			fmt.Fprintf(&b, "backupzit_storage_free_bytes{target_id=\"%d\",target=%q} %d\n", t.ID, t.Name, u.Free)
+		}
+	}
+	metric("backupzit_storage_warn_bytes", "Size warning of a storage target, when one is set.", "gauge")
+	for _, t := range targets {
+		if t.WarnBytes > 0 {
+			fmt.Fprintf(&b, "backupzit_storage_warn_bytes{target_id=\"%d\",target=%q} %d\n", t.ID, t.Name, t.WarnBytes)
 		}
 	}
 	return b.String(), nil
