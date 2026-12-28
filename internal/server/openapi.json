@@ -621,6 +621,119 @@
         ],
         "type": "object"
       },
+      "RecoveryReadiness": {
+        "properties": {
+          "access": {
+            "description": "What was made to open the backup without the console: a current access package, or a recovery sheet (whether somebody keeps it is not known); unknown for a package made before the console recorded its contents",
+            "enum": [
+              "",
+              "package",
+              "sheet",
+              "unknown",
+              "outdated"
+            ],
+            "type": "string"
+          },
+          "agent": {
+            "type": "string"
+          },
+          "agent_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "backup": {
+            "description": "The backup the state rests on; null without a usable one",
+            "nullable": true,
+            "properties": {
+              "at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "job_id": {
+                "description": "null if the job was deleted",
+                "format": "int64",
+                "nullable": true,
+                "type": "integer"
+              },
+              "kind": {
+                "description": "image-backup, system-backup or vm-backup",
+                "type": "string"
+              },
+              "run_id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "target": {
+                "type": "string"
+              },
+              "target_id": {
+                "format": "int64",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "run_id",
+              "kind",
+              "at",
+              "job_id",
+              "target_id",
+              "target"
+            ],
+            "type": "object"
+          },
+          "os": {
+            "description": "windows, linux, macos, or empty until the agent reported it",
+            "type": "string"
+          },
+          "reasons": {
+            "description": "What keeps the computer from being ready; empty when it is",
+            "items": {
+              "enum": [
+                "no_machine_backup",
+                "no_recovery_medium",
+                "no_access",
+                "access_outdated",
+                "restore_test_failed",
+                "system_unknown",
+                "access_unknown",
+                "not_tested",
+                "vms_only",
+                "repository_unnamed",
+                "restore_test_old"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "state": {
+            "description": "The worst of the reasons decides",
+            "enum": [
+              "ready",
+              "limited",
+              "unknown",
+              "not_ready"
+            ],
+            "type": "string"
+          },
+          "tested_at": {
+            "description": "Newest successful restore test of the backup's job",
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent_id",
+          "agent",
+          "os",
+          "state",
+          "reasons",
+          "access",
+          "backup",
+          "tested_at"
+        ],
+        "type": "object"
+      },
       "Report": {
         "properties": {
           "backups": {
@@ -2224,6 +2337,43 @@
         "summary": "This specification",
         "tags": [
           "status"
+        ]
+      }
+    },
+    "/api/v1/recovery-readiness": {
+      "get": {
+        "description": "Role: viewer. What the Recovery media page shows: can the computer be restored with the recovery media when the console is gone? What is not known makes a computer `unknown`, never `ready`. Credentials, storage addresses and fingerprints are not part of the answer.",
+        "operationId": "listRecoveryReadiness",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RecoveryReadiness"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "The enrolled computers"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/Blocked"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        },
+        "summary": "List whether each computer can be restored without the console",
+        "tags": [
+          "restore"
         ]
       }
     },

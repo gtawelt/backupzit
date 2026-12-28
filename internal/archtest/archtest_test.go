@@ -40,7 +40,7 @@ var layerOf = map[string]int{
 	"imaging/ntfsresize": lFoundation, "schedule": lFoundation, "cloudflare": lFoundation, "syslogsend": lFoundation, "totp": lFoundation, "samlcheck": lFoundation, "markdown": lFoundation, "uilang/uilangtest": lFoundation,
 	"stagedir": lFoundation, "webauthn": lFoundation, "webauthn/webauthntest": lFoundation,
 	"domain/agentstate": lFoundation, "domain/authz": lFoundation,
-	"domain/rpo": lFoundation, "domain/runstate": lFoundation,
+	"domain/readiness": lFoundation, "domain/rpo": lFoundation, "domain/runstate": lFoundation,
 
 	"accesspkg": lStorage, "backend": lStorage, "repo": lStorage, "storagecfg": lStorage,
 	"vmspec": lEngine,

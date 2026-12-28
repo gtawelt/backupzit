@@ -3,6 +3,8 @@ package core
 import (
 	"context"
 	"time"
+
+	"github.com/max-zit/backupzit/internal/domain/readiness"
 )
 
 // What a console page and the REST API both only read: restore points, the
@@ -77,12 +79,41 @@ type CalendarEntry struct {
 	Status string
 }
 
+// Readiness is the standing of a computer: can it be restored with the
+// recovery media when the console is gone? Access tells what is held
+// outside the console, never the credentials or a fingerprint of them.
+type Readiness struct {
+	AgentID int64
+	Agent   string
+	System  string // windows, linux, macos or ""
+	State   readiness.State
+	Reasons []readiness.Reason
+	Access  readiness.Access
+	// Backup is what the standing rests on, nil without a usable one.
+	Backup *ReadinessBackup
+	// TestedAt is the newest successful restore test of its job, TestRunID
+	// the newest one of any result (0 for none).
+	TestedAt  *time.Time
+	TestRunID int64
+}
+
+// ReadinessBackup is the backup a computer would be restored from.
+type ReadinessBackup struct {
+	RunID    int64
+	Kind     string
+	At       time.Time
+	JobID    *int64
+	TargetID int64
+	Target   string
+}
+
 // Reader is the part of Backend behind these pages.
 type Reader interface {
 	RestorePoints(ctx context.Context, f RestorePointFilter) ([]RestorePoint, error)
 	Audit(ctx context.Context, f AuditFilter) ([]AuditEntry, error)
 	OpenApprovals(ctx context.Context) ([]Approval, error)
 	Calendar(ctx context.Context, from, until time.Time, agentID int64) ([]CalendarEntry, error)
+	RecoveryReadiness(ctx context.Context) ([]Readiness, error)
 }
 
 // RestorePoints returns the backups that can be restored from, newest first.
@@ -103,4 +134,9 @@ func (s *Store) OpenApprovals(ctx context.Context) ([]Approval, error) {
 // Calendar returns the jobs of each day from from up to, not including, until.
 func (s *Store) Calendar(ctx context.Context, from, until time.Time, agentID int64) ([]CalendarEntry, error) {
 	return s.backend.Calendar(ctx, from, until, agentID)
+}
+
+// RecoveryReadiness returns the standing of every computer.
+func (s *Store) RecoveryReadiness(ctx context.Context) ([]Readiness, error) {
+	return s.backend.RecoveryReadiness(ctx)
 }

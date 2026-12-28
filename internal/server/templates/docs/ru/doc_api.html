@@ -41,6 +41,7 @@
   <tr><td><code>GET /api/v1/restore-points?job=&amp;agent=&amp;limit=</code></td><td>Оператор восстановления</td><td>Резервные копии, из которых можно восстановить данные, сначала новые: запуск, задание, агент, хранилище, размер и является ли это дополнительной копией</td></tr>
   <tr><td><code>GET /api/v1/audit?user=&amp;action=&amp;from=&amp;to=&amp;limit=</code></td><td>Администратор</td><td>Журнал аудита, сначала новые записи, с фильтрами страницы консоли</td></tr>
   <tr><td><code>GET /api/v1/approvals</code></td><td>Наблюдатель</td><td>Изменения, ожидающие второго пользователя, без запрошенных значений; одобрить или отклонить их можно только в консоли</td></tr>
+  <tr><td><code>GET /api/v1/recovery-readiness</code></td><td>Наблюдатель</td><td>Можно ли восстановить каждый компьютер без консоли и чего не хватает (см. <a href="/docs/restore#readiness">Готовность к восстановлению</a>)</td></tr>
   <tr><td><code>GET /api/v1/calendar?from=&amp;to=&amp;agent=</code></td><td>Наблюдатель</td><td>Задания резервного копирования и копирования по дням: что выполнено и что запустят расписания; не более 42 дней, без дат — 31 день начиная с сегодняшнего</td></tr>
   <tr><td><code>GET /api/v1/openapi.json</code></td><td>без токена</td><td>Спецификация OpenAPI 3 этого API для инструментов и генераторов клиентов (также в репозитории: <code>internal/server/openapi.json</code>)</td></tr>
 </table>
@@ -96,6 +97,8 @@ if (-not $s.ok) { Write-Warning "BackupZit needs attention: $($s.failed_24h) fai
   <tr><td><code>backupzit_job_last_status</code></td><td>как выше</td><td>последний завершённый запуск: 0 успех, 1 предупреждение, 2 ошибка</td></tr>
   <tr><td><code>backupzit_job_last_success_timestamp_seconds</code></td><td>как выше</td><td>последняя копия с успехом или предупреждениями</td></tr>
   <tr><td><code>backupzit_job_rpo_met</code></td><td>как выше, <code>rpo_hours</code></td><td>1 в пределах RPO, 0 при нарушении (задания с RPO)</td></tr>
+  <tr><td><code>backupzit_recovery_ready</code></td><td><code>agent_id</code>, <code>agent</code></td><td>1, если компьютер можно восстановить без консоли, 0, если чего-то не хватает или это неизвестно</td></tr>
+  <tr><td><code>backupzit_recovery_computers</code></td><td><code>state</code> (ready, limited, unknown, not_ready)</td><td>число компьютеров по готовности к восстановлению</td></tr>
   <tr><td><code>backupzit_storage_used_bytes</code></td><td><code>target_id</code>, <code>target</code></td><td>место, занятое репозиториями</td></tr>
   <tr><td><code>backupzit_storage_free_bytes</code></td><td><code>target_id</code>, <code>target</code></td><td>свободное место, если хранилище его сообщает</td></tr>
   <tr><td><code>backupzit_storage_warn_bytes</code></td><td><code>target_id</code>, <code>target</code></td><td>размер для предупреждения, если он задан</td></tr>

@@ -414,6 +414,7 @@ func TestAPIReadsLikeThePages(t *testing.T) {
 		{"/api/v1/audit", "/audit", "changed the docs job"},
 		{"/api/v1/approvals", "/approvals", "old-laptop"},
 		{"/api/v1/calendar", "/calendar", "docs"},
+		{"/api/v1/recovery-readiness", "/recovery", "pc1"},
 	}
 	for name, role := range apiRoles {
 		c := newClient(t, e)

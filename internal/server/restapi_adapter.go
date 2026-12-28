@@ -137,6 +137,10 @@ func (b coreBackend) OpenApprovals(ctx context.Context) ([]core.Approval, error)
 	return out, err
 }
 
+func (b coreBackend) RecoveryReadiness(ctx context.Context) ([]core.Readiness, error) {
+	return b.s.recoveryReadiness(ctx, time.Now())
+}
+
 func (b coreBackend) Calendar(ctx context.Context, from, until time.Time, agentID int64) ([]core.CalendarEntry, error) {
 	jobs, err := b.s.store.ListJobs(ctx)
 	if err != nil {

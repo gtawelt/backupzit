@@ -78,12 +78,17 @@ func (s *Server) recoveryPageWith(w http.ResponseWriter, r *http.Request, user s
 		return
 	}
 	records, _ := s.store.loadAccessRecords(r.Context())
+	ready, err := s.recoveryReadiness(r.Context(), time.Now())
+	if err != nil {
+		s.log.Error("recovery readiness", "err", err) // the page says so
+	}
 	// A fresh random passphrase to copy into the form; it is not kept.
 	suggested, _ := accesspkg.GeneratePassphrase()
 	s.render(w, r, "recovery", pageData{Title: "Recovery media", Nav: "recovery", User: user, Error: errMsg, Data: map[string]any{
 		"ISOs": isos, "Token": token, "Expires": exp, "ServerURL": s.publicURL(r),
 		"Fingerprint": s.CertFingerprint, "Agents": rec, "OnlineISO": online,
 		"Kit": kit, "OnlineKit": onlineKit,
+		"Readiness": readinessRows(ready), "ReadinessFailed": err != nil,
 		"Repos": repos, "AccessPackages": records, "StaleAccess": staleAccessPackages(requestLanguage(r), records, targets),
 		"MinPassphrase": accesspkg.MinPassphraseLength, "MinPassphraseTwoKinds": accesspkg.MinPassphraseLengthTwoKinds,
 		"MinPassphraseOneKind": accesspkg.MinPassphraseLengthOneKind, "SuggestedPassphrase": suggested,

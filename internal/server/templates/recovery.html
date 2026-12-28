@@ -1,5 +1,24 @@
 {{define "content"}}
 <h1>{{T "Recovery media"}}</h1>
+<div class="panel" id="readiness">
+  <h2>{{T "Recovery readiness"}}</h2>
+  <p class="muted">{{T "Can each computer be restored when this console is gone? That takes a backup of the whole machine, an access package or a recovery sheet outside the console, and a restore test that succeeded."}} <a href="/docs/restore#readiness">{{T "help"}}</a></p>
+  {{if .Data.ReadinessFailed}}<div class="flash err">{{template "icon" "alert"}}<span>{{T "The recovery readiness could not be checked. This does not mean that the computers can be restored."}}</span></div>
+  {{else if .Data.Readiness}}
+  <div class="table-wrap"><table>
+    <thead><tr><th>{{T "Computer"}}</th><th>{{T "Status"}}</th><th>{{T "What is missing"}}</th><th>{{T "Last backup"}}</th><th>{{T "Restore tested"}}</th></tr></thead>
+    <tbody>
+    {{range .Data.Readiness}}<tr>
+      <td><a href="/agents#agent-{{.AgentID}}">{{.Agent}}</a></td>
+      <td class="nowrap">{{if eq .State "ready"}}<span class="badge success"><i></i>{{T "ready"}}</span>{{else if eq .State "limited"}}<span class="badge warning"><i></i>{{T "limited"}}</span>{{else if eq .State "unknown"}}<span class="badge warning"><i></i>{{T "unknown"}}</span>{{else}}<span class="badge failed"><i></i>{{T "not ready"}}</span>{{end}}</td>
+      <td>{{if .Todo}}<ul class="reasons">{{range .Todo}}<li><a href="{{.Link}}">{{T .Text}}</a></li>{{end}}</ul>{{else}}<span class="muted">{{if eq .Access "sheet"}}{{T "nothing; a recovery sheet was issued, whether it is kept safe only you know"}}{{else}}{{T "nothing"}}{{end}}</span>{{end}}</td>
+      <td>{{with .Backup}}<a href="/runs/{{.RunID}}">{{when .At}}</a><br><span class="muted small">{{.Target}}</span>{{else}}—{{end}}</td>
+      <td>{{if .TestedAt}}{{when .TestedAt}}{{else}}—{{end}}</td>
+    </tr>{{end}}
+    </tbody>
+  </table></div>
+  {{else}}<p class="muted">{{T "No agents yet."}}</p>{{end}}
+</div>
 <div class="panel">
   <h2>{{T "Bare-metal restore"}}</h2>
   <ol class="steps">
@@ -46,7 +65,7 @@
   </div>
 </div>
 
-<div class="panel">
+<div class="panel" id="access-package">
   <h2>{{T "Access package for restores without the console"}}</h2>
   <p class="muted">{{T "The Windows and Linux recovery environments can open backups directly, also when this console is not reachable. An access package holds the locations and credentials of the chosen backups, encrypted with a passphrase of its own. Put it into the backupzit folder on the recovery stick (Linux: on any USB stick or disk); in an emergency only the passphrase is needed. Without one, the recovery sheet of the storage is enough."}}</p>
   {{range .Data.StaleAccess}}<div class="flash err">{{template "icon" "alert"}}<span>{{T "An access package from %v no longer matches: the credentials of this storage changed. Create a new one and destroy the old one." .}}</span></div>{{end}}

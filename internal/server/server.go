@@ -1035,6 +1035,7 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request, user st
 		att            []Attention
 		prot           Protection
 		rpo            *RPOSummary
+		ready          readinessCount
 		sumErr, runErr error
 	)
 	// The coverage runs its three queries at once; it is read first, so the
@@ -1069,6 +1070,15 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request, user st
 	spawn(func() { att = visibleAttention(s.attention(ctx, now, lang), currentUser(r)) })
 	spawn(func() { prot = s.protection(ctx, now) })
 	spawn(func() { rpo = s.rpoSummary(ctx, now) })
+	spawn(func() {
+		list, err := s.recoveryReadiness(ctx, now)
+		if err != nil {
+			s.log.Error("dashboard: recovery readiness", "err", err)
+			noteDashboardCheck(ctx, checkReadiness)
+			return
+		}
+		ready = countReady(list)
+	})
 	wg.Wait()
 	if panicErr != nil {
 		s.serverError(w, panicErr)
@@ -1084,7 +1094,7 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request, user st
 	}
 	prog := s.withProgress(ctx, runs)
 	s.render(w, r, "dashboard", pageData{Title: "Dashboard", Nav: "dashboard", User: user,
-		Data: map[string]any{"Summary": sum, "Runs": prog, "Instant": instant, "Attention": att, "Protection": prot, "RPO": rpo,
+		Data: map[string]any{"Summary": sum, "Runs": prog, "Instant": instant, "Attention": att, "Protection": prot, "RPO": rpo, "Readiness": ready,
 			"RunType": runType, "ShowUpdates": showUpdates, "RunTypes": runTypes, "AttentionFailed": attentionFailed(att),
 			"HealthIncomplete": checks.areas(), "AttentionGroups": groupAttention(att)}})
 }

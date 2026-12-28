@@ -41,6 +41,7 @@
   <tr><td><code>GET /api/v1/restore-points?job=&amp;agent=&amp;limit=</code></td><td>Herstelmedewerker</td><td>De back-ups waaruit u kunt herstellen, nieuwste eerst: run, taak, agent, opslagdoel, grootte en of het een kopie is</td></tr>
   <tr><td><code>GET /api/v1/audit?user=&amp;action=&amp;from=&amp;to=&amp;limit=</code></td><td>Beheerder</td><td>Het auditlogboek, nieuwste eerst, met de filters van de pagina in de console</td></tr>
   <tr><td><code>GET /api/v1/approvals</code></td><td>Kijker</td><td>De wijzigingen die op een tweede gebruiker wachten, zonder de gevraagde waarden; goedkeuren en afwijzen kan alleen in de console</td></tr>
+  <tr><td><code>GET /api/v1/recovery-readiness</code></td><td>Kijker</td><td>Of elke computer zonder de console te herstellen is en wat ontbreekt (zie <a href="/docs/restore#readiness">Herstelgereedheid</a>)</td></tr>
   <tr><td><code>GET /api/v1/calendar?from=&amp;to=&amp;agent=</code></td><td>Kijker</td><td>Back-up- en kopieertaken per dag: wat er liep en wat de planningen gaan starten; hoogstens 42 dagen, zonder datums 31 dagen vanaf vandaag</td></tr>
   <tr><td><code>GET /api/v1/openapi.json</code></td><td>geen token</td><td>De OpenAPI 3-specificatie van deze API, voor tools en clientgeneratoren (ook in de repository: <code>internal/server/openapi.json</code>)</td></tr>
 </table>
@@ -96,6 +97,8 @@ if (-not $s.ok) { Write-Warning "BackupZit needs attention: $($s.failed_24h) fai
   <tr><td><code>backupzit_job_last_status</code></td><td>zoals hierboven</td><td>laatste voltooide run: 0 geslaagd, 1 waarschuwing, 2 mislukt</td></tr>
   <tr><td><code>backupzit_job_last_success_timestamp_seconds</code></td><td>zoals hierboven</td><td>laatste back-up die geslaagd is of met waarschuwingen</td></tr>
   <tr><td><code>backupzit_job_rpo_met</code></td><td>zoals hierboven, <code>rpo_hours</code></td><td>1 binnen de RPO, 0 gemist (taken met een RPO)</td></tr>
+  <tr><td><code>backupzit_recovery_ready</code></td><td><code>agent_id</code>, <code>agent</code></td><td>1 als de computer zonder de console te herstellen is, 0 als iets ontbreekt of niet bekend is</td></tr>
+  <tr><td><code>backupzit_recovery_computers</code></td><td><code>state</code> (ready, limited, unknown, not_ready)</td><td>aantal computers naar herstelgereedheid</td></tr>
   <tr><td><code>backupzit_storage_used_bytes</code></td><td><code>target_id</code>, <code>target</code></td><td>ruimte die de repository's innemen</td></tr>
   <tr><td><code>backupzit_storage_free_bytes</code></td><td><code>target_id</code>, <code>target</code></td><td>vrije ruimte, als de opslag die meldt</td></tr>
   <tr><td><code>backupzit_storage_warn_bytes</code></td><td><code>target_id</code>, <code>target</code></td><td>waarschuwingsgrootte, wanneer die is ingesteld</td></tr>

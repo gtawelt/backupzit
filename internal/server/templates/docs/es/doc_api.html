@@ -41,6 +41,7 @@
   <tr><td><code>GET /api/v1/restore-points?job=&amp;agent=&amp;limit=</code></td><td>Operador de restauración</td><td>Las copias de seguridad desde las que se puede restaurar, las más recientes primero: ejecución, trabajo, agente, destino de almacenamiento, tamaño y si es una copia adicional</td></tr>
   <tr><td><code>GET /api/v1/audit?user=&amp;action=&amp;from=&amp;to=&amp;limit=</code></td><td>Administrador</td><td>El registro de auditoría, lo más reciente primero, con los filtros de la página de la consola</td></tr>
   <tr><td><code>GET /api/v1/approvals</code></td><td>Observador</td><td>Los cambios que esperan a un segundo usuario, sin los valores solicitados; solo se aprueban o rechazan en la consola</td></tr>
+  <tr><td><code>GET /api/v1/recovery-readiness</code></td><td>Observador</td><td>Si cada equipo se puede restaurar sin la consola y qué falta (véase <a href="/docs/restore#readiness">Preparación para la recuperación</a>)</td></tr>
   <tr><td><code>GET /api/v1/calendar?from=&amp;to=&amp;agent=</code></td><td>Observador</td><td>Trabajos de copia de seguridad y de copia adicional por día: lo que se ejecutó y lo que iniciarán las programaciones; como máximo 42 días, sin fechas 31 días a partir de hoy</td></tr>
   <tr><td><code>GET /api/v1/openapi.json</code></td><td>sin token</td><td>La especificación OpenAPI 3 de esta API, para herramientas y generadores de clientes (también en el repositorio: <code>internal/server/openapi.json</code>)</td></tr>
 </table>
@@ -96,6 +97,8 @@ if (-not $s.ok) { Write-Warning "BackupZit needs attention: $($s.failed_24h) fai
   <tr><td><code>backupzit_job_last_status</code></td><td>como arriba</td><td>última ejecución terminada: 0 correcto, 1 advertencia, 2 fallo</td></tr>
   <tr><td><code>backupzit_job_last_success_timestamp_seconds</code></td><td>como arriba</td><td>última copia correcta o con advertencias</td></tr>
   <tr><td><code>backupzit_job_rpo_met</code></td><td>como arriba, <code>rpo_hours</code></td><td>1 dentro del RPO, 0 incumplido (trabajos con RPO)</td></tr>
+  <tr><td><code>backupzit_recovery_ready</code></td><td><code>agent_id</code>, <code>agent</code></td><td>1 si el equipo se puede restaurar sin la consola, 0 si falta algo o no se sabe</td></tr>
+  <tr><td><code>backupzit_recovery_computers</code></td><td><code>state</code> (ready, limited, unknown, not_ready)</td><td>número de equipos según la preparación para la recuperación</td></tr>
   <tr><td><code>backupzit_storage_used_bytes</code></td><td><code>target_id</code>, <code>target</code></td><td>espacio que ocupan los repositorios</td></tr>
   <tr><td><code>backupzit_storage_free_bytes</code></td><td><code>target_id</code>, <code>target</code></td><td>espacio libre, cuando el almacenamiento lo informa</td></tr>
   <tr><td><code>backupzit_storage_warn_bytes</code></td><td><code>target_id</code>, <code>target</code></td><td>tamaño de aviso, cuando está fijado</td></tr>
