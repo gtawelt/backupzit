@@ -2090,6 +2090,7 @@
   "History retention": "History retention",
   "Runs and audit log": "Runs and audit log",
   "How long finished runs and audit log entries are kept. Older entries are deleted daily; 0 keeps everything.": "How long finished runs and audit log entries are kept. Older entries are deleted daily; 0 keeps everything.",
+  "A run stays listed as long as its restore point is on the storage.": "A run stays listed as long as its restore point is on the storage.",
   "Keep for (days)": "Keep for (days)",
   "Audit entries up to #%d were removed by the history retention; the chain check starts at that anchor.": "Audit entries up to #%d were removed by the history retention; the chain check starts at that anchor."
 }

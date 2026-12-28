@@ -3399,6 +3399,7 @@
   "History retention": "历史记录保留",
   "Runs and audit log": "运行与审计日志",
   "How long finished runs and audit log entries are kept. Older entries are deleted daily; 0 keeps everything.": "已完成运行和审计日志条目的保留时长。更早的条目每天会被删除；0 表示全部保留。",
+  "A run stays listed as long as its restore point is on the storage.": "只要还原点仍在存储上，对应的运行就会保留在列表中。",
   "Keep for (days)": "保留（天）",
   "Audit entries up to #%d were removed by the history retention; the chain check starts at that anchor.": "截至 #%d 的审计条目已被历史保留删除；链校验从该锚点开始。",
   "Can each computer be restored when this console is gone? That takes a backup of the whole machine, an access package or a recovery sheet outside the console, and a restore test that succeeded.": "如果此控制台不复存在，每台计算机还能还原吗？这需要整台机器的备份、保存在控制台之外的访问包或恢复单，以及一次成功的恢复测试。",

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/max-zit/backupzit/internal/server"
 	"github.com/max-zit/backupzit/internal/server/auditchain"
 )
 
@@ -209,6 +210,43 @@ func TestHistoryRetentionPrunesOldEntries(t *testing.T) {
 	}
 	if v := e.store.VerifyAudit(ctx); v.OK || !strings.Contains(v.Problem, "anchor") {
 		t.Errorf("a forged anchor was accepted: %+v", v)
+	}
+}
+
+// A run whose restore point is still on the storage stays, however old it is:
+// without it the console could neither restore nor unlock it.
+func TestHistoryRetentionKeepsRestorePoints(t *testing.T) {
+	e := setup(t)
+	agent := testAgentID(t, e)
+	target, err := e.store.CreateTarget(e.ctx, server.Target{Name: "disk", Kind: "local", URL: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	old := now.Add(-400 * 24 * time.Hour)
+	run := func(snapshot string, expired bool) int64 {
+		t.Helper()
+		id := testRunRow(t, e, agent, "success", &old, nil)
+		if _, err := e.pool.Exec(e.ctx, `UPDATE runs SET snapshot_id=$2, expired=$3, target_id=$4 WHERE id=$1`, id, snapshot, expired, target); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	there, gone, none, locked := run("a1", false), run("a2", true), run("", false), run("a3", true)
+	if _, err := e.pool.Exec(e.ctx, `INSERT INTO snapshot_locks(lead, run_id, target_id, repo_url, snapshot_id, locked_by) VALUES(1,$1,$2,'repo','a3','admin')`, locked, target); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.store.SetHistoryRetention(e.ctx, 30); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := e.store.PruneHistory(e.ctx, now); err != nil || res.Runs != 2 {
+		t.Errorf("deleted %d runs, want 2 (%v)", res.Runs, err)
+	}
+	for id, want := range map[int64]bool{there: true, gone: false, none: false, locked: true} {
+		var ok bool
+		if err := e.pool.QueryRow(e.ctx, `SELECT EXISTS(SELECT 1 FROM runs WHERE id=$1)`, id).Scan(&ok); err != nil || ok != want {
+			t.Errorf("run %d kept: %v, want %v (%v)", id, ok, want, err)
+		}
 	}
 }
 

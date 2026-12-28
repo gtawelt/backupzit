@@ -3399,6 +3399,7 @@
   "History retention": "Historiek bewaren",
   "Runs and audit log": "Uitvoeringen en auditlogboek",
   "How long finished runs and audit log entries are kept. Older entries are deleted daily; 0 keeps everything.": "Hoe lang voltooide uitvoeringen en auditlogregels worden bewaard. Oudere regels worden dagelijks verwijderd; 0 bewaart alles.",
+  "A run stays listed as long as its restore point is on the storage.": "Een uitvoering blijft in de lijst zolang het herstelpunt ervan op de opslag staat.",
   "Keep for (days)": "Bewaren voor (dagen)",
   "Audit entries up to #%d were removed by the history retention; the chain check starts at that anchor.": "Auditregels tot en met #%d zijn door de historiebewaring verwijderd; de ketencontrole begint bij dat anker.",
   "Can each computer be restored when this console is gone? That takes a backup of the whole machine, an access package or a recovery sheet outside the console, and a restore test that succeeded.": "Is elke computer te herstellen als deze console weg is? Daarvoor zijn nodig: een back-up van de hele machine, een toegangspakket of herstelblad buiten de console en een geslaagde hersteltest.",

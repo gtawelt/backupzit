@@ -702,7 +702,7 @@ systemctl start backupzit-server</pre></li>
 {{if eq .Data.Tab "history"}}{{with .Data.History}}
 <div class="panel" id="history-retention">
   <h2>{{template "icon" "clock"}} {{T "History retention"}}</h2>
-  <p class="muted">{{T "How long finished runs and audit log entries are kept. Older entries are deleted daily; 0 keeps everything."}}</p>
+  <p class="muted">{{T "How long finished runs and audit log entries are kept. Older entries are deleted daily; 0 keeps everything."}} {{T "A run stays listed as long as its restore point is on the storage."}}</p>
   <form method="post" action="/settings/history" class="stack">
     <label>{{T "Keep for (days)"}} <input type="number" name="days" min="0" max="3650" value="{{.Days}}" required></label>
     <div><button>{{T "Save"}}</button></div>

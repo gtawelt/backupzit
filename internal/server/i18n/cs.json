@@ -3399,6 +3399,7 @@
   "History retention": "Uchovávání historie",
   "Runs and audit log": "Spuštění a auditní záznam",
   "How long finished runs and audit log entries are kept. Older entries are deleted daily; 0 keeps everything.": "Jak dlouho se uchovávají dokončená spuštění a záznamy auditního logu. Starší záznamy se denně mažou; 0 uchová vše.",
+  "A run stays listed as long as its restore point is on the storage.": "Spuštění zůstává v seznamu, dokud je jeho bod obnovy na úložišti.",
   "Keep for (days)": "Uchovávat po (dny)",
   "Audit entries up to #%d were removed by the history retention; the chain check starts at that anchor.": "Auditní záznamy do #%d byly odstraněny uchováváním historie; kontrola řetězce začíná u této kotvy.",
   "Can each computer be restored when this console is gone? That takes a backup of the whole machine, an access package or a recovery sheet outside the console, and a restore test that succeeded.": "Lze každý počítač obnovit, když tato konzole není k dispozici? Je k tomu potřeba záloha celého počítače, přístupový balíček nebo list pro obnovu mimo konzoli a úspěšný test obnovy.",
