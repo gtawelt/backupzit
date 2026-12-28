@@ -41,6 +41,7 @@
   <tr><td><code>GET /api/v1/restore-points?job=&amp;agent=&amp;limit=</code></td><td>Operátor obnovy</td><td>Zálohy, ze kterých lze obnovovat, od nejnovější: běh, úloha, agent, cílové úložiště, velikost a zda jde o kopii</td></tr>
   <tr><td><code>GET /api/v1/audit?user=&amp;action=&amp;from=&amp;to=&amp;limit=</code></td><td>Správce</td><td>Protokol auditu od nejnovějšího záznamu, s filtry stránky v konzoli</td></tr>
   <tr><td><code>GET /api/v1/approvals</code></td><td>Čtenář</td><td>Změny, které čekají na druhého uživatele, bez požadovaných hodnot; schválit nebo zamítnout je lze jen v konzoli</td></tr>
+  <tr><td><code>GET /api/v1/recovery-readiness</code></td><td>Čtenář</td><td>Zda lze každý počítač obnovit bez konzole a co chybí (viz <a href="/docs/restore#readiness">Připravenost na obnovu</a>)</td></tr>
   <tr><td><code>GET /api/v1/calendar?from=&amp;to=&amp;agent=</code></td><td>Čtenář</td><td>Zálohovací a kopírovací úlohy po dnech: co proběhlo a co spustí plány; nejvýše 42 dní, bez data 31 dní ode dneška</td></tr>
   <tr><td><code>GET /api/v1/openapi.json</code></td><td>bez tokenu</td><td>Specifikace OpenAPI 3 tohoto API pro nástroje a generátory klientů (také v repozitáři: <code>internal/server/openapi.json</code>)</td></tr>
 </table>
@@ -96,6 +97,8 @@ if (-not $s.ok) { Write-Warning "BackupZit needs attention: $($s.failed_24h) fai
   <tr><td><code>backupzit_job_last_status</code></td><td>jako výše</td><td>poslední dokončený běh: 0 úspěch, 1 varování, 2 chyba</td></tr>
   <tr><td><code>backupzit_job_last_success_timestamp_seconds</code></td><td>jako výše</td><td>poslední záloha s úspěchem nebo s varováními</td></tr>
   <tr><td><code>backupzit_job_rpo_met</code></td><td>jako výše, <code>rpo_hours</code></td><td>1 v rámci RPO, 0 nesplněno (úlohy s RPO)</td></tr>
+  <tr><td><code>backupzit_recovery_ready</code></td><td><code>agent_id</code>, <code>agent</code></td><td>1, pokud lze počítač obnovit bez konzole, 0, pokud něco chybí nebo není známo</td></tr>
+  <tr><td><code>backupzit_recovery_computers</code></td><td><code>state</code> (ready, limited, unknown, not_ready)</td><td>počet počítačů podle připravenosti na obnovu</td></tr>
   <tr><td><code>backupzit_storage_used_bytes</code></td><td><code>target_id</code>, <code>target</code></td><td>místo, které zabírají repozitáře</td></tr>
   <tr><td><code>backupzit_storage_free_bytes</code></td><td><code>target_id</code>, <code>target</code></td><td>volné místo, pokud ho úložiště hlásí</td></tr>
   <tr><td><code>backupzit_storage_warn_bytes</code></td><td><code>target_id</code>, <code>target</code></td><td>velikost pro varování, je-li nastavena</td></tr>

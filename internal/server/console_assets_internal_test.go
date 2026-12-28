@@ -2,6 +2,7 @@ package server
 
 import (
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -62,5 +63,36 @@ func TestConsoleHasKeyboardEntryAndMotionPreference(t *testing.T) {
 	}
 	if !strings.Contains(string(css), "button, .btn, summary, .calday .ev { min-height: var(--bz-target); }") {
 		t.Error("style.css has no smallest height of what can be clicked (WCAG 2.2, 2.5.8)")
+	}
+}
+
+// No page reloads itself (W3C failure F41): what runs is marked inside a
+// region that app.js brings up to date, with a link for browsers without
+// scripts.
+func TestRunningPagesUpdateInPlace(t *testing.T) {
+	files, err := filepath.Glob("templates/*.html")
+	if err != nil || len(files) == 0 {
+		t.Fatal(files, err)
+	}
+	marked := 0
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		page := string(b)
+		if strings.Contains(page, "http-equiv") {
+			t.Errorf("%s reloads or forwards by itself", f)
+		}
+		if !strings.Contains(page, "data-autorefresh") {
+			continue
+		}
+		marked++
+		if !strings.Contains(page, "data-live=") || !strings.Contains(page, `{{template "livelink"}}`) {
+			t.Errorf("%s marks something as running without a live region or without the link to refresh", f)
+		}
+	}
+	if marked < 6 {
+		t.Errorf("only %d templates mark what is running", marked)
 	}
 }

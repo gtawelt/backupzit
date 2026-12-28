@@ -769,8 +769,13 @@ type pageData struct {
 	DownloadOK bool
 }
 
-// autoRefreshCookie marks the automatic reload of a page with active runs.
-const autoRefreshCookie = "bz_autorefresh"
+// A live view (app.js) asks for its page again while something on it runs.
+// liveHeader marks these questions, autoRefreshCookie the one reload when
+// another page takes over (the result of a test, the sign-in page).
+const (
+	liveHeader        = "X-BackupZit-Live"
+	autoRefreshCookie = "bz_autorefresh"
+)
 
 // ui requires a signed-in user whose role has perm, and rejects
 // cross-site form posts.
@@ -781,11 +786,11 @@ func (s *Server) ui(perm Perm, h func(w http.ResponseWriter, r *http.Request, us
 			http.Redirect(w, r, loginURL(r), http.StatusSeeOther)
 			return
 		}
-		// The automatic reload of a page with active runs (app.js) marks
-		// itself with a cookie: it is not the user's activity (0.78 F1).
-		auto := false
+		// What a live view asks by itself is not the user's activity
+		// (0.78 F1).
+		auto := r.Method == http.MethodGet && r.Header.Get(liveHeader) != ""
 		if _, err := r.Cookie(autoRefreshCookie); err == nil {
-			auto = r.Method == http.MethodGet
+			auto = auto || r.Method == http.MethodGet
 			http.SetCookie(w, &http.Cookie{Name: autoRefreshCookie, Value: "", Path: "/", MaxAge: -1, Secure: s.guard.Secure(r), SameSite: http.SameSiteStrictMode}) // #nosec G124 -- clears the marker app.js sets (not HttpOnly by design: the page script sets it); holds no secret
 		}
 		u, left, err := s.store.sessionUserLeft(r.Context(), c.Value, s.sessionSettings(r.Context()).Idle(), !auto)
@@ -1030,6 +1035,7 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request, user st
 		att            []Attention
 		prot           Protection
 		rpo            *RPOSummary
+		ready          readinessCount
 		sumErr, runErr error
 	)
 	// The coverage runs its three queries at once; it is read first, so the
@@ -1064,6 +1070,15 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request, user st
 	spawn(func() { att = visibleAttention(s.attention(ctx, now, lang), currentUser(r)) })
 	spawn(func() { prot = s.protection(ctx, now) })
 	spawn(func() { rpo = s.rpoSummary(ctx, now) })
+	spawn(func() {
+		list, err := s.recoveryReadiness(ctx, now)
+		if err != nil {
+			s.log.Error("dashboard: recovery readiness", "err", err)
+			noteDashboardCheck(ctx, checkReadiness)
+			return
+		}
+		ready = countReady(list)
+	})
 	wg.Wait()
 	if panicErr != nil {
 		s.serverError(w, panicErr)
@@ -1079,7 +1094,7 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request, user st
 	}
 	prog := s.withProgress(ctx, runs)
 	s.render(w, r, "dashboard", pageData{Title: "Dashboard", Nav: "dashboard", User: user,
-		Data: map[string]any{"Summary": sum, "Runs": prog, "Instant": instant, "Attention": att, "Protection": prot, "RPO": rpo,
+		Data: map[string]any{"Summary": sum, "Runs": prog, "Instant": instant, "Attention": att, "Protection": prot, "RPO": rpo, "Readiness": ready,
 			"RunType": runType, "ShowUpdates": showUpdates, "RunTypes": runTypes, "AttentionFailed": attentionFailed(att),
 			"HealthIncomplete": checks.areas(), "AttentionGroups": groupAttention(att)}})
 }

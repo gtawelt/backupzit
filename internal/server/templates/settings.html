@@ -282,7 +282,7 @@
 </div>
 {{end}}{{end}}
 {{if eq .Data.Tab "updates"}}{{with .Data.Updates}}
-<div class="panel" id="updates">
+<div class="panel" id="updates" data-live="updates"{{if not .Pending}}{{with .Last}} data-live-say="{{T "Last update"}}: {{.Version}} {{T .Status}}"{{end}}{{end}}>
   <h2>{{template "icon" "download"}} {{T "Updates"}}</h2>
   <dl class="kv">
     <dt>{{T "Installed version"}}</dt><dd><b>{{.Version}}</b></dd>
@@ -290,7 +290,7 @@
     <dt>{{T "Last check"}}</dt><dd>{{if .Checked.IsZero}}{{T "never"}}{{else}}{{when .Checked}}{{end}}{{with .CheckErr}} <span class="badge failed" title="{{.}}"><i></i>{{T "error"}}</span> <span class="small muted">{{.}}</span>{{end}}</dd>
     {{with .Last}}<dt>{{T "Last update"}}</dt><dd>{{.From}} → {{.Version}}: {{if eq .Status "installed"}}<span class="badge success"><i></i>{{T "installed"}}</span>{{else}}<span class="badge failed"><i></i>{{T .Status}}</span>{{end}} <span class="muted small">{{ts .Finished}}</span>{{if ne .Status "installed"}}<pre class="small mt">{{.Message}}</pre>{{end}}</dd>{{end}}
   </dl>
-  {{if .Pending}}<div class="callout tip mt" data-autorefresh><p><b>{{T "An update is being installed."}}</b> {{T "The console restarts in a moment; this page reloads by itself."}}</p></div>{{end}}
+  {{if .Pending}}<div class="callout tip mt" data-autorefresh><p><b>{{T "An update is being installed."}}</b> {{T "The console restarts in a moment; this page reloads by itself."}}</p></div>{{template "livelink"}}{{end}}
   {{with .Available}}
   <div class="callout tip mt">
     <p><b>{{T "BackupZit"}} {{.Version}} {{T "is available"}}</b>{{if not .Released.IsZero}}{{T ", released"}} {{ts .Released}}{{end}}.</p>
@@ -349,7 +349,7 @@
 </div>
 {{end}}{{end}}
 {{if eq .Data.Tab "updates"}}{{if .Data.Updates.Helper}}{{with .Data.OS}}
-<div class="panel" id="os">
+<div class="panel" id="os" data-live="os"{{if not .Pending}}{{with .Result}} data-live-say="{{T "Last action:"}} {{.Action}} — {{if eq .Status "done"}}{{T "done"}}{{else}}{{T "failed"}}{{end}}"{{end}}{{end}}>
   <h2>{{template "icon" "shield"}} {{T "Operating system of the console server"}}</h2>
   {{with .Status}}
   <dl class="kv">
@@ -361,7 +361,7 @@
   {{with .Packages}}<details class="mt"><summary>{{T "Available updates"}}</summary><pre class="small">{{join . "\n"}}</pre></details>{{end}}
   {{else}}<p class="muted">{{T "The status is being read"}}{{if not $.Data.OS.Pending}}{{T "; click Check now"}}{{end}}.</p>{{end}}
   {{with .Result}}<p class="small muted mt">{{T "Last action:"}} {{.Action}} — {{if eq .Status "done"}}{{T "done"}}{{else}}<b>{{T "failed"}}</b>{{end}}, {{when .Finished}}{{if ne .Status "done"}}<br>{{.Message}}{{end}}</p>{{end}}
-  {{if .Pending}}<div class="callout tip mt" data-autorefresh><p>{{T "A task is running on the server; this page reloads by itself."}}</p></div>{{end}}
+  {{if .Pending}}<div class="callout tip mt" data-autorefresh><p>{{T "A task is running on the server; this page reloads by itself."}}</p></div>{{template "livelink"}}{{end}}
   <div class="row mt">
     <form method="post" action="/settings/os" class="inline"><input type="hidden" name="action" value="status"><button class="secondary">{{T "Check now"}}</button></form>
     {{with .Status}}{{if .AutoSecurity}}<form method="post" action="/settings/os" class="inline"><input type="hidden" name="action" value="auto-off"><button class="secondary">{{T "Switch off automatic security updates"}}</button></form>{{else}}<form method="post" action="/settings/os" class="inline"><input type="hidden" name="action" value="auto-on"><button>{{T "Switch on automatic security updates"}}</button></form>{{end}}{{end}}
@@ -378,9 +378,11 @@
   <p class="muted">{{T .Reason}}</p>
 </div>
 {{else}}
+<div data-live="network" id="network-state"{{if not .Pending}}{{with .Result}} data-live-say="{{T "Last change:"}} {{.Action}} — {{if eq .Status "done"}}{{T "done"}}{{else}}{{T "failed"}}{{end}}"{{end}}{{end}}>
 {{with .Result}}<div class="callout {{if eq .Status "done"}}tip{{else}}warn{{end}}"><p>{{T "Last change:"}} {{.Action}} — {{if eq .Status "done"}}{{T "done"}}{{else}}<b>{{T "failed"}}</b>{{end}}, {{when .Finished}}{{if ne .Status "done"}}<br>{{.Message}}{{end}}</p></div>{{end}}
-{{if .Pending}}<div class="callout tip" data-autorefresh><p>{{T "A task is running on the server; this page reloads by itself."}}</p></div>{{end}}
-<div class="panel" id="network">
+{{if .Pending}}<div class="callout tip" data-autorefresh><p>{{T "A task is running on the server; this page reloads by itself."}}</p></div>{{template "livelink"}}{{end}}
+</div>
+<div class="panel" id="network" data-live="network-form">
   <h2>{{template "icon" "settings"}} {{T "Network"}}</h2>
   {{with .Status}}
   <dl class="kv">

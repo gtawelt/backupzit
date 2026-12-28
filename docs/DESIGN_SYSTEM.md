@@ -106,6 +106,17 @@ statt ähnliche Regeln lokal nachzubauen:
 - Seitenwechsel sind echte Navigationen. Skeletons sind kein Ersatz dafür.
   Ladezustände erscheinen nur bei asynchronen Teilaktionen, etwa dem Laden
   von Inventar oder der M365-Auswahl.
+- **Live-Ansichten:** Solange etwas läuft (`data-autorefresh`), fragt `app.js`
+  dieselbe Seite alle 5 Sekunden ab und gleicht nur die Bereiche mit
+  `data-live="name"` an. Fokus, Scrollposition, geöffnete `details` und
+  getippter Text bleiben. Zeilen, die wandern können, tragen `data-key`.
+  Angesagt wird nur das Ende: Das fertige Element trägt den Satz in
+  `data-live-say`. Jeder Bereich, in dem etwas laufen kann, bindet
+  `{{template "livelink"}}` ein, den Link „Aktualisieren“ für Browser ohne
+  JavaScript. `<meta refresh>` und Seiten, die sich selbst neu laden, gibt es
+  nicht. Die Abfragen tragen den Header `X-BackupZit-Live` und verlängern die
+  Sitzung nicht. Skripte, die Felder in einem solchen Bereich einrichten,
+  melden sich mit `onContent` an, nicht mit `DOMContentLoaded`.
 - Bekannte Hilfe steht sichtbar am Feld. `title` ist nur Zusatzinformation,
   nie der einzige Träger einer sicherheitsrelevanten Aussage.
 - Komplexität wird mit `details`, einzeiligen Filterleisten und typabhängigen

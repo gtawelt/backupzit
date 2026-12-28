@@ -1,7 +1,7 @@
 {{define "content"}}
 {{$t := .Data.Target}}
 <h1>{{T "Find backups on %v" $t.Name}}</h1>
-<div class="panel">
+<div class="panel" data-live="scan" id="scan"{{if .Data.Error}} data-live-say="{{T "The storage could not be searched:"}} {{.Data.Error}}"{{else if .Data.Result}} data-live-say="{{T "Find backups on %v" $t.Name}}: {{T "done"}}"{{end}}>
   <p class="mono small muted wrap-any">{{$t.URL}}</p>
   {{if .Data.Local}}{{with .Data.Run}}<p class="muted small">{{T "Searched by the agent on %s" .Hostname}} · <a href="/runs/{{.ID}}">{{T "run"}} #{{.ID}}</a> · <a href="/targets/{{$t.ID}}/scan">{{T "search again"}}</a></p>{{end}}{{end}}
   {{if .Data.Error}}
@@ -16,6 +16,7 @@
   </form>
   {{else}}<p class="muted">{{T "No agents yet."}}</p>{{end}}
   {{else if and .Data.Local (or (eq .Data.Run.Status "queued") (eq .Data.Run.Status "running"))}}
+  {{template "livelink"}}
   <div class="callout tip" data-autorefresh><p>{{if .Data.Network}}{{T "The agent on %s is searching the storage; this page reloads by itself." .Data.Run.Hostname}}{{else}}{{T "The agent on %s is searching the disk; this page reloads by itself." .Data.Run.Hostname}}{{end}}</p></div>
   {{else}}
   {{with .Data.Result}}

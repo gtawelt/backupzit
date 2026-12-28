@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/max-zit/backupzit/internal/domain/readiness"
 	"github.com/max-zit/backupzit/internal/server/core"
 )
 
@@ -150,7 +151,43 @@ type calendarJSON struct {
 	Status  string    `json:"status,omitempty"`
 }
 
+type readinessJSON struct {
+	AgentID  int64                `json:"agent_id"`
+	Agent    string               `json:"agent"`
+	OS       string               `json:"os"`
+	State    readiness.State      `json:"state"`
+	Reasons  []readiness.Reason   `json:"reasons"`
+	Access   readiness.Access     `json:"access"`
+	Backup   *readinessBackupJSON `json:"backup"`
+	TestedAt *time.Time           `json:"tested_at"`
+}
+
+type readinessBackupJSON struct {
+	RunID    int64     `json:"run_id"`
+	Kind     string    `json:"kind"`
+	At       time.Time `json:"at"`
+	JobID    *int64    `json:"job_id"`
+	TargetID int64     `json:"target_id"`
+	Target   string    `json:"target"`
+}
+
 func registerRead(mux *http.ServeMux, d Deps) {
+	mux.HandleFunc("GET /api/v1/recovery-readiness", d.Gate(core.PermView, func(w http.ResponseWriter, r *http.Request) (any, error) {
+		list, err := d.Store.RecoveryReadiness(r.Context())
+		if err != nil {
+			return nil, err
+		}
+		out := []readinessJSON{}
+		for _, m := range list {
+			x := readinessJSON{AgentID: m.AgentID, Agent: m.Agent, OS: m.System, State: m.State, Reasons: append([]readiness.Reason{}, m.Reasons...),
+				Access: m.Access, TestedAt: m.TestedAt}
+			if b := m.Backup; b != nil {
+				x.Backup = &readinessBackupJSON{RunID: b.RunID, Kind: b.Kind, At: b.At, JobID: b.JobID, TargetID: b.TargetID, Target: b.Target}
+			}
+			out = append(out, x)
+		}
+		return out, nil
+	}))
 	mux.HandleFunc("GET /api/v1/restore-points", d.Gate(core.PermRestore, func(w http.ResponseWriter, r *http.Request) (any, error) {
 		limit, before, err := page(r)
 		if err != nil {

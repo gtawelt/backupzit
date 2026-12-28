@@ -12,6 +12,7 @@ const (
 	checkRestoreTests    = "Restore tests"
 	checkVirtualMachines = "Virtual machines (Proxmox VE, Hyper-V, VMware)"
 	checkSnapshots       = "Snapshot"
+	checkReadiness       = "Recovery readiness"
 )
 
 // dashboardChecks records the parts of the dashboard check that could not be
@@ -57,6 +58,7 @@ func (c *dashboardChecks) areas() []string {
 		checkRestoreTests,
 		checkVirtualMachines,
 		checkSnapshots,
+		checkReadiness,
 	}
 	inOrder := map[string]bool{}
 	out := make([]string, 0, len(c.incomplete))

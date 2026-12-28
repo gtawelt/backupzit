@@ -34,6 +34,10 @@ type accessRecord struct {
 	User    string           `json:"user"`
 	Repos   int              `json:"repos"`
 	Targets map[int64]string `json:"targets"` // target ID -> credentials fingerprint
+	// Entries are the repositories in the package (recoveryRepo.Key) with
+	// the repository ID it carries for each ("" for none); nil for packages
+	// made before this was recorded.
+	Entries map[string]string `json:"entries,omitempty"`
 }
 
 // recoveryRepo is a repository with disk images that can go into an
@@ -304,7 +308,7 @@ func (s *Server) handleAccessPackage(w http.ResponseWriter, r *http.Request, use
 		want[k] = true
 	}
 	pkg := &accesspkg.AccessPackage{CreatedBy: user}
-	rec := accessRecord{User: user, Targets: map[int64]string{}}
+	rec := accessRecord{User: user, Targets: map[int64]string{}, Entries: map[string]string{}}
 	for _, x := range repos {
 		t, ok := byID[x.TargetID]
 		if !want[x.Key()] || !ok {
@@ -314,7 +318,9 @@ func (s *Server) handleAccessPackage(w http.ResponseWriter, r *http.Request, use
 		if name == "" {
 			name = x.URL
 		}
-		pkg.Repositories = append(pkg.Repositories, accessRepo(t, name+" – "+t.Name, x.URL, x.RepoID))
+		entry := accessRepo(t, name+" – "+t.Name, x.URL, x.RepoID)
+		pkg.Repositories = append(pkg.Repositories, entry)
+		rec.Entries[x.Key()] = entry.RepoID
 		rec.Targets[t.ID] = credentialsFingerprint(t)
 	}
 	if len(pkg.Repositories) == 0 {

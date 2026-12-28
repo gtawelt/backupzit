@@ -41,6 +41,7 @@
   <tr><td><code>GET /api/v1/restore-points?job=&amp;agent=&amp;limit=</code></td><td>Operater vraćanja</td><td>Rezervne kopije iz kojih može da se vraća, najnovije prvo: pokretanje, posao, agent, odredište skladišta, veličina i da li je dodatna kopija</td></tr>
   <tr><td><code>GET /api/v1/audit?user=&amp;action=&amp;from=&amp;to=&amp;limit=</code></td><td>Administrator</td><td>Dnevnik revizije, najnovije prvo, sa filterima stranice u konzoli</td></tr>
   <tr><td><code>GET /api/v1/approvals</code></td><td>Posmatrač</td><td>Izmene koje čekaju drugog korisnika, bez traženih vrednosti; odobravaju se i odbijaju samo u konzoli</td></tr>
+  <tr><td><code>GET /api/v1/recovery-readiness</code></td><td>Posmatrač</td><td>Da li svaki računar može da se vrati bez konzole i šta nedostaje (vidi <a href="/docs/restore#readiness">Spremnost za oporavak</a>)</td></tr>
   <tr><td><code>GET /api/v1/calendar?from=&amp;to=&amp;agent=</code></td><td>Posmatrač</td><td>Poslovi rezervnih kopija i kopiranja po danima: šta se izvršilo i šta će rasporedi pokrenuti; najviše 42 dana, bez datuma 31 dan od danas</td></tr>
   <tr><td><code>GET /api/v1/openapi.json</code></td><td>bez tokena</td><td>OpenAPI 3 specifikacija ovog API-ja, za alate i generatore klijenata (i u repozitorijumu: <code>internal/server/openapi.json</code>)</td></tr>
 </table>
@@ -96,6 +97,8 @@ if (-not $s.ok) { Write-Warning "BackupZit needs attention: $($s.failed_24h) fai
   <tr><td><code>backupzit_job_last_status</code></td><td>kao iznad</td><td>poslednji završeni run: 0 uspeh, 1 upozorenje, 2 greška</td></tr>
   <tr><td><code>backupzit_job_last_success_timestamp_seconds</code></td><td>kao iznad</td><td>poslednji backup sa uspehom ili upozorenjima</td></tr>
   <tr><td><code>backupzit_job_rpo_met</code></td><td>kao iznad, <code>rpo_hours</code></td><td>1 u okviru RPO-a, 0 prekoračen (poslovi sa RPO-om)</td></tr>
+  <tr><td><code>backupzit_recovery_ready</code></td><td><code>agent_id</code>, <code>agent</code></td><td>1 ako računar može da se vrati bez konzole, 0 ako nešto nedostaje ili nije poznato</td></tr>
+  <tr><td><code>backupzit_recovery_computers</code></td><td><code>state</code> (ready, limited, unknown, not_ready)</td><td>broj računara prema spremnosti za oporavak</td></tr>
   <tr><td><code>backupzit_storage_used_bytes</code></td><td><code>target_id</code>, <code>target</code></td><td>prostor koji zauzimaju repozitorijumi</td></tr>
   <tr><td><code>backupzit_storage_free_bytes</code></td><td><code>target_id</code>, <code>target</code></td><td>slobodan prostor, kada ga skladište javlja</td></tr>
   <tr><td><code>backupzit_storage_warn_bytes</code></td><td><code>target_id</code>, <code>target</code></td><td>veličina za upozorenje, kada je zadata</td></tr>

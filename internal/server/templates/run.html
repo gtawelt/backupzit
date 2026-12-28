@@ -1,4 +1,5 @@
 {{define "content"}}
+<div data-live="run">
 {{with .Data.Run}}
 <h1>{{kindtitle .Kind}} #{{.ID}} {{template "status" .Status}}{{if eq .Trigger "recovered"}} <span class="badge warning" title="{{T "Recovered from an interrupted backup: only the folders it had finished."}}"><i></i>{{T "recovered"}}</span>{{end}}</h1>
 {{if and (or (eq .Status "queued") (eq .Status "running")) (ne .Kind "agent-update")}}{{if .CancelReason}}<div class="callout warn"><p><b>{{T "Stopping:"}}</b> {{deref .CancelReason}}. {{T "The agent stops the run within a few seconds."}}</p></div>{{else if $.Me.Can "run"}}<div class="actions"><form method="post" action="/runs/{{.ID}}/cancel" class="inline" data-confirm="{{T "Stop this run? A backup stopped halfway is not used for restores."}}"><button class="danger">{{template "icon" "stop"}}{{if eq .Status "queued"}}{{T "Cancel"}}{{else}}{{T "Stop run"}}{{end}}</button></form></div>{{end}}{{end}}
@@ -6,7 +7,8 @@
 {{with $.Data.M365SignIn}}{{if .Code}}<div class="callout warn" id="m365-sign-in"><p><b>{{T "Sign in at Microsoft for this restore"}}</b></p>
 <p>{{T "Open"}} <a href="{{.URL}}" target="_blank" rel="noopener noreferrer">{{.URL}}</a> {{T "and enter the code"}} <b class="mono">{{.Code}}</b> {{T "until"}} {{ts .Until}}.</p>
 <p>{{T "Sign in as the restore account: without an administrator role, and with access only to what is being restored."}}</p></div>{{else}}<div class="callout"><p>{{T "Signed in at Microsoft as"}} <b>{{.Account}}</b></p></div>{{end}}{{end}}
-<div class="panel" {{if or (eq .Status "queued") (eq .Status "running")}}data-autorefresh{{end}}>
+<div class="panel" data-key="run-{{.ID}}" {{if or (eq .Status "queued") (eq .Status "running")}}data-autorefresh{{else}}data-live-say="{{or (kindtitle .Kind) .Kind}} #{{.ID}}: {{T .Status}}"{{end}}>
+  {{if or (eq .Status "queued") (eq .Status "running")}}{{template "livelink"}}{{end}}
   <dl class="kv">
     <dt>{{T "Agent"}}</dt><dd>{{.Hostname}}{{if .AgentRemoved}} <span class="badge">{{T "removed"}}</span>{{end}}</dd>
     {{if .JobID}}<dt>{{T "Job"}}</dt><dd><a href="/jobs/{{.JobID}}">{{deref .JobName}}</a></dd>{{end}}
@@ -387,4 +389,5 @@
 </details>
 {{end}}
 {{end}}
+</div>
 {{end}}

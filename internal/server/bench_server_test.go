@@ -77,6 +77,28 @@ func BenchmarkCoverageLast(b *testing.B) {
 	}
 }
 
+// The dashboard asks on every view whether each computer can be restored
+// without the console, from a history of 100 000 runs.
+func BenchmarkRecoveryReadiness(b *testing.B) {
+	e := setup(b)
+	benchFleet(b, e, 25, 20, 200)
+	for _, q := range []string{
+		`UPDATE runs SET kind='system-backup', snapshot_id='aabbccdd', repo_url='/repo/' || agent_id WHERE id % 10 < 8`,
+		`UPDATE runs SET kind='verify', snapshot_id='aabbccdd' WHERE id % 10 = 8`,
+		`VACUUM ANALYZE runs`,
+	} {
+		if _, err := e.pool.Exec(e.ctx, q); err != nil {
+			b.Fatal(err)
+		}
+	}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if n, err := e.srv.RecoveryReadinessForTest(context.Background()); err != nil || n != 25 {
+			b.Fatalf("%d %v", n, err)
+		}
+	}
+}
+
 // The notifier looks for finished runs nobody was told about, every minute.
 func BenchmarkPendingAlerts(b *testing.B) {
 	e := setup(b)

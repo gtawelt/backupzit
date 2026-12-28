@@ -41,6 +41,7 @@
   <tr><td><code>GET /api/v1/restore-points?job=&amp;agent=&amp;limit=</code></td><td>还原操作员</td><td>可用于还原的备份，最新的在前：运行、作业、代理、存储目标、大小以及是否为副本</td></tr>
   <tr><td><code>GET /api/v1/audit?user=&amp;action=&amp;from=&amp;to=&amp;limit=</code></td><td>管理员</td><td>审计日志，最新的在前，筛选条件与控制台页面相同</td></tr>
   <tr><td><code>GET /api/v1/approvals</code></td><td>查看者</td><td>等待第二位用户处理的更改，不含所请求的值；只能在控制台中批准或拒绝</td></tr>
+  <tr><td><code>GET /api/v1/recovery-readiness</code></td><td>查看者</td><td>每台计算机能否在没有控制台的情况下还原，以及缺少什么（参见<a href="/docs/restore#readiness">恢复就绪情况</a>）</td></tr>
   <tr><td><code>GET /api/v1/calendar?from=&amp;to=&amp;agent=</code></td><td>查看者</td><td>每天的备份作业和复制作业：已运行的以及计划将启动的；最多 42 天，不指定日期时为从今天起 31 天</td></tr>
   <tr><td><code>GET /api/v1/openapi.json</code></td><td>无需令牌</td><td>本 API 的 OpenAPI 3 规范，供工具和客户端生成器使用（也在仓库中：<code>internal/server/openapi.json</code>）</td></tr>
 </table>
@@ -96,6 +97,8 @@ if (-not $s.ok) { Write-Warning "BackupZit needs attention: $($s.failed_24h) fai
   <tr><td><code>backupzit_job_last_status</code></td><td>同上</td><td>最近完成的运行：0 成功，1 警告，2 失败</td></tr>
   <tr><td><code>backupzit_job_last_success_timestamp_seconds</code></td><td>同上</td><td>最近一次成功或带警告的备份</td></tr>
   <tr><td><code>backupzit_job_rpo_met</code></td><td>同上，另加 <code>rpo_hours</code></td><td>在 RPO 内为 1，未达成为 0（设置了 RPO 的作业）</td></tr>
+  <tr><td><code>backupzit_recovery_ready</code></td><td><code>agent_id</code>, <code>agent</code></td><td>计算机无需控制台即可还原时为 1，缺少某项或情况未知时为 0</td></tr>
+  <tr><td><code>backupzit_recovery_computers</code></td><td><code>state</code> (ready, limited, unknown, not_ready)</td><td>按恢复就绪情况统计的计算机数量</td></tr>
   <tr><td><code>backupzit_storage_used_bytes</code></td><td><code>target_id</code>、<code>target</code></td><td>存储库占用的空间</td></tr>
   <tr><td><code>backupzit_storage_free_bytes</code></td><td><code>target_id</code>、<code>target</code></td><td>可用空间（存储报告时）</td></tr>
   <tr><td><code>backupzit_storage_warn_bytes</code></td><td><code>target_id</code>、<code>target</code></td><td>警告大小（已设置时）</td></tr>

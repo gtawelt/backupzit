@@ -1,5 +1,6 @@
 {{define "content"}}
 <h1>{{T "Dashboard"}}</h1>
+<div data-live="overview">
 {{with .Data.Summary}}{{if and (eq .Agents 0) (eq .Targets 0) (eq .Jobs 0)}}
 <div class="panel" id="getting-started">
   <h2>{{template "icon" "play"}} {{T "Getting started"}}</h2>
@@ -31,6 +32,7 @@
     {{if .Shares}}<div class="stat"><div class="si">{{template "icon" "folder"}}</div><b>{{.Shares}}</b><span>{{T "with at least one successful backup"}}</span></div>{{end}}
     {{with $.Data.RPO}}<div class="stat wide {{if .Missed}}bad{{else if .NotConfigured}}warn{{else}}ok{{end}}" title="{{T "Counts jobs, not runs: a job also misses its RPO when it did not run in time, so this can be red while no run failed."}}"><div class="si">{{template "icon" "clock"}}</div><b>{{.Met}} / {{.Jobs}}</b><span>{{T "jobs with a successful backup within their RPO"}}</span>{{if .Missed}}<small>{{T "missed their RPO: %d" .Missed}}</small>{{end}}{{if .NotConfigured}}<small>{{T "RPO set: %d of %d enabled jobs" .Jobs .Enabled}}</small>{{end}}</div>{{end}}
     {{if .RestoreTestsEnabled}}<div class="stat"><div class="si">{{template "icon" "check"}}</div><b>{{.RestoreTested}}</b><span>{{T "jobs with a recent successful restore test"}}</span></div>{{end}}
+    {{with $.Data.Readiness}}{{if .All}}<a class="stat {{if lt .Ready .All}}warn{{else}}ok{{end}}" href="/recovery#readiness"><div class="si">{{template "icon" "recovery"}}</div><b>{{.Ready}} / {{.All}}</b><span>{{T "computers restorable without the console"}}</span></a>{{end}}{{end}}
     {{with $.Data.Summary}}<div class="stat"><div class="si">{{template "icon" "jobs"}}</div><b>{{.Jobs}}</b><span>{{T "backup jobs"}}</span></div>
     <div class="stat"><div class="si">{{template "icon" "storage"}}</div><b>{{.Targets}}</b><span>{{T "storage targets"}}</span></div>{{end}}
   </div>
@@ -69,6 +71,7 @@
   {{end}}
 </div>
 {{end}}
+</div>
 <div class="panel" id="recent">
   <div class="panelhead">
     <h2>{{T "Recent activity"}}</h2>

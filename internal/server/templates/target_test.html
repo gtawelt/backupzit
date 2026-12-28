@@ -1,9 +1,10 @@
 {{define "content"}}
 {{$t := .Data.Target}}
 <h1>{{T "Test the connection to %v" $t.Name}}</h1>
-<div class="panel">
+<div class="panel" data-live="test">
   <p class="mono small muted wrap-any">{{$t.URL}}</p>
   {{with .Data.Run}}
+  {{template "livelink"}}
   <div class="callout tip" data-autorefresh><p>{{T "The agent on %s is testing the connection; this page reloads by itself and then shows the result on the Storage page." .Hostname}} <a href="/runs/{{.ID}}">{{T "run"}} #{{.ID}}</a></p></div>
   {{else}}
   {{if $t.AgentsOnly}}<p>{{T "This storage is reachable by agents only, so the console does not connect to it. Choose an agent that reaches it (agent 0.60.0 or newer). It writes a small file, reads it back and removes it; on immutable storage it only signs in and lists."}}</p>

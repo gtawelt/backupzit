@@ -104,6 +104,9 @@ func (s *Server) handleRecoverySheet(w http.ResponseWriter, r *http.Request, use
 	}
 	s.log.Warn("recovery sheet downloaded", "target", t.Name, "user", user, "remote", s.guard.ClientIP(r))
 	s.audit(r, "storage.recovery_sheet", "recovery sheet of %s downloaded", t.Name)
+	if err := s.store.noteRecoverySheet(r.Context(), t, time.Now()); err != nil {
+		s.log.Error("remember the recovery sheet for the recovery readiness", "target", t.Name, "err", err)
+	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="backupzit-recovery-sheet.txt"`)
 	w.Header().Set("Cache-Control", "no-store")

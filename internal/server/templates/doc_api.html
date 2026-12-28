@@ -41,6 +41,7 @@
   <tr><td><code>GET /api/v1/restore-points?job=&amp;agent=&amp;limit=</code></td><td>Restore operator</td><td>The backups that can be restored from, newest first: run, job, agent, storage target, size and whether it is a copy</td></tr>
   <tr><td><code>GET /api/v1/audit?user=&amp;action=&amp;from=&amp;to=&amp;limit=</code></td><td>Administrator</td><td>The audit log, newest first, with the filters of the console's page</td></tr>
   <tr><td><code>GET /api/v1/approvals</code></td><td>Viewer</td><td>The changes that wait for a second user, without what they would set; they are approved and rejected only in the console</td></tr>
+  <tr><td><code>GET /api/v1/recovery-readiness</code></td><td>Viewer</td><td>Whether each computer can be restored without the console, and what is missing (see <a href="/docs/restore#readiness">Recovery readiness</a>)</td></tr>
   <tr><td><code>GET /api/v1/calendar?from=&amp;to=&amp;agent=</code></td><td>Viewer</td><td>Backup and copy jobs per day: what ran and what the schedules will start; at most 42 days, without dates 31 days from today</td></tr>
   <tr><td><code>GET /api/v1/openapi.json</code></td><td>no token</td><td>The OpenAPI 3 specification of this API, for tools and client generators (also in the repository: <code>internal/server/openapi.json</code>)</td></tr>
 </table>
@@ -96,6 +97,8 @@ if (-not $s.ok) { Write-Warning "BackupZit needs attention: $($s.failed_24h) fai
   <tr><td><code>backupzit_job_last_status</code></td><td>as above</td><td>last finished run: 0 success, 1 warning, 2 failed</td></tr>
   <tr><td><code>backupzit_job_last_success_timestamp_seconds</code></td><td>as above</td><td>last backup with success or warnings</td></tr>
   <tr><td><code>backupzit_job_rpo_met</code></td><td>as above, <code>rpo_hours</code></td><td>1 within the RPO, 0 missed (jobs with an RPO)</td></tr>
+  <tr><td><code>backupzit_recovery_ready</code></td><td><code>agent_id</code>, <code>agent</code></td><td>1 if the computer can be restored without the console, 0 if something is missing or not known</td></tr>
+  <tr><td><code>backupzit_recovery_computers</code></td><td><code>state</code> (ready, limited, unknown, not_ready)</td><td>number of computers by recovery readiness</td></tr>
   <tr><td><code>backupzit_storage_used_bytes</code></td><td><code>target_id</code>, <code>target</code></td><td>space the repositories take</td></tr>
   <tr><td><code>backupzit_storage_free_bytes</code></td><td><code>target_id</code>, <code>target</code></td><td>free space, when the storage reports it</td></tr>
   <tr><td><code>backupzit_storage_warn_bytes</code></td><td><code>target_id</code>, <code>target</code></td><td>size warning, when one is set</td></tr>

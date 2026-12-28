@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/max-zit/backupzit/internal/api"
+	"github.com/max-zit/backupzit/internal/domain/readiness"
 )
 
 // lastGoodBackups and metricsText stay server-side: the metricsText
@@ -115,6 +116,20 @@ func (s *Server) metricsText(ctx context.Context, now time.Time) (string, error)
 	for _, j := range jobs {
 		if st := rpoState(j, cov[j.ID], now); covErr == nil && st.Hours > 0 && j.Enabled {
 			fmt.Fprintf(&b, "backupzit_job_rpo_met{%s,rpo_hours=\"%d\"} %d\n", labels(j), st.Hours, boolInt(!st.Missed))
+		}
+	}
+	if list, err := s.recoveryReadiness(ctx, now); err != nil {
+		s.log.Error("metrics: recovery readiness", "err", err)
+	} else {
+		metric("backupzit_recovery_ready", "1 if the computer can be restored with the recovery media without the console, 0 if something is missing or not known.", "gauge")
+		count := map[readiness.State]int{}
+		for _, m := range list {
+			count[m.State]++
+			fmt.Fprintf(&b, "backupzit_recovery_ready{agent_id=\"%d\",agent=%q} %d\n", m.AgentID, m.Agent, boolInt(m.State == readiness.Ready))
+		}
+		metric("backupzit_recovery_computers", "Computers by recovery readiness.", "gauge")
+		for _, st := range []readiness.State{readiness.Ready, readiness.Limited, readiness.Unknown, readiness.NotReady} {
+			fmt.Fprintf(&b, "backupzit_recovery_computers{state=%q} %d\n", st, count[st])
 		}
 	}
 	metric("backupzit_storage_used_bytes", "Space the repositories take on a storage target.", "gauge")

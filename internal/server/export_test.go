@@ -200,6 +200,12 @@ func (s *Server) AgentStatusForTest(ctx context.Context, agentID int64) (*api.Ag
 	return s.agentStatus(ctx, agentID)
 }
 
+// RecoveryReadinessForTest counts the computers the readiness covers (benchmarks).
+func (s *Server) RecoveryReadinessForTest(ctx context.Context) (int, error) {
+	list, err := s.recoveryReadiness(ctx, time.Now())
+	return len(list), err
+}
+
 // CoverageLastForTest runs the overview's "newest run of every job" query (benchmarks).
 func (s *Store) CoverageLastForTest(ctx context.Context) (int, error) {
 	l, err := s.coverageLast(ctx)
