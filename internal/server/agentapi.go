@@ -330,8 +330,8 @@ func (s *Server) toAPIRun(ctx context.Context, run *Run) (*api.Run, error) {
 		// recovery) and stops while retention is paused after a suspicious
 		// backup (checked again here: the hold may have started since).
 		if slices.Contains(run.Paths, repairForgetFlag) && run.TargetID != nil && !s.store.repoRetentionHold(ctx, *run.TargetID, run.RepoURL) {
-			if keep, err := s.store.instantSnapshots(ctx); err == nil {
-				ar.RepairForget, ar.KeepSnapshots = true, keep
+			if keep, locked, err := s.store.keepLists(ctx); err == nil {
+				ar.RepairForget, ar.KeepSnapshots, ar.LockedSnapshots = true, keep, locked
 			}
 		}
 		if wantsFromCopy(*run) {
@@ -364,6 +364,9 @@ func (s *Server) toAPIRun(ctx context.Context, run *Run) (*api.Run, error) {
 		ar.Verify = run.RestoreVerify
 		ar.RestoreOtherAgent = s.store.restoreOnOtherAgent(ctx, run)
 		ar.FilesOnly = s.store.sourceKind(ctx, *run) == ""
+		if err := s.addRestoreNew(ctx, run, ar); err != nil {
+			return nil, err
+		}
 		if run.RestoreTarget == "" {
 			if err := s.addNAS(ctx, run, ar); err != nil {
 				return nil, err
@@ -585,6 +588,7 @@ func (s *Server) handleRunFinish(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, struct{}{})
 		return
 	}
+	s.m365GoneAfter(ctx, id)
 	s.chainAfterRun(ctx, id)
 	if failChained && res.Status != api.StatusFailed {
 		// The console had given the run up as stale and chained as after a
@@ -604,12 +608,12 @@ func (s *Server) handleRunFinish(w http.ResponseWriter, r *http.Request) {
 			// "Run this job only" (#165): the copies still follow, but the
 			// jobs chained after the copy jobs do not.
 			// Not readable: the copies follow without their chains (F7).
-			cctx := ctx
+			cctx := s.store.withLocalStart(ctx, id)
 			if noChain, err := s.store.runNoChain(ctx, id); err != nil || noChain {
 				if err != nil {
 					s.log.Error("queue copy jobs without their chains", "run", id, "err", err)
 				}
-				cctx = withoutChain(ctx)
+				cctx = withoutChain(cctx)
 			}
 			ids, err := s.store.QueueCopiesAfter(cctx, *run.JobID)
 			if err != nil {
@@ -707,9 +711,10 @@ func (s *Server) addRetention(ctx context.Context, run *Run, ar *api.Run) {
 			}
 		}
 		ar.Retention = &p
-		// VMs running from a backup (instant recovery) need it.
-		if keep, err := s.store.instantSnapshots(ctx); err == nil {
-			ar.KeepSnapshots = keep
+		// VMs running from a backup (instant recovery) need it, and locked
+		// restore points stay.
+		if keep, locked, err := s.store.keepLists(ctx); err == nil {
+			ar.KeepSnapshots, ar.LockedSnapshots = keep, locked
 		} else {
 			s.skipRetention(run, ar, errRetentionUnsure)
 		}

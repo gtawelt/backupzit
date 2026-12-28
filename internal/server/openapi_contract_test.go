@@ -215,6 +215,10 @@ func TestOpenAPIErrorsHappen(t *testing.T) {
 	if want := []string{"exchangeConnectCode", "getConnect"}; !slices.Equal(open, want) {
 		t.Errorf("operations without a token: %q, want %q", open, want)
 	}
+	// These need the right of a FullZit connection, whatever the role.
+	c := newClient(t, e)
+	c.login("admin", "admin-pass-123")
+	files := *fzExchange(t, e, fzAllow(t, c, url.Values{"restore_files": {"on"}, "restore_free": {"on"}})).ActionToken
 	// Refused codes; the eleventh of a minute waits (a FullZit asks without
 	// a token, so there is no failed sign-in to count).
 	exchange := operation{method: "POST", path: "/api/v1/connect/token"}
@@ -224,6 +228,13 @@ func TestOpenAPIErrorsHappen(t *testing.T) {
 	expect(exchange, "", exchange.path, 429)
 	_, job := historyRuns(t, e, 1)
 	admin := tokens["administrator"]
+	ofConnection := []string{"listRunFiles", "findRunFiles", "restoreRunFiles", "getApproval"}
+	full := func(x operation) string {
+		if slices.Contains(ofConnection, x.doc.OperationID) {
+			return files
+		}
+		return admin
+	}
 	for _, x := range ops {
 		missing := strings.ReplaceAll(x.path, "{id}", "999999")
 		at := slices.Index(apiRoleOrder, x.role)
@@ -233,20 +244,22 @@ func TestOpenAPIErrorsHappen(t *testing.T) {
 		if at > 0 {
 			expect(x, tokens[apiRoleOrder[at-1]], missing, 403)
 		}
-		if id := x.doc.OperationID; id != "createJob" && id != "endConnection" { // need more than their role
+		if id := x.doc.OperationID; slices.Contains(ofConnection[:3], id) {
+			expect(x, admin, missing, 403)
+		} else if id != "createJob" && id != "endConnection" { // need more than their role
 			if resp, body := apiRequest(t, e, tokens[x.role], x.method, missing, "", "{}"); resp.StatusCode == 403 {
 				t.Errorf("%s %s refuses its documented role %q: %s", x.method, missing, x.role, body)
 			}
 		}
 		if strings.Contains(x.path, "{id}") {
-			expect(x, admin, strings.ReplaceAll(x.path, "{id}", "x"), 400)
+			expect(x, full(x), strings.ReplaceAll(x.path, "{id}", "x"), 400)
 			if x.doc.OperationID == "restoreFiles" { // reads the body first
 				resp, body := apiRequest(t, e, admin, x.method, missing, "", `{"target":"D:/x"}`)
 				if resp.StatusCode != 404 {
 					t.Errorf("restore of a missing run = %d %s", resp.StatusCode, body)
 				}
 			} else {
-				expect(x, admin, missing, 404)
+				expect(x, full(x), missing, 404)
 			}
 		}
 		for _, p := range x.doc.Parameters {
@@ -255,7 +268,7 @@ func TestOpenAPIErrorsHappen(t *testing.T) {
 			}
 			// These two always ignored a job or agent that is no number.
 			if id := x.doc.OperationID; id != "getReport" && (id != "listRuns" || p.Name == "limit") {
-				expect(x, admin, strings.ReplaceAll(x.path, "{id}", strconv.FormatInt(job, 10))+"?"+p.Name+"=x", 400)
+				expect(x, full(x), strings.ReplaceAll(x.path, "{id}", strconv.FormatInt(job, 10))+"?"+p.Name+"=x", 400)
 			}
 		}
 		if x.doc.OperationID == "createJob" {
@@ -289,7 +302,7 @@ func TestOpenAPIErrorsHappen(t *testing.T) {
 		case "restoreFiles":
 			body = `{"target":"D:/x"}`
 		}
-		if resp, b := apiRequest(t, e, admin, x.method, strings.ReplaceAll(x.path, "{id}", "1"), "", body); resp.StatusCode != 500 || strings.Contains(b, "relation") {
+		if resp, b := apiRequest(t, e, full(x), x.method, strings.ReplaceAll(x.path, "{id}", "1"), "", body); resp.StatusCode != 500 || strings.Contains(b, "relation") {
 			t.Errorf("%s %s with a broken database = %d %s", x.method, x.path, resp.StatusCode, b)
 		}
 	}

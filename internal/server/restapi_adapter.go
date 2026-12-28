@@ -51,7 +51,7 @@ func coreRun(r Run) core.Run {
 		Trigger: r.Trigger, SnapshotID: r.SnapshotID, Expired: r.Expired,
 		Anomaly: r.Anomaly, QueuedAt: r.QueuedAt, StartedAt: r.StartedAt,
 		FinishedAt: r.FinishedAt, Stats: r.Stats, Errors: r.Errors,
-		Message: r.Message, Commands: r.Commands,
+		Message: r.Message, Commands: r.Commands, RestoredTo: r.RestoredTo(),
 	}
 }
 

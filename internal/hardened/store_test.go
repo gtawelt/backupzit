@@ -22,7 +22,7 @@ func TestStore(t *testing.T) {
 		roottest.SkipOrFail(t, "%v", err)
 	}
 	now := time.Now()
-	s.now = func() time.Time { return now }
+	s.setClock(func() time.Time { return now })
 	save := func(name, content string) error { return s.Save(name, strings.NewReader(content)) }
 	read := func(name string, asOf int64) (string, error) {
 		f, err := s.Open(name, asOf)
@@ -100,7 +100,7 @@ func TestStore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s2.now = s.now
+	s2.setClock(s.now)
 	if _, err := s2.Open("pc1/snapshots/s1", 0); !errors.Is(err, ErrNotFound) {
 		t.Error("delete not persisted")
 	}

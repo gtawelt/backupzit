@@ -33,6 +33,7 @@ func TestNetworkHandlers(t *testing.T) {
 			got = req
 			return nil
 		},
+		ConfirmAdmin: func(*http.Request) error { return nil },
 	}
 
 	post := func(handler func(http.ResponseWriter, *http.Request, string), form url.Values) *httptest.ResponseRecorder {
@@ -75,6 +76,13 @@ func TestNetworkHandlers(t *testing.T) {
 	if got.Action != update.ActionSSH || got.SSH == nil || !got.SSH.Enabled || got.SSH.Port != 2222 {
 		t.Errorf("ssh request %+v", got)
 	}
+	// A stolen session alone does not open SSH.
+	d.ConfirmAdmin = func(*http.Request) error { return errors.New("wrong password") }
+	post(d.SSHSettings, url.Values{"enabled": {"on"}, "port": {"22"}})
+	if redirectErr == nil || got.Action != "" {
+		t.Errorf("SSH without confirmation: err=%v req=%+v", redirectErr, got)
+	}
+	d.ConfirmAdmin = func(*http.Request) error { return nil }
 	// Time zone is validated by netcfg.
 	post(d.TimeZoneSettings, url.Values{"zone": {"../etc"}})
 	if redirectErr == nil {

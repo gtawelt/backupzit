@@ -143,6 +143,9 @@ func TestTitle(t *testing.T) {
 
 		"job.release_hold_volume": {"Resume retention after a suspicious backup and accept its amount of new data as usual", "jobs"},
 		"settings.console":        {"Turn off or reduce the backup of the console", "settings"},
+		"backup.unlock":           {"Unlock a restore point", "storage"},
+		"job.m365_remove":         {"Remove an account that is no longer in Microsoft 365 from the backups", "storage"},
+		"files.restore":           {"Restore files into a new folder (FullZit)", "users"},
 	}
 	if len(Actions) != len(want) {
 		t.Errorf("Actions has %d entries, want %d", len(Actions), len(want))

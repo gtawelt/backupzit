@@ -190,6 +190,8 @@ type Run struct {
 	Errors     []string
 	Message    string
 	Commands   json.RawMessage
+	// RestoredTo is the folder a restore over the API made (0.84).
+	RestoredTo string
 }
 
 // Duration returns how long the run took (or has been running).

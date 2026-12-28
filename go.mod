@@ -14,6 +14,7 @@ require (
 	github.com/coreos/go-oidc/v3 v3.22.0
 	github.com/crewjam/saml v0.6.3
 	github.com/fergusstrange/embedded-postgres v1.34.0
+	github.com/go-asn1-ber/asn1-ber v1.5.8
 	github.com/go-git/go-billy/v5 v5.9.2
 	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/go-ldap/ldap/v3 v3.4.15
@@ -60,7 +61,6 @@ require (
 	github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc // indirect
 	github.com/dustin/go-humanize v1.0.1 // indirect
 	github.com/geoffgarside/ber v1.1.0 // indirect
-	github.com/go-asn1-ber/asn1-ber v1.5.8 // indirect
 	github.com/goccy/go-json v0.10.6 // indirect
 	github.com/godbus/dbus/v5 v5.1.0 // indirect
 	github.com/gofrs/uuid v4.4.0+incompatible // indirect
@@ -122,6 +122,10 @@ replace github.com/masahiro331/go-ext4-filesystem => github.com/gtawelt/go-ext4-
 // The fork: blockwise AES-CMAC, pipelined ReadAt/WriteAt (#71) and the
 // hardened connection layer; see its NOTICE.BackupZit.
 replace github.com/cloudsoda/go-smb2 => github.com/gtawelt/go-smb2 v0.0.0-20261202233209-d14920a31216
+
+// Patched copy: bounds for crafted images; see
+// third_party/go-ntfs/NOTICE.BackupZit.
+replace www.velocidex.com/golang/go-ntfs => ./third_party/go-ntfs
 
 // Patched copy: bounds for crafted images; see
 // third_party/go-xfs-filesystem/NOTICE.BackupZit.
