@@ -1,5 +1,6 @@
 {{define "content"}}
 <h1>{{T "Dashboard"}}</h1>
+<div data-live="overview">
 {{with .Data.Summary}}{{if and (eq .Agents 0) (eq .Targets 0) (eq .Jobs 0)}}
 <div class="panel" id="getting-started">
   <h2>{{template "icon" "play"}} {{T "Getting started"}}</h2>
@@ -69,6 +70,7 @@
   {{end}}
 </div>
 {{end}}
+</div>
 <div class="panel" id="recent">
   <div class="panelhead">
     <h2>{{T "Recent activity"}}</h2>

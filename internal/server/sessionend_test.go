@@ -209,6 +209,23 @@ func TestAutoRefreshIsNotActivity(t *testing.T) {
 	if s := idle(); s < 29*60 {
 		t.Errorf("the automatic reload extended the session: idle %vs", s)
 	}
+	// What a live view asks (app.js) is marked with a header instead.
+	req, err := http.NewRequest(http.MethodGet, admin.url+"/runs", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("X-BackupZit-Live", "1")
+	resp, err := admin.c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("a live view: %d", resp.StatusCode)
+	}
+	if s := idle(); s < 29*60 {
+		t.Errorf("a live view extended the session: idle %vs", s)
+	}
 	// The console clears the mark: the next request is the user's again.
 	for _, c := range admin.c.Jar.Cookies(u) {
 		if c.Name == "bz_autorefresh" {

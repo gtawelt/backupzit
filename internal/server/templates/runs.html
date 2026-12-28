@@ -19,6 +19,7 @@
   <div><button>{{T "Filter"}}</button>{{if .Filtered}} <a class="btn secondary-link" href="/runs">{{T "Show all"}}</a>{{end}}</div>
 </form>
 {{end}}
+<div data-live="runs">
 {{if and ($.Me.Can "run") $.Data.Cancellable}}{{$n := len $.Data.Cancellable}}
 <form method="post" action="/runs/cancel-all" class="panel inline-form noprint" data-confirm="{{T "Cancel the runs listed now as queued or running (%d)? Only these runs are cancelled: runs scheduled later today or on other days start as planned." $n}}">
   {{range $.Data.Cancellable}}<input type="hidden" name="id" value="{{.ID}}">{{end}}
@@ -35,5 +36,6 @@
     {{with .Data.Older}}<a class="btn secondary-link" href="{{.}}">{{T "Older"}}{{template "icon" "chevr"}}</a>{{else}}<span></span>{{end}}
   </nav>
   {{end}}
+</div>
 </div>
 {{end}}

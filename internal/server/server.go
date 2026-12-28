@@ -769,8 +769,13 @@ type pageData struct {
 	DownloadOK bool
 }
 
-// autoRefreshCookie marks the automatic reload of a page with active runs.
-const autoRefreshCookie = "bz_autorefresh"
+// A live view (app.js) asks for its page again while something on it runs.
+// liveHeader marks these questions, autoRefreshCookie the one reload when
+// another page takes over (the result of a test, the sign-in page).
+const (
+	liveHeader        = "X-BackupZit-Live"
+	autoRefreshCookie = "bz_autorefresh"
+)
 
 // ui requires a signed-in user whose role has perm, and rejects
 // cross-site form posts.
@@ -781,11 +786,11 @@ func (s *Server) ui(perm Perm, h func(w http.ResponseWriter, r *http.Request, us
 			http.Redirect(w, r, loginURL(r), http.StatusSeeOther)
 			return
 		}
-		// The automatic reload of a page with active runs (app.js) marks
-		// itself with a cookie: it is not the user's activity (0.78 F1).
-		auto := false
+		// What a live view asks by itself is not the user's activity
+		// (0.78 F1).
+		auto := r.Method == http.MethodGet && r.Header.Get(liveHeader) != ""
 		if _, err := r.Cookie(autoRefreshCookie); err == nil {
-			auto = r.Method == http.MethodGet
+			auto = auto || r.Method == http.MethodGet
 			http.SetCookie(w, &http.Cookie{Name: autoRefreshCookie, Value: "", Path: "/", MaxAge: -1, Secure: s.guard.Secure(r), SameSite: http.SameSiteStrictMode}) // #nosec G124 -- clears the marker app.js sets (not HttpOnly by design: the page script sets it); holds no secret
 		}
 		u, left, err := s.store.sessionUserLeft(r.Context(), c.Value, s.sessionSettings(r.Context()).Idle(), !auto)

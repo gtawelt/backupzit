@@ -68,22 +68,204 @@ document.addEventListener("click", function (e) {
   }
 });
 
-// Auto-refresh pages with active runs. The reload marks itself with a short
-// cookie: it is not the user's activity, so it does not keep the session
-// alive past the idle timeout (0.78 F1). The console clears the cookie.
-document.addEventListener("DOMContentLoaded", function () {
-  document.cookie = "bz_autorefresh=; path=/; max-age=0; SameSite=Strict";
-  if (document.querySelector("[data-autorefresh]")) {
-    var timer = setTimeout(function () {
-      document.cookie = "bz_autorefresh=1; path=/; max-age=30; SameSite=Strict";
-      location.reload();
-    }, 5000);
-    // A reload must not interrupt a form being sent (e.g. after a confirm).
-    document.addEventListener("submit", function (e) {
-      if (!e.defaultPrevented) clearTimeout(timer);
+// Forms that need this script when they appear: on load, and again after a
+// live view brought in new content.
+function onContent(fn) {
+  document.addEventListener("DOMContentLoaded", fn);
+  document.addEventListener("bz-live", fn);
+}
+
+// Live views: while something on the page is running ([data-autorefresh]),
+// the script asks for the same page every few seconds and brings its
+// [data-live] regions up to date in place. Only what differs is touched, so
+// the scroll position, the focus, open <details> and typed text stay.
+// The question is marked with a header: it is not the user's activity and
+// does not keep the session alive past the idle timeout (0.78 F1).
+// Without scripts the page has a link to refresh it.
+(function () {
+  var STEP = 5000, MAX = 60000, TIMEOUT = 20000, AFTER_SUBMIT = 30000;
+  var timer = null, asking = null, wait = 0, gone = false;
+  var seen = {}; // the last answer for each region, to skip equal ones
+
+  function regions(doc) {
+    return Array.prototype.filter.call(doc.querySelectorAll("[data-live]"), function (r) {
+      return !r.parentElement || !r.parentElement.closest("[data-live]"); // the outer one covers it
     });
   }
-});
+  function busyNode() { return document.querySelector("[data-autorefresh]"); }
+  function step() {
+    var n = busyNode();
+    return n ? (Number(n.getAttribute("data-autorefresh")) || STEP / 1000) * 1000 : 0;
+  }
+
+  // ---- bringing one element up to date with the new one
+
+  function keyOf(n) { return n.nodeType === 1 ? n.getAttribute("data-key") || n.id || "" : ""; }
+  function kindOf(n) { return n.nodeName + " " + (n.nodeType === 1 ? (n.getAttribute("class") || "").split(" ")[0] : ""); }
+
+  function attributes(from, to) {
+    var i, a;
+    for (i = 0; i < to.attributes.length; i++) {
+      a = to.attributes[i];
+      if (from.nodeName === "DETAILS" && a.name === "open") continue;
+      if (from.getAttribute(a.name) !== a.value) from.setAttribute(a.name, a.value);
+    }
+    for (i = from.attributes.length - 1; i >= 0; i--) {
+      a = from.attributes[i];
+      // What the user opened stays open.
+      if (from.nodeName === "DETAILS" && a.name === "open") continue;
+      if (!to.hasAttribute(a.name)) from.removeAttribute(a.name);
+    }
+  }
+
+  function morph(from, to) {
+    if (from.nodeType !== 1) {
+      if (from.nodeValue !== to.nodeValue) from.nodeValue = to.nodeValue;
+      return;
+    }
+    attributes(from, to);
+    // Parsed with scripts off its content is elements, here it is text.
+    if (from.nodeName === "NOSCRIPT") return;
+    var wanted = {}, have = {}, at, next, n;
+    for (n = to.firstChild; n; n = n.nextSibling) if (keyOf(n)) wanted[keyOf(n)] = kindOf(n);
+    for (at = from.firstChild; at; at = next) {
+      next = at.nextSibling;
+      var k = keyOf(at);
+      if (!k) continue;
+      if (wanted[k] === kindOf(at) && !have[k]) have[k] = at; else from.removeChild(at);
+    }
+    at = from.firstChild;
+    Array.prototype.slice.call(to.childNodes).forEach(function (n) {
+      var key = keyOf(n), hit = null, c;
+      if (key) { hit = have[key] || null; delete have[key]; }
+      else for (c = at; c && !hit; c = c.nextSibling) if (!keyOf(c) && kindOf(c) === kindOf(n)) hit = c;
+      if (!hit) { from.insertBefore(document.importNode(n, true), at); return; }
+      // Take out what is no longer there rather than move the match: moving
+      // an element takes its focus away.
+      while (at && at !== hit && !keyOf(at)) { next = at.nextSibling; from.removeChild(at); at = next; }
+      if (at === hit) at = at.nextSibling; else from.insertBefore(hit, at);
+      morph(hit, n);
+    });
+    while (at) { next = at.nextSibling; from.removeChild(at); at = next; }
+  }
+
+  // ---- end states for screen readers: each [data-live-say] whose element
+  // was running before; progress in between stays silent.
+
+  function running(n) { return n.hasAttribute("data-autorefresh") || !!n.querySelector("[data-autorefresh]"); }
+  function finished(doc) {
+    var was = {}, out = [];
+    regions(document).forEach(function (r) {
+      [r].concat(Array.prototype.slice.call(r.querySelectorAll("[data-key],[id]"))).forEach(function (n) {
+        if (keyOf(n) && running(n)) was[keyOf(n)] = true;
+      });
+    });
+    doc.querySelectorAll("[data-live-say]").forEach(function (n) {
+      if (was[keyOf(n)] && !running(n)) out.push(n.getAttribute("data-live-say"));
+    });
+    return out;
+  }
+
+  // update returns false when the answer is not this page.
+  function update(doc) {
+    var now = {}, any = false, changed = false, said = finished(doc);
+    regions(doc).forEach(function (r) { now[r.getAttribute("data-live")] = r; });
+    var focus = document.activeElement;
+    regions(document).forEach(function (r) {
+      var name = r.getAttribute("data-live"), n = now[name];
+      if (!n) return;
+      any = true;
+      var html = n.outerHTML;
+      if (seen[name] === html) return;
+      seen[name] = html;
+      morph(r, n);
+      changed = true;
+    });
+    if (!any) return false;
+    if (changed) document.dispatchEvent(new CustomEvent("bz-live"));
+    // The focused button is gone (the run it would stop has ended): go on
+    // from the content, not from the top of the page.
+    if (focus && focus !== document.body && !focus.isConnected) {
+      var main = document.getElementById("main");
+      if (main) main.focus({ preventScroll: true });
+    }
+    if (said.length) say(said.join(". "));
+    return true;
+  }
+
+  // ---- asking
+
+  function arm(ms) {
+    clearTimeout(timer);
+    timer = null;
+    // A tab in the background rests; it asks when it is looked at again.
+    if (gone || asking || document.hidden || !busyNode()) return;
+    timer = setTimeout(ask, ms);
+  }
+  function drop() {
+    clearTimeout(timer);
+    timer = null;
+    if (asking) { asking.abort(); asking = null; }
+  }
+  // Another page answers from now on (the sign-in page, a result shown
+  // elsewhere, a new version of the console): go there, once, and as an
+  // automatic step. The console clears the cookie.
+  function leave() {
+    gone = true;
+    document.cookie = "bz_autorefresh=1; path=/; max-age=30; SameSite=Strict";
+    location.reload();
+  }
+  function version(doc) {
+    var s = doc.querySelector('script[src^="/static/app.js"]');
+    return s ? s.getAttribute("src") : "";
+  }
+  function ask() {
+    var mine = new AbortController();
+    asking = mine;
+    var limit = setTimeout(function () { mine.abort(); }, TIMEOUT);
+    fetch(location.pathname + location.search, {
+      credentials: "same-origin", cache: "no-store", redirect: "manual",
+      headers: { "X-BackupZit-Live": "1" }, signal: mine.signal
+    }).then(function (r) {
+      if (r.type === "opaqueredirect" || r.status === 403 || r.status === 404) return null;
+      if (!r.ok) throw new Error("status " + r.status);
+      return r.text();
+    }).then(function (html) {
+      clearTimeout(limit);
+      if (asking !== mine) return;
+      asking = null;
+      if (html === null) { leave(); return; }
+      var doc = new DOMParser().parseFromString(html, "text/html");
+      if (version(doc) !== version(document) || !update(doc)) { leave(); return; }
+      wait = step();
+      arm(wait);
+    }).catch(function () {
+      clearTimeout(limit);
+      if (asking !== mine) return;
+      asking = null;
+      // The console restarts or the network is away: ask less and less often.
+      wait = Math.min((wait || STEP) * 2, MAX);
+      arm(wait);
+    });
+  }
+
+  document.addEventListener("DOMContentLoaded", function () {
+    document.cookie = "bz_autorefresh=; path=/; max-age=0; SameSite=Strict";
+    wait = step();
+    arm(wait);
+  });
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) { clearTimeout(timer); timer = null; } else arm(0);
+  });
+  window.addEventListener("pageshow", function (e) { if (e.persisted) { drop(); arm(0); } });
+  // Nothing changes under a form that is being sent. A download leaves the
+  // page as it is, so it goes on after a while.
+  document.addEventListener("submit", function (e) {
+    if (e.defaultPrevented) return;
+    drop();
+    arm(AFTER_SUBMIT);
+  });
+})();
 
 // Sidebar clock: the console server's time, ticking every second. It counts
 // from the server time at page load, so a wrong PC clock does not matter.
@@ -547,6 +729,8 @@ document.addEventListener("DOMContentLoaded", function () {
   syncJobKind();
   syncGroupChoice();
   syncGroupScope();
+});
+onContent(function () {
   renderRestoreDisks();
   syncSysAgent();
 });
@@ -810,7 +994,7 @@ document.addEventListener("change", function (e) {
   var form = e.target.closest && e.target.closest("form[data-pve-restore]");
   if (form && e.target.name === "vmid") syncPVERestore(form);
 });
-document.addEventListener("DOMContentLoaded", function () {
+onContent(function () {
   document.querySelectorAll("form[data-pve-restore]").forEach(syncPVERestore);
 });
 
@@ -846,7 +1030,7 @@ document.addEventListener("change", function (e) {
   var form = e.target.closest && e.target.closest("form[data-cross-restore]");
   if (form && e.target.name === "cross_target") syncCrossRestore(form);
 });
-document.addEventListener("DOMContentLoaded", function () {
+onContent(function () {
   document.querySelectorAll("form[data-cross-restore]").forEach(syncCrossRestore);
 });
 
@@ -892,7 +1076,7 @@ document.addEventListener("input", function (e) {
   var form = sqlRestoreForm(e.target);
   if (form && e.target.name === "target") syncSQLRestore(form, true);
 });
-document.addEventListener("DOMContentLoaded", function () {
+onContent(function () {
   document.querySelectorAll("button[data-sql-restore]").forEach(function (b) { syncSQLRestore(b.form, false); });
 });
 
@@ -1151,13 +1335,16 @@ document.addEventListener("DOMContentLoaded", function () {
 
 // File inputs show the console's own button (in its language) and the name
 // of the chosen file next to it (#179).
-document.addEventListener("change", function (e) {
-  var t = e.target;
+function showPicked(t) {
   if (!t.matches || !t.matches(".filepick input[type=file]")) return;
   var out = t.parentNode.querySelector(".filepick-name");
   if (!out) return;
   var names = Array.prototype.map.call(t.files || [], function (f) { return f.name; });
   out.textContent = names.length ? names.join(", ") : out.getAttribute("data-none");
+}
+document.addEventListener("change", function (e) { showPicked(e.target); });
+document.addEventListener("bz-live", function () {
+  document.querySelectorAll(".filepick input[type=file]").forEach(showPicked);
 });
 
 // Settings forms (#176): show only the fields of the chosen option.
@@ -1186,7 +1373,7 @@ document.addEventListener("change", function (e) {
   var f = e.target.form;
   if (f && f.querySelector("[data-showfor]")) syncShowFor(f);
 });
-document.addEventListener("DOMContentLoaded", function () {
+onContent(function () {
   document.querySelectorAll("form").forEach(function (f) {
     if (f.querySelector("[data-showfor]")) syncShowFor(f);
   });
