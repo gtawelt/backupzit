@@ -509,7 +509,7 @@ func (s *Server) handleRestoreWizard(w http.ResponseWriter, r *http.Request, use
 	}
 
 	// Step 4: options, with the forms of the run page.
-	form, err := s.restoreFormData(ctx, point.Run)
+	form, err := s.restoreFormData(r, point.Run)
 	if err != nil {
 		s.serverError(w, err)
 		return

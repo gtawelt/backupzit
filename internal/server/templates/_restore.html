@@ -2,7 +2,12 @@
 page data; .Data holds the keys built by restoreFormData. */}}
 {{define "restore_back"}}{{with .Data.Back}}<input type="hidden" name="back" value="{{.}}">{{end}}{{end}}
 
+{{define "restore_own_only"}}{{if .Data.OwnOnly}}<p class="muted small">{{T "Offered are the computer this backup is from (for whole VMs also its cluster or vCenter) and computers started from the recovery medium. Any other computer needs a permission your role does not have."}} <a href="/docs/users#restore-elsewhere">{{T "More in the guide"}}</a></p>{{end}}{{end}}
+
+{{define "restore_no_target"}}<p class="muted">{{T "None of them is connected to this console now. Ask an administrator to restore onto another computer."}}</p>{{end}}
+
 {{define "restore_files"}}
+{{template "restore_own_only" .}}
 <form method="post" action="/runs/{{.Data.Run.ID}}/restore" class="stack">
   {{template "restore_back" .}}
   <label>{{T "Restore on agent"}}
@@ -22,6 +27,7 @@ page data; .Data holds the keys built by restoreFormData. */}}
 {{end}}
 
 {{define "restore_system"}}
+{{template "restore_own_only" .}}
 <p class="muted">{{T "Recreates partitions, LVM and file systems with their original UUIDs, restores all files and makes the disk bootable."}} <b>{{T "Everything on the target is erased."}}</b></p>
 {{if .Data.PVEAgents}}
 <h3>{{T "As a new Proxmox VM"}}</h3>
@@ -80,10 +86,11 @@ page data; .Data holds the keys built by restoreFormData. */}}
   <label class="check"><input type="checkbox" name="confirm_erase" required> {{T "I understand that all data on the target disk will be destroyed"}}</label>
   <div><button class="danger">{{T "Restore system"}}</button></div>
 </form>
-{{else}}<p class="muted">{{T "No Linux agent is enrolled. Boot the target machine from the"}} <a href="/recovery">{{T "Linux recovery ISO"}}</a> {{T "so it appears here."}}</p>{{end}}
+{{else if .Data.OwnOnly}}{{template "restore_no_target"}}{{else}}<p class="muted">{{T "No Linux agent is enrolled. Boot the target machine from the"}} <a href="/recovery">{{T "Linux recovery ISO"}}</a> {{T "so it appears here."}}</p>{{end}}
 {{end}}
 
 {{define "restore_vm"}}
+{{template "restore_own_only" .}}
 {{if eq .Data.VMPlatform "vmware"}}
 {{if .Data.VMwareHosts}}
 <form method="post" action="/runs/{{.Data.Run.ID}}/restore" class="stack">
@@ -113,7 +120,7 @@ page data; .Data holds the keys built by restoreFormData. */}}
   <p class="muted small">{{T "Disks are restored thin; only blocks with data are written: through the vSphere API on licensed hosts and vCenter, over SSH (which must then be enabled) on the free license."}}</p>
   <div><button>{{T "Restore VM"}}</button></div>
 </form>
-{{else}}<p class="muted">{{T "No VMware ESXi host with a proxy agent is set up. Add one under"}} <a href="/agents#vmware">{{T "Agents → VMware ESXi hosts"}}</a>.</p>{{end}}
+{{else if .Data.OwnOnly}}{{template "restore_no_target"}}{{else}}<p class="muted">{{T "No VMware ESXi host with a proxy agent is set up. Add one under"}} <a href="/agents#vmware">{{T "Agents → VMware ESXi hosts"}}</a>.</p>{{end}}
 {{else if eq .Data.VMPlatform "hyperv"}}
 {{if .Data.VMAgents}}
 <form method="post" action="/runs/{{.Data.Run.ID}}/restore" class="stack">
@@ -139,7 +146,7 @@ page data; .Data holds the keys built by restoreFormData. */}}
   <label class="check"><input type="checkbox" name="start"> {{T "Start the VM after the restore"}}</label>
   <div><button>{{T "Restore VM"}}</button></div>
 </form>
-{{else}}<p class="muted">{{T "No agent on a Hyper-V host is enrolled. Install the BackupZit agent on the Hyper-V host to restore."}}</p>{{end}}
+{{else if .Data.OwnOnly}}{{template "restore_no_target"}}{{else}}<p class="muted">{{T "No agent on a Hyper-V host is enrolled. Install the BackupZit agent on the Hyper-V host to restore."}}</p>{{end}}
 {{else}}
 {{if .Data.VMAgents}}
 <form method="post" action="/runs/{{.Data.Run.ID}}/restore" class="stack" data-pve-restore>
@@ -170,7 +177,7 @@ page data; .Data holds the keys built by restoreFormData. */}}
   <label class="check"><input type="checkbox" name="keep_host_keys"> {{T "Keep settings that act on the host also on another node"}} <small>{{T "hook script, raw QEMU arguments, passed-through PCI and USB devices, shared folders and ports of the host, raw LXC keys; on another node than the backup's they are left out unless this is ticked (agents 0.62 and newer)"}}</small></label>
   <div><button>{{T "Restore guest"}}</button></div>
 </form>
-{{else}}<p class="muted">{{T "No agent on a Proxmox VE host is enrolled. Install the BackupZit agent on the Proxmox node to restore."}}</p>{{end}}
+{{else if .Data.OwnOnly}}{{template "restore_no_target"}}{{else}}<p class="muted">{{T "No agent on a Proxmox VE host is enrolled. Install the BackupZit agent on the Proxmox node to restore."}}</p>{{end}}
 {{end}}
 {{template "restore_vm_cross" .}}
 {{end}}
@@ -234,6 +241,7 @@ page data; .Data holds the keys built by restoreFormData. */}}
 {{end}}{{end}}
 
 {{define "restore_image"}}
+{{template "restore_own_only" .}}
 <p class="muted">{{T "The partition table is recreated with the original disk and partition IDs and all imaged partitions are written."}} <b>{{T "Everything on the target disk is erased."}}</b> {{T "The disk running Windows on the agent cannot be selected; to restore a system disk in place, boot the machine from"}} <a href="/recovery">{{T "recovery media"}}</a>.</p>
 {{range $img := .Data.Image}}{{with .UnreadableBytes}}<div class="flash err">{{template "icon" "warn"}}<span>{{T "Disk %v of this backup has %v the disk could not read when it was backed up (bad sectors): those places are restored as zeros, files there may be damaged." $img.Number (bytes .)}}</span></div>{{end}}{{end}}
 <form method="post" action="/runs/{{.Data.Run.ID}}/restore" class="stack" data-confirm="{{T "Erase the selected disk and restore this image onto it?"}}">
@@ -259,6 +267,7 @@ page data; .Data holds the keys built by restoreFormData. */}}
 {{end}}
 
 {{define "restore_sql"}}{{$d := .Data}}
+{{template "restore_own_only" .}}
 <form method="post" action="/runs/{{$d.Run.ID}}/restore" class="stack">
   {{template "restore_back" .}}
   <input type="hidden" name="kind" value="sql">

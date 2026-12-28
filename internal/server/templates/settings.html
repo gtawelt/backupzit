@@ -222,6 +222,19 @@
     <div><button>{{T "Save"}}</button></div>
   </form>
 </div>
+<div class="panel" id="restore-elsewhere">
+  <h2>{{template "icon" "restore"}} {{T "Restores onto another computer"}}</h2>
+  <p class="muted">{{T "A restore writes with full rights on the computer it goes to, and that computer receives the access data of the backup. Everyone who may restore can do so onto the computer a backup is from and onto computers started from the recovery medium. Choose who may also pick any other computer."}} <a href="/docs/users#restore-elsewhere">{{T "More in the guide"}}</a></p>
+  <form method="post" action="/settings/restore-elsewhere" class="stack">
+    <label>{{T "Allowed for"}} <select name="role">
+      <option value="admin" {{if eq .Data.RestoreElsewhere "admin"}}selected{{end}}>{{T "Administrators only"}}</option>
+      <option value="operator" {{if eq .Data.RestoreElsewhere "operator"}}selected{{end}}>{{T "Administrators and backup operators"}}</option>
+      <option value="restore" {{if eq .Data.RestoreElsewhere "restore"}}selected{{end}}>{{T "Everyone who may restore"}}</option>
+    </select></label>
+    {{template "reauth_admin" $.Me}}
+    <div><button>{{T "Save"}}</button></div>
+  </form>
+</div>
 <div class="panel">
   <h2>{{template "icon" "shield"}} {{T "Stored secrets"}}</h2>
   {{if .Data.SecretKeyID}}

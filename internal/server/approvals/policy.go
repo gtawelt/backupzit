@@ -57,6 +57,7 @@ var Actions = map[string]ActionInfo{
 	"user.2fa_reset":          {"Reset the two-factor sign-in of a user who can approve", "users"},
 	"settings.ldap":           {"Change LDAP sign-in", "settings"},
 	"settings.sso":            {"Change single sign-on", "settings"},
+	"settings.restore_to":     {"Let more roles restore onto another computer", "settings"},
 	"job.disable":             {"Disable backup job", "jobs"},
 	"group.delete":            {"Delete backup job for several agents", "jobs"},
 	"group.disable":           {"Disable backup job for several agents", "jobs"},

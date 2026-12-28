@@ -528,7 +528,9 @@ func (s *Server) checkFileRestore(r *http.Request, run Run, paths []string, agen
 	if err := s.checkConsoleConfigRestore(r, run, plain); err != nil {
 		return apiErr(http.StatusForbidden, "%s", err.Error())
 	}
-	if err := s.checkRestoreDestination(r, run.ID, agentID); err != nil {
+	// Another computer than the backup's: decided before, by the right of the
+	// connection an administrator gave (RestoreOther) and per pair.
+	if err := s.checkConsoleHostRestore(r, agentID); err != nil {
 		return apiErr(http.StatusForbidden, "%s", err.Error())
 	}
 	repoR, sn, err := s.openFileRun(ctx, run)

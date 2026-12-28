@@ -64,6 +64,9 @@ func TestRestoreOntoConsoleHostIsForAdministrators(t *testing.T) {
 	if _, loc, _ := hd.do("POST", fmt.Sprintf("/runs/%d/restore", run), forms["restore"]); !strings.Contains(loc, "msg=") {
 		t.Errorf("another computer: %s", loc)
 	}
+	if code, body := apiPost(t, x.e, tok, fmt.Sprintf("/api/v1/runs/%d/restore", run), `{"target":"/r"}`); code != 202 {
+		t.Errorf("API, the backup's own computer: %d %s", code, body)
+	}
 }
 
 // 0.82: the second person confirms who they are for every approval, and the

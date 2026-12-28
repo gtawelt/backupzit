@@ -10,7 +10,7 @@ type Role struct {
 // whether a user is active; this package only maps a role to its permissions.
 var Roles = []Role{
 	{"admin", "Administrator", "Full access, including users, settings, storage credentials and recovery keys.",
-		[]Perm{PermView, PermRun, PermRestore, PermJobs, PermAgents, PermStorage, PermSettings, PermUsers}},
+		[]Perm{PermView, PermRun, PermRestore, PermRestoreOther, PermJobs, PermAgents, PermStorage, PermSettings, PermUsers}},
 	{"operator", "Backup operator", "Manages jobs and schedules, runs backups and restores, updates and removes agents. Cannot add agents or VMware proxies or create recovery codes (they receive storage credentials), see storage credentials or recovery keys, or change users and settings.",
 		[]Perm{PermView, PermRun, PermRestore, PermJobs, PermAgents}},
 	{"restore", "Restore operator", "Help desk: sees everything, restores files and disks and can start backups, but cannot change jobs.",
@@ -28,6 +28,7 @@ type PermissionInfo struct {
 // AllPerms lists the permissions for the roles overview.
 var AllPerms = []PermissionInfo{
 	{PermView, "View dashboards, activity, reports"}, {PermRun, "Start backups"}, {PermRestore, "Restore files and disks"},
+	{PermRestoreOther, "Restore onto another computer than the one a backup is from"},
 	{PermJobs, "Manage jobs and report schedules"}, {PermAgents, "Update and remove agents"},
 	{PermStorage, "Storage targets, recovery keys, adding agents and VMware proxies, recovery codes"}, {PermSettings, "Settings and LDAP"}, {PermUsers, "Users and audit log"},
 }

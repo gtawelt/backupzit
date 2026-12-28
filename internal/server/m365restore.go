@@ -215,6 +215,10 @@ func (s *Server) handleM365Restore(w http.ResponseWriter, r *http.Request, _ str
 	}
 	// Mistakes show before a code for the confirmation is used up.
 	agent := formID(r, "m365_agent_id")
+	if err := s.checkRestoreElsewhere(r, run.ID, agent, false); err != nil {
+		redirectErr(w, r, back, err)
+		return
+	}
 	if err := s.store.checkM365Restore(r.Context(), run, agent, &o); err != nil {
 		redirectErr(w, r, back, err)
 		return

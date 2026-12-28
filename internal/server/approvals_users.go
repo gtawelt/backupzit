@@ -226,6 +226,12 @@ func (s *Server) executeUserApproval(ctx context.Context, a Approval) (ok bool, 
 			return true, err
 		}
 		return true, s.store.SetSetting(ctx, settingSSO, c)
+	case "settings.restore_to":
+		var role string
+		if err := json.Unmarshal(a.Payload, &role); err != nil {
+			return true, err
+		}
+		return true, s.store.setRestoreElsewhereRole(ctx, role)
 	case "job.disable":
 		return true, s.store.SetJobEnabled(ctx, a.ObjectID, false)
 	}

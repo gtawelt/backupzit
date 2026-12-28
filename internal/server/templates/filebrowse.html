@@ -29,6 +29,7 @@
   {{if .Data.StepUp}}{{template "reauth_download" $}}{{end}}
   <p><button>{{T "Download"}}</button> <span class="muted small">{{T "one file as is, several files or folders as a ZIP archive"}}</span></p>
   <h3 class="mt">{{T "Or restore them on an agent"}}</h3>
+  {{template "restore_own_only" .}}
   <div class="stack">
     <label>{{T "Restore on agent"}}
       <select name="agent_id">{{range .Data.Agents}}{{if not .Recovery}}<option value="{{.ID}}" {{if eq .ID $.Data.RestoreAgent}}selected{{end}}>{{.Label}}{{with .FreeSpace}} — {{T "free: %s" .}}{{end}}</option>{{end}}{{end}}</select>

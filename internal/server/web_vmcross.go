@@ -238,6 +238,11 @@ func (s *Server) handleVMCrossRestore(w http.ResponseWriter, r *http.Request, ru
 		redirectErr(w, r, back, err)
 		return
 	}
+	// Another hypervisor is another computer.
+	if !s.mayRestoreElsewhere(r) {
+		redirectErr(w, r, back, errRestoreElsewhere)
+		return
+	}
 	rid, err := s.queueVMCrossRestore(r.Context(), l, runID, q)
 	if err != nil {
 		redirectErr(w, r, back, err)
