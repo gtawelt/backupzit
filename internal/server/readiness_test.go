@@ -146,4 +146,19 @@ func TestRecoveryReadiness(t *testing.T) {
 		t.Fatal(err)
 	}
 	want("the storage moved", "not_ready", "outdated", "access_outdated")
+
+	// The backups go to another folder of the target: a package of the old
+	// folder opens only the old state.
+	if _, err := e.pool.Exec(ctx, `UPDATE storage_targets SET url='sftp://bz@10.0.0.9/backups' WHERE id=$1`, target); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.pool.Exec(ctx, `DELETE FROM settings WHERE key='recovery_sheets'`); err != nil {
+		t.Fatal(err)
+	}
+	want("moved back", "ready", "package")
+	if _, err := e.pool.Exec(ctx, `INSERT INTO runs(agent_id, job_id, target_id, kind, status, trigger, repo_url, snapshot_id, repo_id, queued_at, started_at, finished_at)
+		VALUES($1, $2, $3, 'system-backup', 'success', 'manual', 'sftp://bz@10.0.0.9/backups/web1-new', 'aabbccdd', $4, now(), now(), now())`, a.ID, job, target, id2); err != nil {
+		t.Fatal(err)
+	}
+	want("another folder", "not_ready", "", "no_access")
 }
