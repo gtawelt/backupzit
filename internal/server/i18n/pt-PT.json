@@ -3399,6 +3399,7 @@
   "History retention": "Retenção do histórico",
   "Runs and audit log": "Execuções e registo de auditoria",
   "How long finished runs and audit log entries are kept. Older entries are deleted daily; 0 keeps everything.": "Durante quanto tempo são guardadas as execuções concluídas e as entradas do registo de auditoria. As entradas mais antigas são eliminadas diariamente; 0 guarda tudo.",
+  "A run stays listed as long as its restore point is on the storage.": "Uma execução continua na lista enquanto o seu ponto de restauro estiver no armazenamento.",
   "Keep for (days)": "Guardar durante (dias)",
   "Audit entries up to #%d were removed by the history retention; the chain check starts at that anchor.": "As entradas de auditoria até #%d foram removidas pela retenção do histórico; a verificação da cadeia começa nessa âncora.",
   "Can each computer be restored when this console is gone? That takes a backup of the whole machine, an access package or a recovery sheet outside the console, and a restore test that succeeded.": "É possível restaurar cada computador se esta consola deixar de existir? Para isso é necessária uma cópia de segurança da máquina inteira, um pacote de acesso ou uma folha de recuperação fora da consola e um teste de restauro bem-sucedido.",

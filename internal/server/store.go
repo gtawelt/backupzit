@@ -1407,7 +1407,12 @@ func (s *Store) finishRun(ctx context.Context, agentID, runID int64, res api.Run
 		return false, notFound(err)
 	}
 	capDetails(kind, &res)
-	if !removesBackups[kind] {
+	switch {
+	case kind == api.KindSnapshotDelete:
+		if res.Forgotten, err = s.askedToDelete(ctx, runID, res.Forgotten); err != nil {
+			return false, err
+		}
+	case !removesBackups[kind]:
 		res.Forgotten = nil
 	}
 	if res.Errors == nil {

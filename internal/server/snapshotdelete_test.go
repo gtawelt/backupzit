@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -157,6 +158,61 @@ func TestDeleteRestorePointsOnLocalDiskByAgent(t *testing.T) {
 	_, loc, _ = admin.do("POST", fmt.Sprintf("/runs/%d/delete-point", runs[2]), url.Values{"reauth_password": {"admin-pass-123"}})
 	if u, _ := url.Parse(loc); !strings.Contains(u.Query().Get("err"), "cannot delete restore points yet") {
 		t.Errorf("old agent: %s", loc)
+	}
+}
+
+// A restore point locked after its deletion was ordered stays: the order may
+// wait for days until its agent is back. And the agent's answer hides only
+// what the console asked it to delete.
+func TestDeletionByAgentHonoursLocks(t *testing.T) {
+	e, a, _, target := localStartEnv(t)
+	j := e.job(t, server.Job{AgentID: a, TargetID: target, Name: "docs", Schedule: `{"kind":"manual"}`, Retention: repo.RetentionPolicy{KeepLast: 9}})
+	var runs []int64
+	var snaps []string
+	for range 3 {
+		run, err := e.store.QueueBackup(e.ctx, j, "manual")
+		if err != nil {
+			t.Fatal(err)
+		}
+		snaps = append(snaps, fmt.Sprintf("%064x", run))
+		e.end(t, a, run, api.RunResult{Status: api.StatusSuccess, SnapshotID: snaps[len(snaps)-1], RepoURL: "D:\\backups\\docs"})
+		runs = append(runs, run)
+	}
+	if _, err := e.pool.Exec(e.ctx, `UPDATE agents SET version='0.84.0' WHERE id=$1`, a); err != nil {
+		t.Fatal(err)
+	}
+	admin := newClient(t, e)
+	admin.login("admin", "admin-pass-123")
+	order := func(run int64) int64 {
+		t.Helper()
+		_, loc, _ := admin.do("POST", fmt.Sprintf("/runs/%d/delete-point", run), url.Values{"reauth_password": {"admin-pass-123"}})
+		if !strings.Contains(loc, "msg=") {
+			t.Fatalf("order the deletion of run %d: %s", run, loc)
+		}
+		return lastRunOfKind(t, e, api.KindSnapshotDelete).ID
+	}
+
+	del := order(runs[0])
+	if ar, err := e.srv.APIRun(e.ctx, del); err != nil || !slices.Equal(ar.RemoveSnapshots, snaps[:1]) {
+		t.Fatalf("deletion without a lock: %v %+v", err, ar)
+	}
+	if _, loc, _ := admin.do("POST", fmt.Sprintf("/runs/%d/lock", runs[0]), url.Values{"reason": {"legal case"}}); !strings.Contains(loc, "msg=") {
+		t.Fatalf("lock: %s", loc)
+	}
+	if _, err := e.srv.APIRun(e.ctx, del); err == nil || !strings.Contains(err.Error(), "locked") {
+		t.Errorf("the deletion of a locked restore point went to the agent: %v", err)
+	}
+	e.end(t, a, del, api.RunResult{Status: api.StatusFailed})
+
+	del = order(runs[1])
+	if ar, err := e.srv.APIRun(e.ctx, del); err != nil || !slices.Contains(ar.LockedSnapshots, snaps[0]) || !slices.Contains(ar.KeepSnapshots, snaps[0]) {
+		t.Errorf("the agent does not learn of the lock: %v %+v", err, ar)
+	}
+	e.end(t, a, del, api.RunResult{Status: api.StatusSuccess, Forgotten: snaps})
+	for i, want := range []bool{false, true, false} {
+		if r, err := e.store.GetRun(e.ctx, runs[i]); err != nil || r.Expired != want {
+			t.Errorf("backup %d: marked deleted %v, want %v (%v)", i, r.Expired, want, err)
+		}
 	}
 }
 

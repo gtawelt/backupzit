@@ -3399,6 +3399,7 @@
   "History retention": "Geçmiş saklama",
   "Runs and audit log": "Çalıştırmalar ve denetim günlüğü",
   "How long finished runs and audit log entries are kept. Older entries are deleted daily; 0 keeps everything.": "Tamamlanan çalıştırmaların ve denetim günlüğü kayıtlarının ne kadar süre saklanacağı. Daha eski kayıtlar günlük olarak silinir; 0 her şeyi saklar.",
+  "A run stays listed as long as its restore point is on the storage.": "Geri yükleme noktası depolamada bulunduğu sürece çalıştırma listede kalır.",
   "Keep for (days)": "Saklama (gün)",
   "Audit entries up to #%d were removed by the history retention; the chain check starts at that anchor.": "#%d numarasına kadar denetim kayıtları geçmiş saklama tarafından kaldırıldı; zincir denetimi bu çıpada başlar.",
   "Can each computer be restored when this console is gone? That takes a backup of the whole machine, an access package or a recovery sheet outside the console, and a restore test that succeeded.": "Bu konsol yok olursa her bilgisayar geri yüklenebilir mi? Bunun için makinenin tamamının yedeği, konsol dışında bir erişim paketi veya kurtarma sayfası ve başarılı bir geri yükleme testi gerekir.",

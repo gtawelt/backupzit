@@ -3399,6 +3399,7 @@
   "History retention": "Čuvanje istorije",
   "Runs and audit log": "Pokretanja i revizijski dnevnik",
   "How long finished runs and audit log entries are kept. Older entries are deleted daily; 0 keeps everything.": "Koliko dugo se čuvaju završena pokretanja i stavke revizijskog dnevnika. Starije stavke se brišu svakog dana; 0 čuva sve.",
+  "A run stays listed as long as its restore point is on the storage.": "Pokretanje ostaje na listi dok je njegova tačka vraćanja na skladištu.",
   "Keep for (days)": "Čuvati (dana)",
   "Audit entries up to #%d were removed by the history retention; the chain check starts at that anchor.": "Stavke revizije do #%d su uklonjene čuvanjem istorije; provera lanca počinje na tom ankeru.",
   "Can each computer be restored when this console is gone? That takes a backup of the whole machine, an access package or a recovery sheet outside the console, and a restore test that succeeded.": "Može li se svaki računar vratiti ako ove konzole više nema? Za to su potrebni rezervna kopija cele mašine, paket za pristup ili list za oporavak izvan konzole i uspešan test vraćanja.",

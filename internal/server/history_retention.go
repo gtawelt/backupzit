@@ -65,12 +65,19 @@ func (s *Store) SetHistoryRetention(ctx context.Context, days int) error {
 	return err
 }
 
+// oldRuns selects the runs PruneHistory deletes; $1 is the cutoff.
+const oldRuns = `SELECT o.id FROM runs o WHERE o.finished_at IS NOT NULL AND o.finished_at < $1
+	AND (COALESCE(o.snapshot_id, '')='' OR o.expired)
+	AND NOT EXISTS (SELECT 1 FROM snapshot_locks l WHERE l.run_id=o.id)`
+
 // PruneHistory deletes finished runs and audit-log entries older than the
 // configured retention period. With days = 0 it is a no-op: it deletes
 // nothing and writes no anchor (the default is unlimited, RET-01).
 //
 // Runs: only finished ones older than the cutoff; queued and running runs
-// are never taken. agent_removals points at its run without a foreign key
+// are never taken, and neither is a run whose restore point still exists or
+// is locked: the console restores, unlocks and counts it by its run, and
+// retention trusts only backups the console knows a run of. agent_removals points at its run without a foreign key
 // and recover_of is a plain reference, so both are cleaned first; run_logs
 // follows its run (ON DELETE CASCADE).
 //
@@ -105,15 +112,13 @@ func (s *Store) PruneHistory(ctx context.Context, now time.Time) (HistoryPrune, 
 	}
 	cutoff := now.AddDate(0, 0, -days)
 
-	if _, err := tx.Exec(ctx, `DELETE FROM agent_removals WHERE run_id IN (
-		SELECT id FROM runs WHERE finished_at IS NOT NULL AND finished_at < $1)`, cutoff); err != nil {
+	if _, err := tx.Exec(ctx, `DELETE FROM agent_removals WHERE run_id IN (`+oldRuns+`)`, cutoff); err != nil {
 		return res, fmt.Errorf("delete agent removals of old runs: %w", err)
 	}
-	if _, err := tx.Exec(ctx, `UPDATE runs SET recover_of=NULL WHERE recover_of IN (
-		SELECT id FROM runs WHERE finished_at IS NOT NULL AND finished_at < $1)`, cutoff); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE runs SET recover_of=NULL WHERE recover_of IN (`+oldRuns+`)`, cutoff); err != nil {
 		return res, fmt.Errorf("clear recover references of old runs: %w", err)
 	}
-	ct, err := tx.Exec(ctx, `DELETE FROM runs WHERE finished_at IS NOT NULL AND finished_at < $1`, cutoff)
+	ct, err := tx.Exec(ctx, `DELETE FROM runs WHERE id IN (`+oldRuns+`)`, cutoff)
 	if err != nil {
 		return res, fmt.Errorf("delete old runs: %w", err)
 	}

@@ -207,7 +207,7 @@ func (a *Agent) keepNow(ctx context.Context, run api.Run) (out api.KeepReply, er
 		}
 		if err = a.client.post(ctx, fmt.Sprintf("%s%d%s", api.PathRunsPrefix, run.ID, api.PathRunKeep), struct{}{}, &out, true); err == nil {
 			if out.Hold {
-				return out, errors.New("the console paused it while this backup ran")
+				return out, errRetentionPaused
 			}
 			return out, nil
 		}
@@ -217,6 +217,10 @@ func (a *Agent) keepNow(ctx context.Context, run api.Run) (out api.KeepReply, er
 	}
 	return out, fmt.Errorf("the console did not say which backups must stay: %w", err)
 }
+
+// errRetentionPaused is keepNow's answer while a suspicious backup waits for
+// somebody to look at it.
+var errRetentionPaused = errors.New("the console paused it while this backup ran")
 
 var keepRetry = 10 * time.Second // a variable for the tests
 

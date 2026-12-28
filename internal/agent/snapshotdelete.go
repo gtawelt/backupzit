@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 
@@ -15,7 +16,9 @@ import (
 // computer, storage reachable by agents only or SFTP with key sign-in. It
 // works like the console's own deletion: under the exclusive lock, never
 // in a repository with damaged index files, never a snapshot a VM runs
-// from (KeepSnapshots), and it frees the space only those snapshots used.
+// from (KeepSnapshots) or somebody locked (LockedSnapshots), asked again
+// once the repository is locked, and it frees the space only those
+// snapshots used.
 // RunResult.Forgotten lists the snapshots removed, so the console stops
 // listing them.
 func (a *Agent) snapshotDelete(ctx context.Context, run api.Run) api.RunResult {
@@ -35,6 +38,14 @@ func (a *Agent) snapshotDelete(ctx context.Context, run api.Run) api.RunResult {
 	if bad := r.DamagedIndexFiles(); len(bad) > 0 {
 		return api.RunResult{Status: api.StatusFailed, Message: fmt.Sprintf("not deleted: the repository has %s; run repair first", count(len(bad), "damaged index file", "damaged index files"))}
 	}
+	now, err := a.keepNow(ctx, run)
+	if errors.Is(err, errRetentionPaused) {
+		return api.RunResult{Status: api.StatusFailed, Message: "not deleted: retention is paused after a suspicious backup"}
+	} else if err != nil {
+		return failed(fmt.Errorf("not deleted: %w", err))
+	}
+	run.KeepSnapshots = append(slices.Clip(run.KeepSnapshots), now.KeepSnapshots...)
+	run.LockedSnapshots = append(slices.Clip(run.LockedSnapshots), now.LockedSnapshots...)
 	sns, err := r.ListSnapshots(ctx)
 	if err != nil {
 		return failed(fmt.Errorf("list restore points: %w", err))
@@ -49,6 +60,9 @@ func (a *Agent) snapshotDelete(ctx context.Context, run api.Run) api.RunResult {
 		switch {
 		case err != nil:
 			out.Errors = append(out.Errors, fmt.Sprintf("%s: not a restore point ID", id))
+			continue
+		case slices.Contains(run.LockedSnapshots, id):
+			out.Errors = append(out.Errors, fmt.Sprintf("restore point %s not deleted: it is locked", sid.Short()))
 			continue
 		case slices.Contains(run.KeepSnapshots, id):
 			out.Errors = append(out.Errors, fmt.Sprintf("restore point %s not deleted: a VM runs from it (instant recovery)", sid.Short()))

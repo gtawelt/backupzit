@@ -3399,6 +3399,7 @@
   "History retention": "履歴の保持",
   "Runs and audit log": "実行と監査ログ",
   "How long finished runs and audit log entries are kept. Older entries are deleted daily; 0 keeps everything.": "完了した実行と監査ログの項目を保持する期間。古い項目は毎日削除されます。0 はすべてを保持します。",
+  "A run stays listed as long as its restore point is on the storage.": "復元ポイントがストレージに残っている間、その実行は一覧に残ります。",
   "Keep for (days)": "保持日数",
   "Audit entries up to #%d were removed by the history retention; the chain check starts at that anchor.": "#%d までの監査項目は履歴保持により削除されました。チェーン検証はこのアンカーから始まります。",
   "Can each computer be restored when this console is gone? That takes a backup of the whole machine, an access package or a recovery sheet outside the console, and a restore test that succeeded.": "このコンソールが失われても、各コンピューターを復元できますか？それには、マシン全体のバックアップ、コンソールの外に保管されたアクセスパッケージまたは復旧シート、成功した復元テストが必要です。",

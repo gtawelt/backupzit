@@ -3399,6 +3399,7 @@
   "History retention": "Хранение истории",
   "Runs and audit log": "Запуски и журнал аудита",
   "How long finished runs and audit log entries are kept. Older entries are deleted daily; 0 keeps everything.": "Сколько времени хранятся завершённые запуски и записи журнала аудита. Более старые записи удаляются ежедневно; 0 хранит всё.",
+  "A run stays listed as long as its restore point is on the storage.": "Запуск остаётся в списке, пока его точка восстановления находится в хранилище.",
   "Keep for (days)": "Хранить (дней)",
   "Audit entries up to #%d were removed by the history retention; the chain check starts at that anchor.": "Записи аудита до #%d удалены по сроку хранения истории; проверка цепочки начинается с этой привязки.",
   "Can each computer be restored when this console is gone? That takes a backup of the whole machine, an access package or a recovery sheet outside the console, and a restore test that succeeded.": "Можно ли восстановить каждый компьютер, если этой консоли больше нет? Для этого нужны резервная копия всей машины, пакет доступа или лист восстановления вне консоли и успешная проверка восстановления.",

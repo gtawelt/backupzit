@@ -37,7 +37,7 @@ func (s *Server) handleRunKeep(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
-	case run.Kind == api.KindRepoRepair && run.TargetID != nil:
+	case (run.Kind == api.KindRepoRepair || run.Kind == api.KindSnapshotDelete) && run.TargetID != nil:
 		out.Hold = s.store.repoRetentionHold(ctx, *run.TargetID, run.RepoURL)
 	case run.JobID != nil: // the job's own, and for a copy that of its source
 		if err := s.store.db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM jobs j WHERE j.retention_hold
