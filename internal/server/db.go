@@ -74,7 +74,10 @@ func migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	if err := refuseNewerSchema(ctx, pool, names); err != nil {
 		return err
 	}
-	return migrateNames(ctx, pool, names)
+	if err := migrateNames(ctx, pool, names); err != nil {
+		return err
+	}
+	return reconcileFactors(ctx, pool)
 }
 
 // refuseNewerSchema stops an older console from running on a database that a

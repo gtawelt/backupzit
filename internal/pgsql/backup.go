@@ -20,6 +20,7 @@ import (
 	"github.com/max-zit/backupzit/internal/archiver"
 	"github.com/max-zit/backupzit/internal/repo"
 	"github.com/max-zit/backupzit/internal/restorer"
+	"github.com/max-zit/backupzit/internal/stagedir"
 )
 
 // Entries of a PostgreSQL backup besides the single databases.
@@ -55,11 +56,17 @@ func BackupToRepo(ctx context.Context, r *repo.Repository, o BackupOptions) (*re
 	if err != nil {
 		return nil, nil, err
 	}
+	cleanStages(o.Log)
 	stage, err := workDir(fmt.Sprintf("stage-%d", time.Now().UnixNano()))
 	if err != nil {
 		return nil, nil, err
 	}
-	defer os.RemoveAll(stage)
+	done, err := stagedir.Hold(stage)
+	if err != nil {
+		_ = os.RemoveAll(stage)
+		return nil, nil, fmt.Errorf("lock the working folder: %w", err)
+	}
+	defer done()
 	meta := &repo.SQLBackup{Engine: "postgres", Instance: strconv.Itoa(s.Port), Kind: o.Kind}
 	var problems []string
 	var stored []string // spool files to delete once stored
@@ -206,11 +213,12 @@ func BackupToRepo(ctx context.Context, r *repo.Repository, o BackupOptions) (*re
 		if err != nil {
 			return nil, problems, err
 		}
+		used := map[string]bool{}
 		for _, d := range dbs {
 			if len(o.Databases) > 0 && !containsFold(o.Databases, d.Name) {
 				continue
 			}
-			f := filepath.Join(ddir, safeName(d.Name)+".dump")
+			f := filepath.Join(ddir, stageFile(d.Name, used))
 			t0 := time.Now()
 			o.Log("pg_dump", "database", d.Name)
 			if _, err := asPostgres(ctx, s.bin("pg_dump"), "-p", strconv.Itoa(s.Port), "-Fc", "-Z", "0", "-f", f, dbnameArg(d.Name)); err != nil {
@@ -234,7 +242,7 @@ func BackupToRepo(ctx context.Context, r *repo.Repository, o BackupOptions) (*re
 			}
 		}
 	}
-	sn, err := archiver.Run(ctx, r, archiver.Options{Paths: []string{stage}, NoParent: true, Version: o.Version, Tags: o.Tags, SQL: meta, Progress: o.Progress, CompleteOnly: true})
+	sn, err := archiver.Run(ctx, r, archiver.Options{Paths: []string{stage}, Excludes: []string{stagedir.LockName}, NoParent: true, Version: o.Version, Tags: o.Tags, SQL: meta, Progress: o.Progress, CompleteOnly: true})
 	if err != nil {
 		return nil, problems, err
 	}
@@ -438,6 +446,7 @@ func RestoreFromRepo(ctx context.Context, r *repo.Repository, full *repo.Snapsho
 	}
 	// work stays root's: postgres gets only what it must use, once root has
 	// stopped writing there (startRecovered; the dump before pg_restore).
+	cleanStages(o.Log)
 	work, err := workDir("restore-" + time.Now().Format("20060102-150405"))
 	if err != nil {
 		return nil, err
@@ -819,6 +828,18 @@ func containsFold(list []string, s string) bool {
 }
 
 func quoteIdent(s string) string { return `"` + strings.ReplaceAll(s, `"`, `""`) + `"` }
+
+// stageFile is a file name for the dump of db that no other database of this
+// run uses: safeName maps several characters to "_" (0.80, L9).
+func stageFile(db string, used map[string]bool) string {
+	base := safeName(db)
+	name := base + ".dump"
+	for i := 2; used[name]; i++ {
+		name = fmt.Sprintf("%s-%d.dump", base, i)
+	}
+	used[name] = true
+	return name
+}
 
 func safeName(s string) string {
 	return strings.Map(func(r rune) rune {

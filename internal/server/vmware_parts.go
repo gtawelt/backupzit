@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -183,6 +184,11 @@ func (s *Store) queueVMwareParts(ctx context.Context, j Job, repoURL string, tar
 	if err := lockJobRow(ctx, tx, j.ID); err != nil {
 		return 0, err
 	}
+	if trigger == localTrigger {
+		if err := checkLocalLimit(ctx, tx, j, time.Now()); err != nil {
+			return 0, err
+		}
+	}
 	var first int64
 	for i, p := range parts {
 		excludes := p.excludes
@@ -222,10 +228,11 @@ func batchOK(t string) string {
 }
 
 // lastRunSQL is the job's newest backup run (lr: status, finished_at,
-// batch); lastStatusSQL and lastFinishedSQL read a split start as a whole:
+// batch), not a log backup between two full ones: each of those hid that
+// the full backup before it failed (0.82); lastStatusSQL and lastFinishedSQL read a split start as a whole:
 // running while a part runs, failed when a part failed, finished when the
 // last part finished.
-const lastRunSQL = `(SELECT r.status, r.finished_at, r.batch FROM runs r WHERE r.job_id=j.id AND r.kind IN ('backup','image-backup','vm-backup','system-backup','copy','sql-backup','sql-log') ORDER BY r.queued_at DESC, r.id DESC LIMIT 1) lr`
+const lastRunSQL = `(SELECT r.status, r.finished_at, r.batch FROM runs r WHERE r.job_id=j.id AND r.kind IN ('backup','image-backup','vm-backup','system-backup','copy','sql-backup') ORDER BY r.queued_at DESC, r.id DESC LIMIT 1) lr`
 
 const lastStatusSQL = `(SELECT CASE WHEN lr.batch IS NULL THEN lr.status ELSE (SELECT CASE WHEN bool_or(o.status='running') THEN 'running' WHEN bool_or(o.status='queued') THEN 'queued' WHEN bool_or(o.status='failed') THEN 'failed' WHEN bool_or(o.status='cancelled') THEN 'cancelled' WHEN bool_or(o.status='warning') THEN 'warning' ELSE 'success' END FROM runs o WHERE o.batch=lr.batch) END FROM ` + lastRunSQL + `)`
 
@@ -240,6 +247,12 @@ func (s *Server) addPart(ctx context.Context, run *Run, ar *api.Run) error {
 		return fmt.Errorf("the agent on %s (%s) cannot take part in a backup over several proxies yet; update it to %s or newer (Agents page)", a.Hostname, a.Version, agentcap.ProxyParts)
 	}
 	ar.Part = run.Part
+	if run.Kind == api.KindVMBackup {
+		// When unsure the agent takes it as before: other parts exist.
+		if err := s.store.db.QueryRow(ctx, `SELECT NOT EXISTS (SELECT 1 FROM runs o JOIN runs r ON o.batch=r.batch WHERE r.id=$1 AND o.id<>r.id)`, run.ID).Scan(&ar.OnlyPart); err != nil {
+			s.log.Warn("other parts of a split backup", "run", run.ID, "err", err)
+		}
+	}
 	return nil
 }
 
@@ -342,6 +355,12 @@ func (s *Server) handleVMwareProxies(w http.ResponseWriter, r *http.Request, _ s
 			redirectErr(w, r, "/agents#vmware", errors.New("unknown agent"))
 			return
 		}
+		// As for the connection's own proxy: one that is offline would keep
+		// its part of every backup waiting, and with it the whole job.
+		if !a.Online() && !slices.Contains(h.ExtraProxies, aid) && s.store.fourEyes(r.Context()) {
+			redirectFlash(w, r, "/agents#vmware", "err", "Choose an installed agent that is online as the proxy agent.")
+			return
+		}
 		if err := userModeJobErr(a, JobVM); err != nil {
 			redirectErr(w, r, "/agents#vmware", err)
 			return
@@ -413,7 +432,7 @@ func (s *Store) queueCopyParts(ctx context.Context, j Job, trigger, repo string,
 	var first int64
 	for i, part := range parts {
 		spec := runSpec{AgentID: j.AgentID, JobID: &j.ID, Kind: api.KindCopy, Trigger: trigger, RepoURL: repo,
-			TargetID: &targetID, SourceTarget: &srcTargetID, SourceRepoURL: srcRepo, Part: part}
+			TargetID: &targetID, SourceTarget: &srcTargetID, SourceRepoURL: srcRepo, Part: part, SourceKind: JobVM}
 		if i == 0 {
 			first, err = insertRunOnceInTx(ctx, tx, spec, runConflict{JobID: &j.ID, Kinds: []string{api.KindCopy}})
 			if errors.Is(err, pgx.ErrNoRows) {

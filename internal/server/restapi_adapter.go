@@ -59,7 +59,7 @@ func coreTarget(t Target) core.Target {
 	return core.Target{
 		ID: t.ID, Name: t.Name, Kind: t.Kind, URL: t.URL,
 		S3LockDays: t.S3LockDays, Uploads: t.Uploads, Encrypted: t.Encrypted,
-		AgentsOnly: t.AgentsOnly, CreatedAt: t.CreatedAt,
+		AgentsOnly: t.AgentsOnly, WarnBytes: t.WarnBytes, CreatedAt: t.CreatedAt,
 	}
 }
 
@@ -110,7 +110,7 @@ func (b coreBackend) ListRuns(ctx context.Context, f core.RunFilter) ([]core.Run
 }
 
 func (b coreBackend) RestorePoints(ctx context.Context, f core.RestorePointFilter) ([]core.RestorePoint, error) {
-	list, err := b.s.store.restorePoints(ctx, f)
+	list, err := b.s.store.restorePoints(ctx, f, 0)
 	out := make([]core.RestorePoint, len(list))
 	for i, p := range list {
 		out[i] = core.RestorePoint{Run: coreRun(p.Run), TargetID: p.Run.TargetID, Target: p.Target, Size: p.Size, Copy: p.Copy}
@@ -268,6 +268,7 @@ func (s *Server) restapiDeps() restapi.Deps {
 				Restores: rep.Restores, Tests: rep.Tests, TestsFailed: rep.TestsFailed,
 				Suspicious: rep.Suspicious, SuccessRate: rep.SuccessRate,
 				BytesRead: rep.BytesRead, BytesStored: rep.BytesStored,
+				Tag: rep.Tag, Note: rep.NoteIn(languages[0]),
 			}
 			for _, j := range rep.Jobs {
 				out.Jobs = append(out.Jobs, core.JobReport{
@@ -303,6 +304,11 @@ func (s *Server) restapiDeps() restapi.Deps {
 			}
 			return s.store.restoreAgent(ctx, run)
 		},
+		SignInRestore: func(ctx context.Context, runID int64) (bool, error) {
+			run, err := s.store.GetRun(ctx, runID)
+			return err == nil && s.store.isM365Run(ctx, run), err
+		},
+		CheckDestination: s.checkRestoreDestination,
 		CheckConsole: func(r *http.Request, runID int64, paths []string) error {
 			run, err := s.store.GetRun(r.Context(), runID)
 			if err != nil {

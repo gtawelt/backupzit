@@ -7,6 +7,12 @@
 <pre>Authorization: Bearer bzt_...</pre>
 <p>トークンには有効期限を設定でき、所有者または管理者が失効させることができ（<a href="/users">ユーザー</a>）、所有者が無効化されると失効します（所有者を再び有効にしても戻りません）。トークンで行った操作は、トークン名とともに監査ログに記録されます。管理者が新しいパスワードを設定すると、所有者のトークンも失効します。 トークンの作成には、ユーザーの作成と同様に、パスワードまたは 2 要素コードが必要です（シングル サインオンのユーザーは 10 分以内のサインイン）。LDAP とシングル サインオンのユーザーのトークンは 365 日以内に期限切れにする必要があります。シングル サインオンのアカウントは、トークンの使用時に ID プロバイダーで確認されません。 0.62 以降、LDAP ユーザーのトークンは使用時にディレクトリでも確認されます（最大 15 分ごと）。ディレクトリで削除されたアカウント、またはどの BackupZit グループにも属さないアカウントのトークンは停止され、ディレクトリでのロールが下がればトークンも下がります。ディレクトリに接続できない間は、最後の応答が 1 日有効です。</p>
 
+<p><b>FullZit 向けの操作</b> は、ロールの一覧にある限定的な選択肢です。このトークンは閲覧者と同様に読み取り、既存のジョブのバックアップ、復元テスト、データ確認の開始と、ジョブの有効化・無効化だけができます。それ以外はすべて 403 を返します。</p>
+
+<h2 id="fullzit">ワンクリックで FullZit を接続</h2>
+<p>複数の製品を管理する中央コンソール FullZit は、トークンをコピーせずに取得します。FullZit で <b>Connect</b> をクリックし、こちらに管理者としてサインインして <b>許可</b> をクリックします。まだ接続されていない FullZit の場合はアドレスを入力します。これにより、誰かが送ってきたリンクで別の FullZit が接続されることを防ぎます。パスワードまたは 2 要素コードで確認します（シングル サインオンの場合は 5 分以内のサインイン）。許可する操作を選びます: 読み取り、操作の実行（上記のとおり）、ジョブ テンプレートからのジョブ作成。最後の項目は毎回オフになっています。</p>
+<p>アクセスの有効期間は 365 日（LDAP またはシングル サインオンのユーザーが許可した場合は 90 日）で、同じ方法で更新します。許可した管理者が無効化、削除されるか管理者でなくなったとき、別の管理者がそのパスワードをリセットしたとき、または <a href="/settings/fullzit">設定 → FullZit の接続</a> で <b>終了</b> をクリックしたときに終了します。新しいアドレスが接続されると他の管理者にメールが送られ、監査ログにはすべての手順が記録されます。Web アクセスを特定のアドレスに制限している場合は、FullZit のサーバーも含める必要があります。</p>
+
 <h2>エンドポイント</h2>
 <p>すべての応答は JSON です。ベース URL: <code>https://&lt;コンソール&gt;:8443</code>。<i>ポート 8443 はエージェント専用</i>（<a href="/docs/security#web-access">Web コンソールへのアクセス</a>を参照）がオンの場合、API（<code>/api/v1/metrics</code> と <code>openapi.json</code> を含む）は Web ポート（通常 443）でのみ応答します。<i>許可するアドレス</i>を設定している場合はそのアドレスにのみ応答するため、監視ホストもそこに追加してください。</p>
 <table>
@@ -22,7 +28,7 @@
   <tr><td><code>POST /api/v1/jobs/{id}/check</code></td><td>復元オペレーター</td><td>ジョブのバックアップがあるストレージのデータ確認を開始します。保存されたすべてのデータを読み取って検証します。<code>{"run_id": 123}</code> (202)。ジョブにまだバックアップがない場合や、そのストレージの確認がすでに待機中または実行中の場合は 409</td></tr>
   <tr><td><code>GET /api/v1/runs?job=&amp;agent=&amp;status=&amp;limit=</code></td><td>閲覧者</td><td>最近の実行、新しい順: ジョブまたはエージェントの実行を最大 <code>limit</code> 件（既定 100、最大 1000）。<code>status</code> を指定するとその状態の実行だけを返すため、<code>status=failed&amp;limit=20</code> は失敗した実行の新しい 20 件を返します。不明な状態や 1 未満の limit は 400 で拒否されます</td></tr>
   <tr><td><code>GET /api/v1/runs/{id}</code></td><td>閲覧者</td><td>メッセージ、エラー、統計を含む 1 件の実行。<code>category</code> はその <code>kind</code> を <code>backup</code>、<code>restore_test</code>、<code>check</code>、<code>restore</code>、<code>other</code> のいずれかにまとめます</td></tr>
-  <tr><td><code>GET /api/v1/report?period=&amp;from=&amp;to=&amp;agent=&amp;job=</code></td><td>閲覧者</td><td>期間の<a href="/docs/monitoring">レポート</a>: 合計、成功率、ジョブごとの詳細</td></tr>
+  <tr><td><code>GET /api/v1/report?period=&amp;from=&amp;to=&amp;agent=&amp;job=&amp;tag=</code></td><td>閲覧者</td><td>期間の<a href="/docs/monitoring">レポート</a>: 合計、成功率、ジョブごとの詳細</td></tr>
   <tr><td><code>GET /api/v1/targets</code></td><td>閲覧者</td><td>ストレージ先（資格情報を除く）。<code>agents_only</code> はエージェントのみ到達可能なストレージを示します。<code>uploads</code> は同時アップロード数です</td></tr>
   <tr><td><code>GET /api/v1/agents/{id}</code></td><td>閲覧者</td><td>1 つのエージェント</td></tr>
   <tr><td><code>POST /api/v1/agents/{id}/log</code></td><td>バックアップ オペレーター</td><td>エージェントにログを要求します: <code>{"run_id": 124}</code>。エージェントが送信したら次のエンドポイントで読み取ります（エージェント 0.38.0 以降）</td></tr>
@@ -38,7 +44,7 @@
   <tr><td><code>GET /api/v1/calendar?from=&amp;to=&amp;agent=</code></td><td>閲覧者</td><td>日ごとのバックアップジョブとコピージョブ: 実行済みのものと、スケジュールがこれから開始するもの。最大 42 日、日付を指定しない場合は今日から 31 日間</td></tr>
   <tr><td><code>GET /api/v1/openapi.json</code></td><td>トークン不要</td><td>この API の OpenAPI 3 仕様（ツールやクライアント生成用。リポジトリの <code>internal/server/openapi.json</code> にもあります）</td></tr>
 </table>
-<p>期間: <code>today</code>、<code>yesterday</code>、<code>last7</code>、<code>last30</code>、<code>last90</code>、<code>thisweek</code>、<code>lastweek</code>、<code>thismonth</code>、<code>lastmonth</code>、または <code>custom</code> と <code>from=2026-09-01&amp;to=2026-09-30</code>。期間を指定しない場合、レポートは前日が対象です。</p>
+<p>期間: <code>today</code>、<code>yesterday</code>、<code>last7</code>、<code>last30</code>、<code>last90</code>、<code>thisweek</code>、<code>lastweek</code>、<code>thismonth</code>、<code>lastmonth</code>、または <code>custom</code> と <code>from=2026-09-01&amp;to=2026-09-30</code>。期間を指定しない場合、レポートは前日が対象です。<code>tag=</code> はレポートをそのタグを持つエージェントに限定します（<a href="/docs/monitoring#report-tags">タグ別レポート</a>を参照）。タグを持つエージェントがない場合、レポートは空になり、<code>note</code> に理由が入ります。</p>
 <p><b>長い一覧。</b><code>/runs</code>、<code>/restore-points</code>、<code>/audit</code> は最大 <code>limit</code> 件を返します（既定は 100、最大 1000）。続きがある場合は <code>Link</code> ヘッダーが次のページを示します（<code>rel="next"</code>）。このヘッダーがなくなるまで順に呼び出してください。新しい項目が増えてもページはずれません。</p>
 <p>エラーは <code>{"error": "..."}</code> を返し、ステータスは 400（不正なリクエスト）、401（トークンがない、無効、または期限切れ）、403（ロールの権限不足）、404（見つからない）、409（現在は実行できない: ジョブがすでに実行中、エージェントがこの要求には古すぎる、または 4 つの目の承認がオン）、429（そのアドレスからのトークンの失敗が多すぎる。ブロックが終わるまで待つ）、500（内部エラー。コンソールのログを参照）です。各エラーには固定の <code>code</code> もあります。テキストは変わることがあります。ヘッダー <code>Accept: application/problem+json</code> を付けると、エラーは RFC 9457 の標準形式で返ります。</p>
 
@@ -92,6 +98,7 @@ if (-not $s.ok) { Write-Warning "BackupZit needs attention: $($s.failed_24h) fai
   <tr><td><code>backupzit_job_rpo_met</code></td><td>同上、<code>rpo_hours</code></td><td>RPO 内なら 1、未達成なら 0（RPO のあるジョブ）</td></tr>
   <tr><td><code>backupzit_storage_used_bytes</code></td><td><code>target_id</code>、<code>target</code></td><td>リポジトリが使用している容量</td></tr>
   <tr><td><code>backupzit_storage_free_bytes</code></td><td><code>target_id</code>、<code>target</code></td><td>空き容量（ストレージが報告する場合）</td></tr>
+  <tr><td><code>backupzit_storage_warn_bytes</code></td><td><code>target_id</code>、<code>target</code></td><td>警告サイズ（設定されている場合）</td></tr>
 </table>
 <p>たとえば <code>time() - backupzit_job_last_success_timestamp_seconds &gt; 2*86400</code>（2 日間正常なバックアップがない）のときに通知します。ラベル <code>agent</code> は、<code>backupzit_agent_online</code> と <code>backupzit_agent_last_seen_timestamp_seconds</code> ではコンピューターが報告するホスト名、ジョブのメトリクスではエージェントの<i>コンソールに表示する名前</i>（設定されていない場合はホスト名）です。</p>
 {{template "docpager" .}}

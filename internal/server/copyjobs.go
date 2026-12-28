@@ -53,7 +53,8 @@ func (s *Store) queueCopy(ctx context.Context, j Job, a Agent, dst Target, trigg
 	}
 	id, err := insertRunOnceInTx(ctx, tx,
 		runSpec{AgentID: j.AgentID, JobID: &j.ID, Kind: api.KindCopy, Trigger: trigger,
-			RepoURL: repoURL(dst, da), TargetID: &dst.ID, SourceTarget: &st.ID, SourceRepoURL: repoURL(st, da)},
+			RepoURL: repoURL(dst, da), TargetID: &dst.ID, SourceTarget: &st.ID, SourceRepoURL: repoURL(st, da),
+			SourceKind: src.Kind, SourceRef: s.copySourceRef(ctx, src)},
 		runConflict{JobID: &j.ID, Kinds: []string{api.KindCopy}})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, ErrRunActive
@@ -107,9 +108,11 @@ func (s *Store) QueueCopiesAfter(ctx context.Context, jobID int64) ([]int64, err
 	for _, id := range ids {
 		rid, err := s.QueueBackup(ctx, id, "after-backup")
 		if errors.Is(err, ErrRunActive) {
+			s.noteStuckFollower(ctx, id)
 			continue
 		}
 		if err != nil {
+			s.noteFollowerMiss(ctx, id, missQueue)
 			errs = append(errs, fmt.Errorf("copy job %d: %w", id, err))
 			continue
 		}
@@ -213,33 +216,22 @@ func (s *Store) copySourceJob(ctx context.Context, run Run) (Job, bool) {
 
 // copyOfFiles reports whether a copy run copied file backups (not images).
 func (s *Store) copyOfFiles(ctx context.Context, run Run) bool {
-	src, ok := s.copySourceJob(ctx, run)
-	return ok && (src.Kind == JobFiles || src.Kind == JobNAS || src.Kind == JobM365)
+	if run.Kind != api.KindCopy {
+		return false
+	}
+	k := s.sourceKind(ctx, run)
+	return k == JobFiles || k == JobNAS || k == JobM365
 }
 
 // copyOfSystem reports whether a copy run copied Linux system backups
 // (#167): the copies hold the files and the disk layout like the
-// originals, so they are browsed and restored like them. Agents 0.75 and
-// newer report the layout of the copy, which tells it when the jobs are
-// gone. While the copy job is there, only the source job's kind counts: a
-// copy of a VM or image job is never taken for a system copy because its
-// agent reports a layout.
+// originals, so they are browsed and restored like them. The kind
+// of the copied job counts: a copy of a VM or image job is never taken for
+// a system copy because its agent reports a layout. Only for a copy made
+// before 0.81 whose jobs are gone the layout decides (agents 0.75 and newer
+// report it, see sourceKind).
 func (s *Store) copyOfSystem(ctx context.Context, run Run) bool {
-	if run.Kind != api.KindCopy {
-		return false
-	}
-	if run.JobID != nil {
-		if _, err := s.GetJob(ctx, *run.JobID); !errors.Is(err, ErrNotFound) {
-			src, ok := s.copySourceJob(ctx, run)
-			return ok && src.Kind == JobSystem
-		}
-	}
-	// The jobs are gone: the agent's report is all there is, and a copy
-	// that lists guests is a VM copy. Image copies report no details and
-	// cannot be told apart once the jobs are gone; one that claims a layout
-	// still fails the restore, which reads the layout from the copied
-	// backup itself.
-	return sysDetails(run) != nil && vmDetails(run) == nil
+	return run.Kind == api.KindCopy && s.sourceKind(ctx, run) == JobSystem
 }
 
 // runSystem is the disk layout of a system backup run, or of a copy of
@@ -309,7 +301,20 @@ func (s *Store) setCopyAgent(ctx context.Context, j *Job, src Job) error {
 	if id < 0 {
 		return errors.New("unknown agent that copies")
 	}
+	// With four-eyes approval, not a change that quietly stops the copies
+	// (a new job has none yet).
+	offline := func(a Agent) error {
+		if j.ID != 0 && j.AgentID != a.ID && !a.Online() && s.fourEyes(ctx) {
+			return errors.New("the agent that copies is offline; with four-eyes approval choose one that is online")
+		}
+		return nil
+	}
 	if id == 0 || id == src.AgentID {
+		if a, err := s.GetAgent(ctx, src.AgentID); err == nil {
+			if err := offline(a); err != nil {
+				return err
+			}
+		}
 		j.Options.CopyAgentID = 0 // the source job's agent, also when it changes
 		j.AgentID = src.AgentID
 		return nil
@@ -320,6 +325,9 @@ func (s *Store) setCopyAgent(ctx context.Context, j *Job, src Job) error {
 	}
 	if a.Recovery {
 		return errors.New("a recovery system cannot copy backups: choose an installed agent")
+	}
+	if err := offline(a); err != nil {
+		return err
 	}
 	st, err := s.GetTarget(ctx, src.TargetID)
 	if err != nil {

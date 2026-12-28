@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"path"
 	"strings"
 	"syscall"
 
@@ -60,6 +61,25 @@ func existingSources(paths []string) (exist, missing []string) {
 	return exist, missing
 }
 
+// kernelSources takes the sources below /proc and /sys out on Linux: there
+// is nothing of the machine's own to back up, and /proc/<n>/root is every
+// file of the system once more, past the exclusions by path (0.80 S7).
+// /proc and /sys themselves are stored as empty folders by the archiver.
+func kernelSources(paths []string, goos string) (keep, kernel []string) {
+	if goos != "linux" {
+		return paths, nil
+	}
+	for _, p := range paths {
+		c := path.Clean(p)
+		if strings.HasPrefix(c, "/proc/") || strings.HasPrefix(c, "/sys/") {
+			kernel = append(kernel, p)
+			continue
+		}
+		keep = append(keep, p)
+	}
+	return keep, kernel
+}
+
 // sourceMissing tells whether an error of Lstat means the path is not there.
 func sourceMissing(err error) bool {
 	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) || driveMissing(err)
@@ -77,14 +97,8 @@ func (a *Agent) retentionDropsSources(ctx context.Context, r *repo.Repository, r
 	if err != nil {
 		return true
 	}
-	var mine []*repo.Snapshot
-	own := ownFilter(run)
-	for _, sn := range sns {
-		if own(sn) {
-			mine = append(mine, sn)
-		}
-	}
-	remove, _, _ := retentionPlan(mine, run)
+	mine, others := splitParts(sns, run)
+	remove, _, _ := retentionPlan(mine, run, others...)
 	for _, sn := range remove {
 		for _, p := range sn.Paths {
 			for _, s := range skipped {

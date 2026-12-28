@@ -845,6 +845,7 @@ func TestNotifications(t *testing.T) {
 	}
 
 	// Daily report: once at 08:xx, not again the same day.
+	e.pool.Exec(ctx, `UPDATE runs SET finished_at=$1`, time.Date(2026, 10, 2, 7, 0, 0, 0, time.Local))
 	n.Pass(ctx, time.Date(2026, 10, 2, 8, 0, 0, 0, time.Local))
 	n.Pass(ctx, time.Date(2026, 10, 2, 8, 30, 0, 0, time.Local))
 	msgs = smtpSrv.Messages()
@@ -1117,6 +1118,14 @@ func newClient(t *testing.T, e *env) *client {
 
 func (c *client) do(method, p string, form url.Values) (int, string, string) {
 	c.t.Helper()
+	if method == "POST" && strings.HasPrefix(p, "/approvals/") && strings.HasSuffix(p, "/approve") && form.Get("reauth_password") == "" && form.Get("reauth_code") == "" && !form.Has("unconfirmed") {
+		// The approver confirms, as the page asks.
+		f := url.Values{"reauth_password": {c.pw}}
+		for k, v := range form {
+			f[k] = v
+		}
+		form = f
+	}
 	var body io.Reader
 	if form != nil {
 		body = strings.NewReader(form.Encode())
@@ -1444,10 +1453,10 @@ func TestTwoFactor(t *testing.T) {
 		t.Fatal("setup page lacks secret or QR code")
 	}
 	secret := strings.ReplaceAll(m[1], " ", "")
-	if _, loc, _ := ana.do("POST", "/account/2fa/enable", url.Values{"code": {"000000"}, "password": {"correct-horse-9"}}); !strings.Contains(loc, "err=") {
+	if _, _, b := ana.do("POST", "/account/2fa/enable", url.Values{"setup": {setupOf(page)}, "code": {"000000"}, "password": {"correct-horse-9"}}); !strings.Contains(b, "code does not match") || !strings.Contains(b, m[1]) {
 		t.Error("wrong code enabled 2FA")
 	}
-	code, _, body := ana.do("POST", "/account/2fa/enable", url.Values{"code": {server.TOTPCodeForTest(secret, now)}, "password": {"correct-horse-9"}})
+	code, _, body := ana.do("POST", "/account/2fa/enable", url.Values{"setup": {setupOf(page)}, "code": {server.TOTPCodeForTest(secret, now)}, "password": {"correct-horse-9"}})
 	recovery := regexp.MustCompile(`<li class="mono">([A-Z2-7]{4}(?:-[A-Z2-7]{4}){3})</li>`).FindAllStringSubmatch(body, -1)
 	if code != 200 || len(recovery) != 10 {
 		t.Fatalf("enable: %d, %d recovery codes", code, len(recovery))
@@ -1680,7 +1689,22 @@ func TestRansomwareDetection(t *testing.T) {
 	if _, _, body := admin.do("GET", "/", nil); !strings.Contains(body, "suspicious backups to review") {
 		t.Error("dashboard lacks suspicious count")
 	}
-	if _, loc, _ := admin.do("POST", fmt.Sprintf("/jobs/%d/release-hold", jobID), url.Values{}); !strings.Contains(loc, "msg=") {
+	// L2: like shortening the retention, only with the password.
+	_, _, body := admin.do("GET", fmt.Sprintf("/jobs/%d", jobID), nil)
+	if !strings.Contains(body, "Reviewed — resume retention") || !strings.Contains(body, `name="reauth_password"`) {
+		t.Error("job page: no form with the password to resume retention")
+	}
+	reviewed := regexp.MustCompile(`name="reviewed" value="([^"]*)"`).FindStringSubmatch(body)
+	if reviewed == nil {
+		t.Fatal("the form does not name the suspicious backups")
+	}
+	if _, loc, _ := admin.do("POST", fmt.Sprintf("/jobs/%d/release-hold", jobID), url.Values{"reviewed": {reviewed[1]}}); !strings.Contains(loc, "err=") {
+		t.Errorf("released without the password: %s", loc)
+	}
+	if j, _ := e.store.GetJob(ctx, jobID); !j.RetentionHold {
+		t.Error("retention resumed without the password")
+	}
+	if _, loc, _ := admin.do("POST", fmt.Sprintf("/jobs/%d/release-hold", jobID), url.Values{"reauth_password": {"admin-pass-123"}, "reviewed": {reviewed[1]}}); !strings.Contains(loc, "msg=") {
 		t.Fatalf("release: %s", loc)
 	}
 	if j, _ := e.store.GetJob(ctx, jobID); j.RetentionHold {

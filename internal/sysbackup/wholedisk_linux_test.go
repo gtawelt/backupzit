@@ -42,7 +42,7 @@ func TestCaptureWholeDisks(t *testing.T) {
 		t.Fatal(err)
 	}
 	lay := &repo.SystemLayout{}
-	if _, err := captureDisks(context.Background(), nil, lay, devs); err != nil {
+	if _, _, err := captureDisks(context.Background(), nil, lay, devs); err != nil {
 		t.Fatal(err)
 	}
 	var names []string
@@ -81,7 +81,7 @@ func TestCaptureRootOnUnsupportedDisk(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := captureDisks(context.Background(), nil, &repo.SystemLayout{}, devs); err == nil || !strings.Contains(err.Error(), "atari") {
+	if _, _, err := captureDisks(context.Background(), nil, &repo.SystemLayout{}, devs); err == nil || !strings.Contains(err.Error(), "atari") {
 		t.Errorf("err = %v, want the unsupported table", err)
 	}
 }

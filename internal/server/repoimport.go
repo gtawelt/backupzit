@@ -489,7 +489,8 @@ func (s *Store) importRepo(ctx context.Context, t Target, base, dir string, sns 
 
 // insertImportedRuns records the backups found on storage that add says
 // to add as runs of agentID (trigger imported) in the folder at url on
-// target targetID. Job names come from all of sns.
+// target targetID. Job names come from all of sns. The runs are history: no
+// notice goes out for them (C5).
 func insertImportedRuns(ctx context.Context, tx pgx.Tx, agentID, targetID int64, url string, sns []*repo.Snapshot, add func(*repo.Snapshot) bool) (added int, err error) {
 	if err := passJobTags(ctx, tx, sns); err != nil {
 		return 0, err
@@ -500,6 +501,7 @@ func insertImportedRuns(ctx context.Context, tx pgx.Tx, agentID, targetID int64,
 				continue
 			}
 			kind, details, msg := importedRun(sn)
+			srcKind, srcRef := importedSource(sn)
 			stats, _ := json.Marshal(sn.Stats)
 			status := api.StatusSuccess
 			if len(sn.Stats.Errors) > 0 {
@@ -520,7 +522,8 @@ func insertImportedRuns(ctx context.Context, tx pgx.Tx, agentID, targetID int64,
 			if err := insertImportedRun(ctx, tx, importedRunRow{AgentID: agentID, TargetID: targetID,
 				JobName: g.name, Kind: kind, Status: status, RepoURL: url, Paths: paths, SnapshotID: sn.ID.String(),
 				At: sn.Time, FinishedAt: sn.Time.Add(sn.Stats.Duration), Stats: stats, Details: det,
-				Errors: errs, Message: msg}); err != nil {
+				Errors: errs, Message: msg, SourceKind: srcKind, SourceRef: srcRef,
+				JobRef: highestJobTag([]*repo.Snapshot{sn})}); err != nil {
 				return 0, err
 			}
 			added++
@@ -598,8 +601,9 @@ func (s *Store) importedSnapshots(ctx context.Context, targetID int64, loc strin
 }
 
 // addForeign names the imported backups in the run's repository (and, for
-// a copy, in its source) to the agent: never the job's own (G3).
-func (s *Server) addForeign(ctx context.Context, run *Run, ar *api.Run) {
+// a copy, in its source) to the agent: never the job's own (G3). With an
+// error some are not named: retention could take them for the job's own.
+func (s *Server) addForeign(ctx context.Context, run *Run, ar *api.Run) (failed error) {
 	type place struct {
 		target *int64
 		url    string
@@ -618,6 +622,7 @@ func (s *Server) addForeign(ctx context.Context, run *Run, ar *api.Run) {
 		ids, err := s.store.importedSnapshots(ctx, *p.target, p.url, limit+1)
 		if err != nil {
 			s.log.Warn("list imported backups", "run", run.ID, "err", err)
+			failed = err
 			continue
 		}
 		if len(ids) > limit {
@@ -635,6 +640,7 @@ func (s *Server) addForeign(ctx context.Context, run *Run, ar *api.Run) {
 			}
 		}
 	}
+	return failed
 }
 
 // errImportRunning: a backup into the folder is running; the backup it

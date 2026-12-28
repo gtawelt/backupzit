@@ -63,6 +63,8 @@ type Server struct {
 	// apiJobsMu: one job from a template at a time through the API, so the
 	// daily limit and the Idempotency-Key hold (jobtemplates.go).
 	apiJobsMu sync.Mutex
+	// connectWrong counts wrong codes of FullZit connections (connect.go).
+	connectWrong connectLimiter
 	// ldapTokens caches the directory checks of API tokens (B8).
 	ldapTokens ldapTokenCache
 	seen       seenURL // the address users open the console with (ConsoleURL)
@@ -124,6 +126,11 @@ type Server struct {
 	live liveProgress
 	// relay holds the storage reads waiting for agents (relay.go, #63).
 	relay relayHub
+	// keyQuestions are the open challenges to security keys (factors.go).
+	keyQuestions keyChallenges
+	// retentionSkips says why a run was handed out without its retention
+	// (run ID → text, see skipRetention).
+	retentionSkips sync.Map
 	// clocks is how far the agents' clocks are off.
 	clocks    clockTracker
 	sessCache sessionCache
@@ -178,6 +185,7 @@ var funcs = template.FuncMap{
 	"canDecide": canDecide,
 	"ts":        func(t any) string { return tsText(languages[0], t) },
 	"bytes":     humanBytes,
+	"twice":     func(n uint64) uint64 { return 2 * n },
 	"ratio":     compressionRatio,
 	"saved":     dedupSaved,
 	"signedbytes": func(f float64) string {
@@ -465,6 +473,7 @@ func (s *Server) handler(main bool) http.Handler {
 	mux.HandleFunc("POST /lang", s.handleLanguage)
 	mux.HandleFunc("GET /login/2fa", s.handleLogin2FA)
 	mux.HandleFunc("POST /login/2fa", s.handleLogin2FA)
+	mux.HandleFunc("POST /login/2fa/key/start", s.handleLoginKeyStart)
 	mux.HandleFunc("GET /login/sso", s.handleSSOStart)
 	mux.HandleFunc("GET /login/sso/callback", s.handleOIDCCallback)
 	mux.HandleFunc("POST /login/sso/acs", s.handleSAMLACS)
@@ -514,6 +523,7 @@ func (s *Server) handler(main bool) http.Handler {
 	mux.HandleFunc("GET /targets/{id}/access", s.ui(PermStorage, s.handleTargetAccessPage))
 	mux.HandleFunc("POST /targets/{id}/access", s.ui(PermStorage, s.handleTargetAccess))
 	mux.HandleFunc("POST /targets/{id}/uploads", s.ui(PermStorage, s.handleTargetUploads))
+	mux.HandleFunc("POST /targets/{id}/warn-size", s.ui(PermStorage, s.handleTargetWarnSize))
 	mux.HandleFunc("POST /targets/{id}/agents-only", s.ui(PermStorage, s.handleTargetAgentsOnly))
 	mux.HandleFunc("GET /targets/{id}/backups", s.ui(PermView, s.handleTargetBackups))
 	mux.HandleFunc("POST /targets/{id}/backups/delete", s.ui(PermStorage, s.handleTargetBackupsDelete))
@@ -555,6 +565,7 @@ func (s *Server) handler(main bool) http.Handler {
 	mux.HandleFunc("POST /runs/{id}/m365-ignore", s.ui(PermJobs, s.handleM365Ignore))
 	mux.HandleFunc("POST /jobs/{id}/m365-ignore-remove", s.ui(PermJobs, s.handleM365IgnoreRemove))
 	mux.HandleFunc("POST /jobs/{id}/release-hold", s.ui(PermJobs, s.handleJobReleaseHold))
+	mux.HandleFunc("POST /jobs/{id}/volume-reset", s.ui(PermJobs, s.handleJobVolumeReset))
 	mux.HandleFunc("POST /jobs/{id}/enable", s.ui(PermJobs, s.handleJobEnable(true)))
 	mux.HandleFunc("POST /jobs/{id}/disable", s.ui(PermJobs, s.handleJobEnable(false)))
 	mux.HandleFunc("POST /jobs/{id}/delete", s.ui(PermJobs, s.handleJobDelete))
@@ -572,6 +583,7 @@ func (s *Server) handler(main bool) http.Handler {
 	mux.HandleFunc("GET /runs/{id}/files", s.ui(PermRestore, s.handleFileBrowse))
 	mux.HandleFunc("POST /runs/{id}/files-download", s.ui(PermRestore, s.handleFileDownload))
 	mux.HandleFunc("POST /runs/{id}/files-pick-restore", s.ui(PermRestore, s.handleFilePickRestore))
+	mux.HandleFunc("POST /runs/{id}/files-m365-restore", s.ui(PermRestore, s.handleM365Restore))
 	mux.HandleFunc("POST /runs/{id}/instant", s.ui(PermRestore, s.handleInstantEnd))
 	mux.HandleFunc("GET /runs/{id}/browse", s.ui(PermRestore, s.handleBrowse))
 	mux.HandleFunc("POST /runs/{id}/files-restore", s.ui(PermRestore, s.handleFilesRestore))
@@ -609,8 +621,18 @@ func (s *Server) handler(main bool) http.Handler {
 	mux.HandleFunc("POST /account/2fa/enable", s.ui("", s.handleAccount2FAEnable))
 	mux.HandleFunc("POST /account/2fa/codes", s.ui("", s.handleAccount2FACodes))
 	mux.HandleFunc("POST /account/2fa/disable", s.ui("", s.handleAccount2FADisable))
+	mux.HandleFunc("GET /account/2fa/app", s.ui("", s.handleFactorAppAdd))
+	mux.HandleFunc("POST /account/2fa/app", s.ui("", s.handleFactorAppAdd))
+	mux.HandleFunc("POST /account/2fa/key/start", s.ui("", s.handleFactorKeyStart))
+	mux.HandleFunc("POST /account/2fa/key", s.ui("", s.handleFactorKeyAdd))
+	mux.HandleFunc("POST /account/2fa/factors/{id}/rename", s.ui("", s.handleFactorRename))
+	mux.HandleFunc("POST /account/2fa/factors/{id}/remove", s.ui("", s.handleFactorRemove))
 	mux.HandleFunc("POST /users/{id}/2fa-reset", s.ui(PermUsers, s.handleUser2FAReset))
 	mux.HandleFunc("GET /recovery", s.ui(PermView, s.handleRecovery))
+	// CONNECT v1: FullZit gets its tokens by one click (connect.go).
+	mux.HandleFunc("GET /connect", s.handleConnect)
+	mux.HandleFunc("POST /connect", s.ui(PermUsers, s.handleConnectDecision))
+	mux.HandleFunc("POST /settings/fullzit/{id}/end", s.ui(PermSettings, s.handleConnectionEnd))
 	mux.HandleFunc("GET /settings", s.ui(PermSettings, s.handleSettings))
 	mux.HandleFunc("GET /settings/{tab}", s.ui(PermSettings, s.handleSettings))
 	mux.HandleFunc("GET /settings/diagnostics/bundle", s.ui(PermSettings, s.handleDiagnosticsBundle))
@@ -678,7 +700,7 @@ func bodyLimit(r *http.Request) int64 {
 		return maxUploadBody
 	case p == "/login/sso/acs":
 		return maxSAMLBody
-	case p == "/login" || p == "/login/2fa" || p == "/lang":
+	case p == "/login" || p == "/login/2fa" || p == "/login/2fa/key/start" || p == "/lang" || p == "/connect" || p == "/api/v1/connect/token":
 		return maxLoginBody
 	}
 	return maxFormBody
@@ -723,6 +745,8 @@ type pageData struct {
 	Error   string
 	Version string
 	Data    any
+	// Head is more for <head> (the page that opens itself again, connect.go).
+	Head template.HTML
 	// Me is the signed-in user (set by render).
 	Me *User
 	// FourEyes and Approvals (pending requests) are set by render.
@@ -1037,7 +1061,7 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request, user st
 	runType, showUpdates, runFilter := dashboardRunFilter(r.URL.Query())
 	spawn(func() { runs, runErr = s.store.ListRuns(ctx, runFilter) })
 	spawn(func() { instant, _ = s.store.RunningInstantVMs(ctx) })
-	spawn(func() { att = s.attention(ctx, now, lang) })
+	spawn(func() { att = visibleAttention(s.attention(ctx, now, lang), currentUser(r)) })
 	spawn(func() { prot = s.protection(ctx, now) })
 	spawn(func() { rpo = s.rpoSummary(ctx, now) })
 	wg.Wait()
@@ -1068,6 +1092,7 @@ type enrollInfo struct {
 	Expires     time.Time
 	ServerURL   string
 	Fingerprint string
+	Scripts     installScripts
 }
 
 func (s *Server) agentsPage(w http.ResponseWriter, r *http.Request, user string, enroll *enrollInfo) {
@@ -1133,8 +1158,15 @@ func (s *Server) handleAgentToken(w http.ResponseWriter, r *http.Request, user s
 		return
 	}
 	pub := s.publicURL(r)
-	s.agentsPage(w, r, user, &enrollInfo{Token: tok, Expires: exp, ServerURL: pub, Fingerprint: s.CertFingerprint,
-		Code: api.EncodeEnrollCode(pub, tok, s.CertFingerprint)})
+	code := api.EncodeEnrollCode(pub, tok, s.CertFingerprint)
+	var scripts installScripts
+	if pub != "" { // without the console's address they could download nothing
+		if scripts, err = s.installScripts(r.Context(), tok, code, pub); err != nil {
+			s.serverError(w, err)
+			return
+		}
+	}
+	s.agentsPage(w, r, user, &enrollInfo{Token: tok, Expires: exp, ServerURL: pub, Fingerprint: s.CertFingerprint, Code: code, Scripts: scripts})
 }
 
 func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request, _ string) {
@@ -1209,6 +1241,11 @@ func (s *Server) handleTargetCreate(w http.ResponseWriter, r *http.Request, _ st
 				return
 			}
 		}
+	}
+	var err error
+	if t.WarnBytes, err = parseWarnSize(r.FormValue("warn_size"), r.FormValue("warn_unit")); err != nil {
+		redirectErr(w, r, "/targets", err)
+		return
 	}
 	if t.Kind == "usb" {
 		u, err := usbLocation(r.FormValue("usb_label"), r.FormValue("usb_path"))
@@ -1531,6 +1568,23 @@ func (s *Server) handleJob(w http.ResponseWriter, r *http.Request, user string) 
 	data := map[string]any{"Job": j, "Runs": s.withProgress(r.Context(), runs), "Coverage": s.coverageMap(r.Context())[j.ID], "Protected": nil, "ProtectedSQL": nil, "ProtectedRun": nil,
 		"Replicas": s.jobReplicas(r.Context(), j), "Active": activeRuns(runs), "RPO": rpoState(j, s.coverageMap(r.Context())[j.ID], time.Now()), "AfterJob": s.afterJob(r.Context(), j),
 		"AfterJobGone": s.afterJobGone(r.Context(), j), "ChainedJobs": s.store.chainedAfterEnabled(r.Context(), j.ID), "MoreRuns": moreRuns}
+	if j.RetentionHold {
+		// The form names what the page showed (C2).
+		runs, err := unreviewedRuns(r.Context(), s.store.db, j.ID)
+		if err != nil {
+			s.serverError(w, err)
+			return
+		}
+		data["Unreviewed"] = runs
+		if data["VolumeFlagged"], err = s.store.volumeFlagged(r.Context(), runs); err != nil {
+			s.serverError(w, err)
+			return
+		}
+	}
+	if data["AcceptedVolume"], err = s.store.acceptedVolume(r.Context(), j.ID); err != nil {
+		s.serverError(w, err)
+		return
+	}
 	if v := s.jobDiskOf(r.Context(), j); v != nil {
 		data["JobDisk"] = v // #113
 	}
@@ -1736,7 +1790,7 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request, user string) 
 		} else if run.Kind == api.KindCopy {
 			copyStats = &CopyRunStats{}
 			_ = json.Unmarshal(run.Stats, copyStats)
-		} else if run.Kind == api.KindRestore || run.Kind == api.KindImageFileRestore {
+		} else if run.Kind == api.KindRestore || run.Kind == api.KindImageFileRestore || run.Kind == api.KindM365Restore {
 			restoreStats = &restorer.Stats{}
 			_ = json.Unmarshal(run.Stats, restoreStats)
 		}
@@ -1753,6 +1807,13 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request, user string) 
 		"DeletePoint": deletablePoint(run), "Recover": s.recoverOffer(r.Context(), run), "RecoverRun": s.recoverRunData(r.Context(), run),
 		"M365Errors": s.m365ErrorLines(r.Context(), run), "Diagnosis": runDiagnosis(run)} {
 		data[k] = v
+	}
+	if run.Kind == api.KindM365Restore {
+		data["M365Restore"], data["M365Restored"] = m365RestoreOptions(run), m365RestoreDetails(run)
+		// The code for the sign-in is for those who may restore only.
+		if me := currentUser(r); me.Can(string(PermRestore)) {
+			data["M365SignIn"] = s.m365SignIn(run)
+		}
 	}
 	// Deleted on immutable storage: hidden there until its lock ends (B2).
 	if run.Expired {
@@ -1805,6 +1866,7 @@ func (s *Server) restoreFormData(ctx context.Context, run Run) (map[string]any, 
 		"SQL": sqlDetails(run), "SQLPoints": s.store.sqlRestorePoints(ctx, run), "WindowsAgents": sqlRestoreAgents(agents, sqlDetails(run)),
 		"SQLInstance": s.store.jobSQLInstance(ctx, run), "SelectedDB": "", "SQLRestore": sqlRestoreOptions(run),
 		"M365": s.store.isM365Run(ctx, run), "Containers": containerFiles(run), "RestoreAgent": s.store.restoreAgent(ctx, run),
+		"OriginalNote": s.store.originalNote(ctx, run), "CopyUnclear": s.store.copyUnclear(ctx, run),
 		"Cross": s.crossRestoreFormData(ctx, vm, agents),
 	}, nil
 }
@@ -1815,6 +1877,12 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request, _ string)
 	// The restore wizard returns to its own page on errors.
 	if b := r.FormValue("back"); strings.HasPrefix(b, "/restore?") {
 		back = b
+	}
+	if k := r.FormValue("kind"); k != "vm" && k != "vm-cross" && k != "system" { // system: handleSystemRestore, for the agent it finds
+		if err := s.checkRestoreDestination(r, id, formID(r, "agent_id")); err != nil {
+			redirectErr(w, r, back, err)
+			return
+		}
 	}
 	if r.FormValue("kind") == "sql" {
 		s.handleSQLRestore(w, r, id, back)
@@ -1872,7 +1940,7 @@ func Shutdown(srv *http.Server) {
 
 // kindTitleEN names a run kind for people (English).
 func kindTitleEN(k string) string {
-	return map[string]string{"backup": "Backup", "restore": "Restore", "image-backup": "Image backup", "image-restore": "Image restore", "image-file-restore": "File restore from image", "copy": "Backup copy", "verify": "Restore test", "vm-backup": "VM backup", "vm-restore": "VM restore", "agent-update": "Agent update", "agent-log": "Agent log", "agent-uninstall": "Agent uninstall", "repo-check": "Data check", "repo-repair": "Data repair", "repo-scan": "Find backups", "target-test": "Connection test", "system-backup": "System backup", "system-restore": "System restore", "vm-file-restore": "File restore from VM", "vm-instant": "Instant VM recovery", "vm-instant-finish": "Instant recovery finish", "vm-instant-discard": "Instant recovery discard", "vm-replica": "Replication", "vm-replica-start": "Replica start", "sql-backup": "Database backup", "sql-log": "Database log backup", "sql-restore": "Database restore", "leftover-cleanup": "Leftover clean-up", "snapshot-delete": "Delete restore points", "recover": "Recovery of an interrupted backup"}[k]
+	return map[string]string{"m365-restore": "Restore into Microsoft 365", "backup": "Backup", "restore": "Restore", "image-backup": "Image backup", "image-restore": "Image restore", "image-file-restore": "File restore from image", "copy": "Backup copy", "verify": "Restore test", "vm-backup": "VM backup", "vm-restore": "VM restore", "agent-update": "Agent update", "agent-log": "Agent log", "agent-uninstall": "Agent uninstall", "repo-check": "Data check", "repo-repair": "Data repair", "repo-scan": "Find backups", "target-test": "Connection test", "system-backup": "System backup", "system-restore": "System restore", "vm-file-restore": "File restore from VM", "vm-instant": "Instant VM recovery", "vm-instant-finish": "Instant recovery finish", "vm-instant-discard": "Instant recovery discard", "vm-replica": "Replication", "vm-replica-start": "Replica start", "sql-backup": "Database backup", "sql-log": "Database log backup", "sql-restore": "Database restore", "leftover-cleanup": "Leftover clean-up", "snapshot-delete": "Delete restore points", "recover": "Recovery of an interrupted backup"}[k]
 }
 
 // twoFactorExempt: the pages a user without two-factor authentication may

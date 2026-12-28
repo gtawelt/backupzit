@@ -9,6 +9,7 @@ import (
 func (o *Options) ClearM365() {
 	o.M365Tenant, o.M365Client, o.M365Secret, o.M365NoMail, o.M365NoOneDrive = "", "", "", false, false
 	o.M365Calendar, o.M365SharePoint, o.M365Sites = false, false, nil
+	o.M365ExcludeUsers, o.M365ExcludeSites, o.M365ExcludeOneDrive = nil, nil, nil
 }
 
 // M365Items lists what a Microsoft 365 job backs up (texts to translate).

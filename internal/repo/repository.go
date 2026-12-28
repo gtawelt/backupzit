@@ -49,6 +49,10 @@ type Config struct {
 	ChunkerPolynomial string    `json:"chunker_polynomial,omitempty"`
 	PackSize          int       `json:"pack_size"`
 	Encryption        string    `json:"encryption,omitempty"`
+	// KeyFile is the key file of the creator (0.81, see initrace.go): it is
+	// tried first. ReplaceKey may have replaced it since; versions before
+	// ignore it.
+	KeyFile string `json:"key_file,omitempty"`
 }
 
 // ErrNotInitialized means no config exists at the location.
@@ -67,13 +71,19 @@ func (e unreadable) Unwrap() []error { return []error{e.error, ErrUnreadable} }
 
 // Repository stores deduplicated, compressed blobs in pack files.
 type Repository struct {
+	largeIndex sync.Mutex // loadIndexFile
+
 	snapMu    sync.Mutex
 	snapCache map[string]cachedSnapshotFile
 	snapBytes int
-	be        backend.Backend
-	cfg       Config
-	pol       chunker.Pol
-	idx       *Index
+	// snapSeen are the snapshot files seen or written so far, snapRemoved
+	// that this value removed some (snaplisting.go).
+	snapSeen    map[string]bool
+	snapRemoved bool
+	be          backend.Backend
+	cfg         Config
+	pol         chunker.Pol
+	idx         *Index
 	// indexFiles are the index files in idx (refreshIndex loads only those
 	// written since, or everything again when one is gone: a prune).
 	indexMu    sync.Mutex
@@ -166,6 +176,10 @@ type Repository struct {
 
 	// trees caches folder lists read along with others (treecache.go).
 	trees treeCache
+
+	// movesMu guards moves; held while a changed index is loaded again.
+	movesMu sync.Mutex
+	moves   moves
 }
 
 // uploadedPack is a pack whose upload ended, waiting to be indexed.
@@ -257,6 +271,9 @@ func Init(ctx context.Context, be backend.Backend, opts ...Option) (*Repository,
 		f(&o)
 	}
 	if _, err := be.Size(ctx, "config"); err == nil {
+		if o.settle > 0 { // another computer was a moment faster
+			return Open(ctx, be, opts...)
+		}
 		return nil, errors.New("repository already initialized at " + be.Location())
 	} else if !errors.Is(err, backend.ErrNotFound) {
 		return nil, err
@@ -291,21 +308,58 @@ func Init(ctx context.Context, be backend.Backend, opts ...Option) (*Repository,
 		PackSize:          DefaultPackSize,
 	}
 	var key []byte
+	var listed time.Time
+	// lost: another computer creates the repository; nothing was written
+	// with this one's key yet.
+	lost := func() (*Repository, error) {
+		if cfg.KeyFile != "" {
+			// Append-only storage keeps it; the configuration names the other
+			// one, which is tried first.
+			_ = be.Remove(ctx, cfg.KeyFile)
+		}
+		return Open(ctx, be, opts...)
+	}
 	if o.password != "" {
-		mk, err := createKey(ctx, be, o.password, polStr)
+		mk, name, err := createKey(ctx, be, o.password, polStr)
 		if err != nil {
 			return nil, fmt.Errorf("create key: %w", err)
 		}
 		key = mk.Key
 		cfg.Encryption = EncryptionAES256GCM
 		cfg.ChunkerPolynomial = ""
+		cfg.KeyFile = name
+		if o.settle > 0 {
+			var won bool
+			if won, listed, err = winClaim(ctx, be, name, o.settle); err != nil {
+				return nil, fmt.Errorf("create key: %w", err)
+			}
+			if !won {
+				return lost()
+			}
+		}
 	}
 	b, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
 		return nil, err
 	}
 	if err := be.Save(ctx, "config", b); err != nil {
+		if o.settle > 0 {
+			// Storage that never overwrites a file refuses a second one.
+			if have, cerr := loadConfig(ctx, be); cerr == nil && have.ID != cfg.ID {
+				return lost()
+			}
+		}
 		return nil, fmt.Errorf("save config: %w", err)
+	}
+	if o.settle > 0 {
+		// Without a key there was no claim: listed is zero and this waits.
+		won, err := settled(ctx, be, cfg.ID, o.settle, time.Since(listed))
+		if err != nil {
+			return nil, fmt.Errorf("read the config back: %w", err)
+		}
+		if !won {
+			return lost()
+		}
 	}
 	r, err := newRepository(be, cfg, polStr, key)
 	if err != nil {
@@ -315,6 +369,22 @@ func Init(ctx context.Context, be backend.Backend, opts ...Option) (*Repository,
 	return r, nil
 }
 
+// loadConfig reads the configuration of the repository at be.
+func loadConfig(ctx context.Context, be backend.Backend) (Config, error) {
+	var cfg Config
+	b, err := backend.LoadMax(ctx, be, "config", maxConfigSize)
+	if errors.Is(err, backend.ErrNotFound) {
+		return cfg, fmt.Errorf("%s: %w", be.Location(), ErrNotInitialized)
+	}
+	if err != nil {
+		return cfg, fmt.Errorf("load config: %w", err)
+	}
+	if err := json.Unmarshal(b, &cfg); err != nil {
+		return cfg, unreadable{fmt.Errorf("parse config: %w", err)}
+	}
+	return cfg, nil
+}
+
 // Open loads the config and index of an existing repository. Encrypted
 // repositories need the Password option.
 func Open(ctx context.Context, be backend.Backend, opts ...Option) (*Repository, error) {
@@ -322,16 +392,9 @@ func Open(ctx context.Context, be backend.Backend, opts ...Option) (*Repository,
 	for _, f := range opts {
 		f(&o)
 	}
-	b, err := backend.LoadMax(ctx, be, "config", maxConfigSize)
-	if errors.Is(err, backend.ErrNotFound) {
-		return nil, fmt.Errorf("%s: %w", be.Location(), ErrNotInitialized)
-	}
+	cfg, err := loadConfig(ctx, be)
 	if err != nil {
-		return nil, fmt.Errorf("load config: %w", err)
-	}
-	var cfg Config
-	if err := json.Unmarshal(b, &cfg); err != nil {
-		return nil, unreadable{fmt.Errorf("parse config: %w", err)}
+		return nil, err
 	}
 	if cfg.Version < 1 || cfg.Version > FormatVersion {
 		return nil, unreadable{fmt.Errorf("unsupported repository version %d", cfg.Version)}
@@ -347,7 +410,7 @@ func Open(ctx context.Context, be backend.Backend, opts ...Option) (*Repository,
 			return nil, fmt.Errorf("%s: %w", be.Location(), ErrNotEncrypted)
 		}
 	case EncryptionAES256GCM:
-		mk, err := unlock(ctx, be, o.password)
+		mk, err := unlock(ctx, be, o.password, cfg.KeyFile)
 		if err != nil {
 			return nil, err
 		}
@@ -533,7 +596,14 @@ func (r *Repository) loadIndex(ctx context.Context, progress func(done, total in
 }
 
 func (r *Repository) loadIndexFile(ctx context.Context, n string) error {
-	sealed, err := backend.LoadMax(ctx, r.be, n, maxIndexSize)
+	sealed, err := backend.LoadMax(ctx, r.be, n, min(usualIndexSize, maxIndexSize))
+	if errors.Is(err, backend.ErrTooLarge) {
+		// Very large ones are read one at a time: several planted on the
+		// storage must not use up the memory of who opens the repository.
+		r.largeIndex.Lock()
+		defer r.largeIndex.Unlock()
+		sealed, err = backend.LoadMax(ctx, r.be, n, maxIndexSize)
+	}
 	if errors.Is(err, backend.ErrTooLarge) {
 		// Larger than any version ever wrote one (planted or damaged on the
 		// storage): damaged, its packs are recovered from their headers
@@ -997,11 +1067,13 @@ func (r *Repository) Flush(ctx context.Context) error {
 // LoadBlob reads, decompresses and verifies a blob.
 func (r *Repository) LoadBlob(ctx context.Context, t BlobType, id ID) ([]byte, error) {
 	h := BlobHandle{Type: t, ID: id}
-	loc, err := r.locate(h)
-	if err != nil {
-		return nil, err
-	}
-	return r.readBlobAt(ctx, h, loc)
+	return r.followMoved(ctx, h, func() ([]byte, error) {
+		loc, err := r.locate(h)
+		if err != nil {
+			return nil, err
+		}
+		return r.readBlobAt(ctx, h, loc)
+	})
 }
 
 // locate returns where a blob is stored.
@@ -1030,10 +1102,16 @@ func (r *Repository) readBlobAt(ctx context.Context, h BlobHandle, loc Location)
 	}
 	stored, err := r.be.LoadRange(ctx, packName(loc.Pack), int64(loc.Offset), int(loc.Length))
 	if err != nil {
-		return nil, err
+		return nil, blobStorageError{err}
 	}
 	return r.decodeBlob(h.ID, h.Type, stored, loc.Raw)
 }
+
+// blobStorageError is an error of the storage while reading a blob, as
+// opposed to one of what was read (its text stays that of the storage).
+type blobStorageError struct{ error }
+
+func (e blobStorageError) Unwrap() error { return e.error }
 
 func (r *Repository) decodeBlob(id ID, t BlobType, stored []byte, raw uint32) ([]byte, error) {
 	data, _, err := r.decodeBlobKeep(id, t, stored, raw)
@@ -1308,6 +1386,7 @@ func (r *Repository) SaveSnapshot(ctx context.Context, sn *Snapshot) (ID, error)
 	id, err := r.saveJSONFile(ctx, "snapshots", sn)
 	if err == nil {
 		sn.ID = id
+		r.noteSnapshots("snapshots/" + id.String())
 	}
 	return id, err
 }
@@ -1479,6 +1558,7 @@ func (r *Repository) listSnapshots(ctx context.Context, strict bool) ([]*Snapsho
 		return nil, nil, err
 	}
 	r.keepCachedSnapshots(names)
+	r.noteSnapshots(names...)
 	out := make([]*Snapshot, len(names))
 	errs := make([]error, len(names))
 	var wg sync.WaitGroup
@@ -1745,6 +1825,10 @@ const (
 // more memory than versions before 0.62 did. A variable so that tests can
 // lower it.
 var maxIndexSize int64 = 1 << 30
+
+// usualIndexSize is what an index file is read up to without waiting for
+// other large ones (loadIndexFile).
+const usualIndexSize int64 = 64 << 20
 
 // Every writer splits index files at maxIndexFilePacks packs or
 // maxIndexFileBlobs blob entries, whichever comes first: about 55 MiB at

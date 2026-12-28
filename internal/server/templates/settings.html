@@ -56,6 +56,7 @@
 {{if eq .Data.Tab "email"}}{{with .Data.Email}}
 <div class="panel">
   <h2>{{T "Email notifications"}}</h2>
+  {{with $.Data.MailRefused}}<div class="callout warn"><p>{{T "The mail server refused these recipients. The other recipients got the emails."}}</p><ul>{{range .}}<li><b>{{.Address}}</b> <span class="muted small">{{when .At}}</span><br><span class="small">{{.Reason}}</span></li>{{end}}</ul></div>{{end}}
   <form method="post" action="/settings/email" class="stack">
     <label class="check"><input type="checkbox" name="enabled" {{if .Enabled}}checked{{end}}> {{T "Send email notifications"}}</label>
     <div class="row">
@@ -121,6 +122,9 @@
         <option value="admins" {{if eq .Require2FA "admins"}}selected{{end}}>{{T "Required for administrators"}}</option>
         <option value="all" {{if eq .Require2FA "all"}}selected{{end}}>{{T "Required for all users"}}</option>
       </select>
+    </label>
+    <label>{{T "API tokens of single sign-on users stop without a sign-in after"}} <small>{{T "days (7 to 365); 0 = never. They work again after the user's next sign-in. This way an account that was closed at the identity provider loses its tokens too."}}</small>
+      <input type="number" name="sso_token_days" min="0" max="365" value="{{.SSOTokenDays}}" required>
     </label>
     {{template "reauth_admin" $.Me}}
     <div><button>{{T "Save sign-in settings"}}</button></div>
@@ -304,7 +308,7 @@
     <p>{{T "Update the container on its host, in the folder with docker-compose.yml:"}}</p>
     <pre class="mono" id="compose-cmd">docker compose pull &amp;&amp; docker compose up -d</pre>
     <button type="button" class="secondary" data-copy="#compose-cmd">{{T "Copy"}}</button>
-    <p class="muted small">{{T "Let running backups finish first. The new version makes a copy of the console before it changes the database, so the previous image can be used again."}} <a href="/docs/install#docker">{{T "help"}}</a></p>
+    <p class="muted small mt">{{T "Let running backups finish first. The new version makes a copy of the console before it changes the database, so the previous image can be used again."}} <a href="/docs/install#docker">{{T "help"}}</a></p>
   </div>
   {{end}}
   {{if .Container}}<p class="muted small mt">{{T "This console runs in a container: it is updated by pulling the new image (docker compose pull), not from here. The console still checks for new versions and tells you."}}</p>{{else if not .Helper}}<p class="muted small mt">{{T "Updates from the console need the Linux package of the console. This installation is updated with its package manager."}}</p>{{end}}
@@ -447,7 +451,7 @@
 {{if eq .Data.Tab "console"}}{{with .Data.ConsoleBackup}}
 <div class="panel" id="console-backup">
   <h2>{{template "icon" "storage"}} {{T "Backup of the console"}}</h2>
-  <p class="muted">{{T "If the console server is lost, the backups on your storage stay readable with the recovery sheets. To also get back the console itself (jobs, schedules, users, settings, history and the stored credentials) and let all agents simply reconnect, back it up every day. The backup holds the database, the secrets key and the console's certificate, which agents pin. It is encrypted with the storage target's recovery key."}}</p>
+  <p class="muted">{{T "If the console server is lost, the backups on your storage stay readable with the recovery sheets. To also get back the console itself (jobs, schedules, users, settings, history and the stored credentials) and let all agents simply reconnect, back it up every day. The backup holds the database, the secrets key and the console's certificate, which agents pin."}}</p>
   <dl class="kv">
     <dt>{{T "Last backup"}}</dt><dd>{{if .LastAt.IsZero}}{{T "never"}}{{else}}{{ts .LastAt}} {{if .LastError}}<span class="badge failed"><i></i>{{T "failed"}}</span><br><span class="small">{{.LastError}}</span>{{else}}<span class="badge success"><i></i>{{T "ok"}}</span> <span class="muted small">{{bytes .LastBytes}}{{T ", backup"}} <span class="mono">{{short .LastSnapshot}}</span></span>{{end}}{{end}}</dd>
   </dl>
@@ -460,6 +464,7 @@
       <label>{{T "At"}} <select name="hour">{{$h := .Hour}}{{range $i, $x := (seq 24)}}<option value="{{$i}}" {{if eq $i $h}}selected{{end}}>{{printf "%02d:00" $i}}</option>{{end}}</select></label>
       <label>{{T "Keep"}} <small>{{T "backups"}}</small><input name="keep" type="number" min="1" max="365" value="{{.Keep}}" class="narrow"></label>
     </div>
+    {{if and (not $.FourEyes) (or .Enabled .LastSnapshot)}}{{template "reauth_console" $.Me}}{{end}}
     <div><button>{{T "Save"}}</button></div>
   </form>
   <form method="post" action="/settings/console/run" class="mt"><button class="secondary">{{T "Back up now"}}</button></form>
@@ -602,6 +607,28 @@ systemctl start backupzit-server</pre></li>
   <p class="muted small mt">{{T "Saving checks the identity provider. Test the sign-in in a private browser window before you sign out."}}</p>
 </div>
 {{end}}{{end}}
+{{if eq .Data.Tab "fullzit"}}
+<div class="panel">
+  <h2>{{template "icon" "agents"}} {{T "FullZit connections"}}</h2>
+  <p class="muted">{{T "FullZit is the central console for several products. It is connected with one click: open this console in FullZit, click “Connect” and allow it here. Renewing works the same way."}}</p>
+  {{if .Data.Connections}}
+  <div class="table-wrap"><table class="conn">
+    <thead><tr><th>{{T "Address"}}</th><th>{{T "Rights"}}</th><th>{{T "Allowed by"}}</th><th>{{T "Since"}}</th><th>{{T "Valid until"}}</th><th>{{T "Last used"}}</th><th></th></tr></thead>
+    <tbody>
+    {{range .Data.Connections}}<tr>
+      <td class="strong">{{.Origin}}</td>
+      <td>{{T "Read"}}{{if .Actions}}<br>{{T "Carry out actions"}}{{end}}{{if .CreateJobs}}<br>{{T "Create jobs from job templates"}}{{end}}</td>
+      <td>{{.Approver}}</td>
+      <td class="nowrap">{{when .Since}}</td>
+      <td class="nowrap">{{if .Expired}}<span class="badge failed"><i></i>{{T "expired"}}</span>{{else if .ExpiresAt}}{{when .ExpiresAt}}{{end}}</td>
+      <td class="nowrap">{{if .LastUsed}}{{when .LastUsed}}{{else}}<span class="muted">{{T "never"}}</span>{{end}}</td>
+      <td><form method="post" action="/settings/fullzit/{{.ID}}/end" class="inline" data-confirm="{{T "End the connection with %v? FullZit can then no longer read this console or do anything here." .Origin}}"><button class="danger">{{T "End"}}</button></form></td>
+    </tr>{{end}}
+    </tbody>
+  </table></div>
+  {{else}}<p class="muted">{{T "No FullZit is connected."}}</p>{{end}}
+</div>
+{{end}}
 {{if eq .Data.Tab "tests"}}{{with .Data.Tests}}
 <div class="panel">
   <h2>{{template "icon" "check"}} {{T "Automatic restore tests"}}</h2>

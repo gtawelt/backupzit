@@ -50,11 +50,11 @@ func TestImageAndVMDownloadNeedConfirmation(t *testing.T) {
 		{"VM", fmt.Sprintf("/runs/%d/vmdownload", vmRun), url.Values{"vmid": {"100"}, "path": {"/"}, "sel": {"/etc/shadow"}}},
 	} {
 		_, loc, _ := admin.do("POST", c.path, c.form)
-		if !strings.Contains(unflash(loc), "Enter your password to confirm") {
+		if m := unflash(loc); !strings.Contains(m, "Enter your password to confirm") || strings.Contains(m, "wrong") {
 			t.Errorf("%s download without confirmation: %s", c.name, unflash(loc))
 		}
 		c.form.Set("reauth_password", "wrong-password-1")
-		if _, loc, _ = admin.do("POST", c.path, c.form); !strings.Contains(unflash(loc), "Enter your password to confirm") {
+		if _, loc, _ = admin.do("POST", c.path, c.form); !strings.Contains(unflash(loc), "The password is wrong. Enter your password to confirm") {
 			t.Errorf("%s download with a wrong password: %s", c.name, unflash(loc))
 		}
 		// With the password it goes on (and fails later: there is no
@@ -161,7 +161,7 @@ func TestFileDownloadConfirmationAndGrace(t *testing.T) {
 		t.Fatal("no two-factor secret")
 	}
 	secret := strings.ReplaceAll(m[1], " ", "")
-	if code, _, _ := ana.do("POST", "/account/2fa/enable", url.Values{"code": {server.TOTPCodeForTest(secret, now)}, "password": {"correct-horse-9"}}); code != 200 {
+	if code, _, _ := ana.do("POST", "/account/2fa/enable", url.Values{"setup": {setupOf(page)}, "code": {server.TOTPCodeForTest(secret, now)}, "password": {"correct-horse-9"}}); code != 200 {
 		t.Fatalf("enable 2FA: %d", code)
 	}
 	now = now.Add(time.Minute)

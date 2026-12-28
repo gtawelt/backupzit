@@ -109,6 +109,7 @@ sudo -u postgres psql -c "CREATE DATABASE backupzit OWNER backupzit"</pre>
 <pre>BACKUPZIT_DB=postgres://backupzit:choose-a-strong-password@localhost:5432/backupzit?sslmode=disable
 BACKUPZIT_PUBLIC_URL=https://backup.example.local:8443
 BACKUPZIT_TLS_HOSTS=backup.example.local,10.0.0.10</pre>
+<p>Zapisz adres w postaci <code>postgres://user:password@host:port/database</code>. Konsola uruchamia się także z postacią <code>host=… password=…</code>, ale jej aktualizacje ją odrzucają (od wersji 0.81), ponieważ hasło byłoby widoczne na liście procesów; odrzucają też hasło zawierające znak nowego wiersza.</p>
 <pre>systemctl start backupzit-server</pre>
 
 <h2 id="docker">5. Docker</h2>
@@ -205,6 +206,7 @@ backupzit-server --set-admin-password 'NEW-PASSWORD'</pre>
   <li>certyfikat konsoli, który przypinają agenci.</li>
 </ul>
 <p>Jest szyfrowana własnym kluczem, <b>kluczem kopii konsoli</b>, a nie kluczem odzyskiwania magazynu, który dostaje każdy agent wykonujący tam kopie, i deduplikowana. Pokaż klucz w <a href="/settings/console">Ustawienia → Kopia konsoli</a> (po potwierdzeniu hasłem lub kodem) i przechowuj go z arkuszami odzyskiwania: jest potrzebny do przywrócenia konsoli. Pierwsza kopia konsoli w wersji 0.70 lub nowszej usuwa kopie konsoli wykonane przed 0.70 i zakłada nowe repozytorium z nowym kluczem głównym: starsze dało się otworzyć kluczem odzyskiwania magazynu. Na niezmiennym magazynie (wzmocnione repozytorium, S3 Object Lock) usunięte pliki pozostają czytelne przez historię magazynu do końca okresu przechowywania. Zachowywane są najnowsze kopie: domyślnie 14.</p>
+<p>Przywrócona konsola nie uruchamia na nowo niczego starego: uruchomienia, które w chwili tworzenia kopii czekały lub trwały, są kończone, a otwarte wnioski o zatwierdzenie anulowane. To, co nadal potrzebne, uruchom ponownie.</p>
 <p id="console-backup-page">Na stronie wybierz <i>Magazyn docelowy</i> (magazyn sieciowy, do którego konsola ma dostęp: SFTP, S3, SMB, Azure lub utwardzone repozytorium, a nie magazyn dostępny tylko dla agentów; kopia trafia tam do folderu <code>backupzit-console</code>), godzinę codziennej kopii (<i>O</i>, czas konsoli) i liczbę kopii w polu <i>Zachowaj</i>. <i>Utwórz kopię teraz</i> od razu tworzy kopię. Strona pokazuje ostatnią kopię z jej rozmiarem oraz adres repozytorium potrzebny do przywrócenia.</p>
 <h3>Przywracanie konsoli</h3>
 <ol>

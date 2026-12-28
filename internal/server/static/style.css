@@ -239,7 +239,15 @@ tr:last-child td { border-bottom: 0; }
 /* ---- badges */
 .badge { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--panel-2); color: var(--muted); border: 1px solid var(--line); white-space: nowrap; }
 .badge i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.runprog { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 12px; white-space: nowrap; }
+.runprog { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 12px; flex-wrap: wrap; }
+.runprog .muted { min-width: 0; overflow-wrap: anywhere; }
+table .runprog { min-width: 180px; max-width: 420px; }
+@media (max-width: 1240px) { /* e.g. a screen in portrait orientation: all columns fit without scrolling */
+  .runs-table th, .runs-table td { padding-left: 8px; padding-right: 8px; }
+  .runs-table td.nowrap { white-space: normal; }
+  table .runprog { min-width: 140px; }
+}
+@media (max-width: 900px) { .runs-table th:last-child, .runs-table td:last-child { display: none; } } /* the snapshot is on the run's page */
 .runprog progress { width: 110px; height: 8px; border: 0; border-radius: 999px; background: var(--panel-2); accent-color: var(--accent); overflow: hidden; }
 .runprog progress::-webkit-progress-bar { background: var(--panel-2); border-radius: 999px; }
 .runprog progress::-webkit-progress-value { background: var(--accent); border-radius: 999px; }
@@ -476,6 +484,8 @@ kbd { font-family: var(--mono); font-size: 12px; border: 1px solid var(--line-2)
 .uname { display: grid; line-height: 1.2; }
 .uname small { font-weight: 500; font-size: 11.5px; color: var(--muted); }
 @media (max-width: 700px) { .uname { display: none; } .crumb { visibility: hidden; } .topbar { gap: 8px; } .langs { margin-right: 0; min-width: 0; } .langs select { width: 100%; padding: 0 24px 0 8px; } }
+@media (max-width: 430px) { .topbar { padding: 0 10px; gap: 4px; } .crumb { min-width: 0; } .langs select { max-width: 128px; text-overflow: ellipsis; } .topbar .user { gap: 4px; } }
+table.conn td { white-space: normal; } table.conn td:nth-child(2) { min-width: 150px; }
 .avatar.lg { width: 40px; height: 40px; font-size: 17px; display: inline-grid; }
 .badge.active { background: var(--ok-bg); color: var(--ok); border-color: transparent; }
 .badge.disabled { background: var(--bad-bg); color: var(--bad); border-color: transparent; }
@@ -532,7 +542,7 @@ label.indent { margin-left: 26px; }
 /* ---- two-factor */
 input.otp { font-family: var(--mono); font-size: 20px; letter-spacing: .2em; max-width: 220px; text-align: center; }
 input.narrow-otp { font-size: 16px; max-width: 180px; }
-.setup2fa { display: grid; grid-template-columns: auto 1fr; gap: 36px; align-items: start; }
+.setup2fa { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); gap: 36px; align-items: start; }
 svg.qr { width: 220px; height: 220px; display: block; border-radius: 10px; border: 1px solid var(--line); margin: 6px 0 12px; }
 code.secret { display: inline-block; margin-top: 4px; font-size: 13px; letter-spacing: .05em; }
 ul.codes { list-style: none; padding: 0; margin: 12px 0 16px; display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; }
@@ -616,6 +626,7 @@ table.pick td .btn { padding: 6px 12px; }
 .usage-chart { width: 100%; height: auto; display: block; margin: 4px 0; }
 .usage-chart .uc-grid { stroke: var(--line); stroke-width: 1; }
 .usage-chart .uc-cap { stroke: var(--bad); stroke-width: 1; stroke-dasharray: 4 3; }
+.usage-chart .uc-warn { stroke: var(--warn); stroke-width: 1; stroke-dasharray: 2 3; }
 .usage-chart .uc-area { fill: var(--accent-soft); }
 .usage-chart .uc-line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
 .usage-chart .uc-proj { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 5 4; opacity: .7; }
@@ -749,3 +760,32 @@ form.stack > .stack-in { display: grid; gap: 16px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+/* 0.83 (#206) ---- fields side by side: a field without a description is not
+   stretched to the height of its neighbour with one, and both line up */
+.row > label:not(.check) { display: flex; flex-direction: column; }
+.row > label:not(.check) > :is(input, select, textarea):last-child { margin-top: auto; }
+.mb { margin-bottom: 14px; }
+/* A form around a table of files is as wide as the page; its fields are not. */
+form.stack.wide { max-width: none; }
+form.wide .stack { display: grid; gap: 16px; max-width: 720px; }
+/* Data moves, but how much there is in all is not known (a first backup). */
+.busybar { display: inline-block; vertical-align: middle; width: 110px; height: 8px; border-radius: 999px; background: var(--panel-2); overflow: hidden; }
+.busybar::before { content: ""; display: block; width: 40%; height: 100%; border-radius: 999px; background: var(--accent); animation: busybar 1.6s ease-in-out infinite alternate; }
+@keyframes busybar { from { transform: translateX(0); } to { transform: translateX(150%); } }
+@media (prefers-reduced-motion: reduce) { .busybar::before { animation: none; width: 100%; opacity: .4; } }
+/* Rows grouped by agent (app.js) */
+.grouphead > td { background: var(--panel-2); padding: 0; }
+li.grouphead { display: block; padding: 0; background: var(--panel-2); border-radius: var(--radius-sm); }
+.grouphead button { width: 100%; justify-content: flex-start; background: none; color: var(--text); border: 0; box-shadow: none; padding: 8px 12px; text-align: left; overflow-wrap: anywhere; }
+.grouphead button:hover { background: var(--accent-soft); }
+.grouphead button::before { content: "▸"; color: var(--muted); }
+.grouphead button[aria-expanded=true]::before { content: "▾"; }
+.grouphead small { color: var(--muted); font-weight: 400; }
+.factors { list-style: none; margin: 0; padding: 0; }
+.factors li { display: grid; gap: 8px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.factors details { justify-self: start; max-width: 100%; }
+.factor-kind { font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.factor-name { display: flex; align-items: center; gap: 8px; max-width: 420px; }
+.factor-name input { padding: 6px 8px; }
+.script-box { max-height: 260px; overflow: auto; white-space: pre; }

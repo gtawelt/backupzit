@@ -33,6 +33,7 @@ func cmdEnroll(ctx context.Context, args []string) error {
 	cfgPath := fs.String("config", agent.DefaultConfigPath(), "agent configuration file")
 	force := fs.Bool("force", false, "replace an existing enrollment")
 	ifNot := fs.Bool("if-not-enrolled", false, "do nothing if the agent is already enrolled (used by installers)")
+	replaceRemoved := fs.Bool("replace-removed", false, "with --if-not-enrolled: enroll again when the console says that it no longer knows this computer (used by the installation scripts)")
 	code := fs.String("code", "", "enrollment code from the console (BZ1-...), instead of --server/--token/--fingerprint; - reads it from the input")
 	pending := fs.Bool("pending-ok", false, "if the console cannot be reached now, keep the code and let the service retry (used by installers)")
 	keep := fs.Bool("keep-enrolled", false, "do nothing if the agent is enrolled or waits to enroll, whatever console the code is for (used by installer repairs)")
@@ -71,6 +72,9 @@ func cmdEnroll(ctx context.Context, args []string) error {
 	}
 	if old, err := agent.LoadConfig(*cfgPath); err == nil && !*force {
 		switch {
+		case *ifNot && *replaceRemoved && old.Fingerprint == *fp && agent.UnknownToConsole(ctx, old):
+			// Removed in the console: kept, the enrollment would never work.
+			fmt.Println("the console no longer knows this computer; enrolling again")
 		case *ifNot && old.Fingerprint == *fp:
 			// A reinstall or upgrade with the same code (GPO, RMM) keeps
 			// the enrollment instead of adding the machine again.
@@ -127,7 +131,8 @@ func readEnrollCode(in io.Reader) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("read the enrollment code: %w", err)
 	}
-	c := strings.TrimSpace(string(b))
+	// PowerShell with a UTF-8 console puts a byte order mark before it, or two.
+	c := strings.TrimSpace(strings.TrimLeft(string(b), "\ufeff"))
 	if c == "" {
 		return "", errors.New("--code -: no enrollment code in the input")
 	}

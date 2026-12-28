@@ -39,6 +39,7 @@ type targetDisk struct {
 	dev    string // whole-disk device used for partitioning
 	loop   string // loop device we attached ("" if none)
 	parts  map[int]repo.SystemPartition
+	sector uint64         // logical sector size of the target
 	sizes  map[int]uint64 // new partition sizes
 }
 
@@ -58,6 +59,9 @@ func Restore(ctx context.Context, r *repo.Repository, sn *repo.Snapshot, opts Re
 	}
 	if err := checkLayout(sn.System); err != nil { // before anything is written (S10)
 		return nil, err
+	}
+	if !hasRoot(sn.System) {
+		return nil, errors.New("the root file system is not in the disk layout of this backup (it was on a thin, cached or RAID logical volume), so the machine cannot be recreated; restore its files instead")
 	}
 	j := &restoreJob{ctx: ctx, r: r, sn: sn, lay: sn.System, opts: opts, res: &RestoreResult{Target: opts.Target}}
 	if err := j.pickDisks(); err != nil {
@@ -246,7 +250,23 @@ func (t *targetDisk) checkTarget() error {
 		return err
 	}
 	size, _ := strconv.ParseUint(strings.TrimSpace(out), 10, 64)
-	return t.plan(size)
+	if err := t.plan(size); err != nil {
+		return err
+	}
+	return t.checkPartitions() // the last step before the disk is erased
+}
+
+// checkPartitions reads the target's sector size and refuses partitions that
+// cannot be created on it.
+func (t *targetDisk) checkPartitions() error {
+	out, err := t.j.run("blockdev", "--getss", t.dev)
+	if err != nil {
+		return err
+	}
+	if t.sector, err = strconv.ParseUint(strings.TrimSpace(out), 10, 64); err != nil || t.sector < 512 {
+		return fmt.Errorf("sector size of %s: %q", t.dev, strings.TrimSpace(out))
+	}
+	return checkSectors(t.disk.Table, t.parts, t.sizes, t.sector)
 }
 
 // inUse reports a mount or holder that uses the device or its partitions.
@@ -403,8 +423,8 @@ func (t *targetDisk) partition() error {
 		}
 		for _, n := range nums {
 			p := t.parts[n]
-			first := p.Start / 512
-			lastS := (p.Start+t.sizes[n])/512 - 1
+			first := p.Start / t.sector
+			lastS := (p.Start+t.sizes[n])/t.sector - 1
 			args = append(args, fmt.Sprintf("--new=%d:%d:%d", n, first, lastS), fmt.Sprintf("--typecode=%d:%s", n, p.Type))
 			if p.UUID != "" {
 				args = append(args, fmt.Sprintf("--partition-guid=%d:%s", n, p.UUID))
@@ -433,10 +453,7 @@ func (t *targetDisk) partition() error {
 		b.WriteString("unit: sectors\n\n")
 		for _, n := range nums {
 			p := t.parts[n]
-			if n > 4 {
-				return errors.New("MBR disks with logical partitions are not supported yet")
-			}
-			fmt.Fprintf(&b, "%s : start=%d, size=%d, type=%s", t.partDev(n), p.Start/512, t.sizes[n]/512, strings.TrimPrefix(p.Type, "0x"))
+			fmt.Fprintf(&b, "%s : start=%d, size=%d, type=%s", t.partDev(n), p.Start/t.sector, t.sizes[n]/t.sector, strings.TrimPrefix(p.Type, "0x"))
 			if p.Flags == "0x80" {
 				b.WriteString(", bootable")
 			}
@@ -859,8 +876,8 @@ func (j *restoreJob) bootloader() error {
 		j.adaptNetwork()
 	}
 	if j.opts.DisableAgent {
-		cfg := filepath.Join(j.mnt, "etc/backupzit/agent.json")
-		if _, err := os.Stat(cfg); err == nil && os.Rename(cfg, cfg+".original") == nil {
+		const cfg = "etc/backupzit/agent.json"
+		if j.inRoot(func(r *os.Root) error { return r.Rename(cfg, cfg+".original") }) == nil {
 			j.res.Notes = append(j.res.Notes, "the BackupZit agent in the restored system was unenrolled (it would report as the original machine); enroll it as a new machine if needed")
 		}
 	}
@@ -875,7 +892,7 @@ func (j *restoreJob) bootloader() error {
 	var esp string
 	for _, fs := range j.lay.FileSystems {
 		if fs.Type == "vfat" && (fs.MountPoint == "/boot/efi" || fs.MountPoint == "/efi" || fs.MountPoint == "/boot") {
-			esp = filepath.Join(j.mnt, fs.MountPoint)
+			esp = strings.TrimPrefix(fs.MountPoint, "/")
 		}
 	}
 	if esp == "" {
@@ -883,40 +900,46 @@ func (j *restoreJob) bootloader() error {
 		j.res.Notes = append(j.res.Notes, "no EFI system partition in the backup; the system may not boot")
 		return nil
 	}
-	efi := findDirFold(esp, "EFI")
+	return j.inRoot(func(r *os.Root) error { return j.defaultLoader(r, esp) })
+}
+
+// defaultLoader installs the boot loader in the EFI system partition esp (a
+// folder of the restored system) at the path every UEFI firmware starts. A
+// partition that was on another disk is not mounted there: then esp is an
+// ordinary folder of the backup, which could be a link.
+func (j *restoreJob) defaultLoader(r *os.Root, esp string) error {
+	efi := findFold(r, esp, "EFI", true)
 	if efi == "" {
 		j.res.Boot = "UEFI: EFI directory missing"
 		return nil
 	}
-	boot := findDirFold(efi, "BOOT")
-	if boot != "" && findFileFold(boot, "BOOTX64.EFI") != "" {
+	boot := findFold(r, efi, "BOOT", true)
+	if boot != "" && findFold(r, boot, "BOOTX64.EFI", false) != "" {
 		j.res.Boot = "UEFI: boot loader at the default path"
 		return nil
 	}
-	entries, _ := os.ReadDir(efi)
-	for _, e := range entries {
+	for _, e := range readDir(r, efi) {
 		if !e.IsDir() || strings.EqualFold(e.Name(), "BOOT") {
 			continue
 		}
 		dir := filepath.Join(efi, e.Name())
-		loader := findFileFold(dir, "shimx64.efi")
+		loader := findFold(r, dir, "shimx64.efi", false)
 		if loader == "" {
-			loader = findFileFold(dir, "grubx64.efi")
+			loader = findFold(r, dir, "grubx64.efi", false)
 		}
 		if loader == "" {
 			continue
 		}
 		if boot == "" {
 			boot = filepath.Join(efi, "BOOT")
-			_ = os.MkdirAll(boot, 0o755) // #nosec G301 -- folder of restored or copied files, like the original
+			_ = r.Mkdir(boot, 0o755)
 		}
-		files, _ := os.ReadDir(dir)
-		for _, f := range files {
+		for _, f := range readDir(r, dir) {
 			if f.Type().IsRegular() {
-				_ = copyFile(filepath.Join(dir, f.Name()), filepath.Join(boot, f.Name()))
+				_ = copyFile(r, filepath.Join(dir, f.Name()), filepath.Join(boot, f.Name()))
 			}
 		}
-		if err := copyFile(loader, filepath.Join(boot, "BOOTX64.EFI")); err != nil {
+		if err := copyFile(r, loader, filepath.Join(boot, "BOOTX64.EFI")); err != nil {
 			return err
 		}
 		j.res.Boot = fmt.Sprintf("UEFI: %s installed as the default boot loader", filepath.Join("EFI", e.Name(), filepath.Base(loader)))
@@ -927,21 +950,44 @@ func (j *restoreJob) bootloader() error {
 	return nil
 }
 
+// initramfsScript runs dracut of the restored system. Its programs are those
+// of the backup, and a taken-over machine's dracut must not become root on
+// the Proxmox host or the machine that restores (0.80): it gets namespaces of
+// its own, a /dev with only the harmless devices, a read-only /sys, a /proc
+// whose switches for the whole machine are read-only (/proc/sysrq-trigger
+// restarts it, whatever the namespace), an empty /run, and few capabilities (no mounts, devices, modules or tracing). The
+// restored root is moved over / first, so that leaving the chroot leads
+// nowhere else. The mounts end with the command; the host's own, such as
+// /sys/fs/cgroup, are never touched (unmounting them kept every VM of a node
+// from starting: "unknown cgroup mode").
+const initramfsScript = `set -e
+cd "$1"
+for d in dev proc sys run; do [ -L "$d" ] && exit 1; mkdir -p "$d"; done
+mount -t tmpfs -o mode=755,nosuid tmpfs dev
+for n in null zero full random urandom tty; do : > "dev/$n"; mount --bind "/dev/$n" "dev/$n"; done
+ln -s /proc/self/fd dev/fd; ln -s fd/0 dev/stdin; ln -s fd/1 dev/stdout; ln -s fd/2 dev/stderr; mkdir dev/shm
+mount -t proc -o nosuid,nodev,noexec proc proc
+for p in sys sysrq-trigger irq bus fs acpi scsi; do
+  [ -e "proc/$p" ] || continue
+  mount --bind "proc/$p" "proc/$p"; mount -o remount,bind,ro,nosuid,nodev,noexec "proc/$p"
+done
+for p in kcore keys key-users timer_list latency_stats sched_debug kmsg kallsyms; do
+  [ ! -f "proc/$p" ] || mount --bind /dev/null "proc/$p"
+done
+mount -t sysfs -o ro,nosuid,nodev,noexec sysfs sys
+mount -t tmpfs -o mode=755,nosuid,nodev tmpfs run
+mount --move . /
+exec env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root LC_ALL=C DRACUT_NO_MKNOD=1 setpriv --no-new-privs --inh-caps=-all \
+  --bounding-set=-all,+chown,+dac_override,+fowner,+fsetid,+setuid,+setgid,+setfcap,+sys_chroot \
+  chroot . dracut -f --regenerate-all --no-hostonly`
+
 // rebuildInitramfs runs dracut in the restored system so it contains all
 // storage drivers (RHEL-like systems build host-only images).
 func (j *restoreJob) rebuildInitramfs() {
 	if _, err := os.Stat(filepath.Join(j.mnt, "usr/bin/dracut")); err != nil {
 		return // Debian/Ubuntu include the common drivers by default
 	}
-	// dracut runs in a mount namespace of its own: the host's mounts are
-	// shared (systemd), and unmounting bind mounts of /dev, /proc, /sys and
-	// /run here would also unmount the host's own submounts such as
-	// /sys/fs/cgroup; on a Proxmox node no VM could start any more ("unknown
-	// cgroup mode"). The namespace and its mounts end with the command.
-	script := `set -e
-for d in dev proc sys run; do mkdir -p "$1/$d"; mount --rbind "/$d" "$1/$d"; done
-exec chroot "$1" dracut -f --regenerate-all --no-hostonly`
-	if out, err := j.run("unshare", "--mount", "--propagation", "slave", "sh", "-c", script, "sh", j.mnt); err != nil {
+	if out, err := j.run("unshare", "--mount", "--propagation", "private", "--pid", "--fork", "--net", "--ipc", "--uts", "sh", "-c", initramfsScript, "sh", j.mnt); err != nil {
 		j.res.Notes = append(j.res.Notes, "initramfs not rebuilt: "+strings.TrimSpace(out)+" "+err.Error())
 	} else {
 		j.res.Notes = append(j.res.Notes, "initramfs rebuilt with all drivers (dracut)")
@@ -973,34 +1019,6 @@ func (j *restoreJob) cleanup() {
 	}
 }
 
-func findDirFold(dir, name string) string {
-	entries, _ := os.ReadDir(dir)
-	for _, e := range entries {
-		if e.IsDir() && strings.EqualFold(e.Name(), name) {
-			return filepath.Join(dir, e.Name())
-		}
-	}
-	return ""
-}
-
-func findFileFold(dir, name string) string {
-	entries, _ := os.ReadDir(dir)
-	for _, e := range entries {
-		if !e.IsDir() && strings.EqualFold(e.Name(), name) {
-			return filepath.Join(dir, e.Name())
-		}
-	}
-	return ""
-}
-
-func copyFile(src, dst string) error {
-	b, err := os.ReadFile(src) // #nosec G304 -- system files read for the backup or written to the restored system
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(dst, b, 0o755) // #nosec G306 G703 -- executable of the restored system
-}
-
 func human(b uint64) string {
 	const unit = 1024
 	if b < unit {
@@ -1014,13 +1032,32 @@ func human(b uint64) string {
 	return fmt.Sprintf("%.1f %ciB", float64(b)/float64(div), "KMGTPE"[exp])
 }
 
+// inRoot changes files of the restored system. Links in it are followed only
+// inside it: a backup can hold /.autorelabel as a link to a file of the
+// machine that restores.
+func (j *restoreJob) inRoot(fn func(r *os.Root) error) error {
+	r, err := os.OpenRoot(j.mnt)
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	return fn(r)
+}
+
 // adaptNetwork rewrites network settings that only apply to the old
 // network cards: netplan "match: macaddress" (common in cloud images) and
 // udev persistent-net rules.
 func (j *restoreJob) adaptNetwork() {
-	files, _ := filepath.Glob(filepath.Join(j.mnt, "etc/netplan/*.yaml"))
-	for _, f := range files {
-		b, err := os.ReadFile(f) // #nosec G304 -- system files read for the backup or written to the restored system
+	_ = j.inRoot(func(r *os.Root) error { j.adaptNetworkIn(r); return nil })
+}
+
+func (j *restoreJob) adaptNetworkIn(r *os.Root) {
+	for _, e := range readDir(r, "etc/netplan") {
+		if !strings.HasSuffix(e.Name(), ".yaml") {
+			continue
+		}
+		f := filepath.Join("etc/netplan", e.Name())
+		b, perm, err := readConfig(r, f)
 		if err != nil {
 			continue
 		}
@@ -1041,18 +1078,17 @@ func (j *restoreJob) adaptNetwork() {
 			out = append(out, line)
 		}
 		if changed {
-			fi, _ := os.Stat(f)
-			_ = os.WriteFile(f, []byte(strings.Join(out, "\n")), fi.Mode().Perm()) // #nosec G703 -- file of the restored system below its mount point
-			j.res.Notes = append(j.res.Notes, fmt.Sprintf("%s: network settings now apply to any wired interface instead of the old MAC address", strings.TrimPrefix(f, j.mnt)))
+			if err := r.WriteFile(f, []byte(strings.Join(out, "\n")), perm); err != nil {
+				continue
+			}
+			j.res.Notes = append(j.res.Notes, fmt.Sprintf("/%s: network settings now apply to any wired interface instead of the old MAC address", f))
 		}
 	}
-	rules := filepath.Join(j.mnt, "etc/udev/rules.d/70-persistent-net.rules")
-	if _, err := os.Stat(rules); err == nil {
-		if os.Rename(rules, rules+".backupzit-old") == nil {
-			j.res.Notes = append(j.res.Notes, "/etc/udev/rules.d/70-persistent-net.rules disabled (bound to the old network cards)")
-		}
+	const rules = "etc/udev/rules.d/70-persistent-net.rules"
+	if r.Rename(rules, rules+".backupzit-old") == nil {
+		j.res.Notes = append(j.res.Notes, "/etc/udev/rules.d/70-persistent-net.rules disabled (bound to the old network cards)")
 	}
-	if b, err := os.ReadFile(filepath.Join(j.mnt, "etc/network/interfaces")); err == nil && strings.Contains(string(b), "hwaddress") {
+	if b, _, err := readConfig(r, "etc/network/interfaces"); err == nil && strings.Contains(string(b), "hwaddress") {
 		j.res.Notes = append(j.res.Notes, "/etc/network/interfaces refers to MAC addresses; check the network settings of the restored system")
 	}
 }
@@ -1112,10 +1148,20 @@ func (j *restoreJob) checkTools() error {
 // system relabel everything once and restart, as after a restore with
 // Relax-and-Recover.
 func (j *restoreJob) selinuxRelabel() {
-	if !selinuxActive(filepath.Join(j.mnt, "etc/selinux/config")) {
+	var config []byte
+	if err := j.inRoot(func(r *os.Root) (err error) {
+		config, _, err = readConfig(r, "etc/selinux/config")
+		return err
+	}); err != nil || !selinuxActive(config) {
 		return
 	}
-	if err := os.WriteFile(filepath.Join(j.mnt, ".autorelabel"), nil, 0o644); err != nil { // #nosec G306 -- an empty marker file, as relabel tools write it
+	if err := j.inRoot(func(r *os.Root) error {
+		f, err := createNew(r, ".autorelabel", 0o644)
+		if err != nil {
+			return err
+		}
+		return f.Close()
+	}); err != nil {
 		j.res.Notes = append(j.res.Notes, "SELinux: could not request a relabel on the first boot ("+err.Error()+"); run fixfiles -F onboot in the restored system")
 		return
 	}

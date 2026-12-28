@@ -687,7 +687,6 @@
   "Turn on two-factor authentication": "Turn on two-factor authentication",
   "Start after the job": "Start after the job",
   "Other agents stored restore points in the same repositories (further proxies of a vCenter connection, nodes of a cluster): %v. Deleting backups here deletes theirs the same way.": "Other agents stored restore points in the same repositories (further proxies of a vCenter connection, nodes of a cluster): %v. Deleting backups here deletes theirs the same way.",
-  "If the console server is lost, the backups on your storage stay readable with the recovery sheets. To also get back the console itself (jobs, schedules, users, settings, history and the stored credentials) and let all agents simply reconnect, back it up every day. The backup holds the database, the secrets key and the console's certificate, which agents pin. It is encrypted with the storage target's recovery key.": "If the console server is lost, the backups on your storage stay readable with the recovery sheets. To also get back the console itself (jobs, schedules, users, settings, history and the stored credentials) and let all agents simply reconnect, back it up every day. The backup holds the database, the secrets key and the console's certificate, which agents pin. It is encrypted with the storage target's recovery key.",
   "containers backed up": "containers backed up",
   "The icon is hidden on the computer now.": "The icon is hidden on the computer now.",
   "backup copy on secondary storage": "backup copy on secondary storage",

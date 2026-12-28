@@ -73,6 +73,10 @@ const (
 	KindTargetTest       = "target-test"
 	KindSnapshotDelete   = "snapshot-delete"
 	KindRecover          = "recover"
+	// KindM365Restore puts parts of a Microsoft 365 backup back into the
+	// tenant, always into new places, after somebody signed in for it
+	// (agents 0.80+).
+	KindM365Restore = "m365-restore"
 )
 
 // Duration returns how long a run took, or has been running when finishedAt

@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"time"
+
+	"github.com/max-zit/backupzit/internal/backend"
 )
 
 // DefaultRetryPause is the wait before the second try of Tries when the
@@ -29,7 +31,8 @@ func TriesUnless(ctx context.Context, pause time.Duration, final func(error) boo
 	}
 	var err error
 	for i := 0; i < 3; i++ {
-		if err = read(); err == nil || ctx.Err() != nil || errors.Is(err, ErrPackTooLarge) || (final != nil && final(err)) {
+		// Nor after the storage's own attempts to connect again failed.
+		if err = read(); err == nil || ctx.Err() != nil || errors.Is(err, ErrPackTooLarge) || errors.Is(err, backend.ErrConnectionLost) || (final != nil && final(err)) {
 			return err
 		}
 		if i < 2 {

@@ -409,8 +409,10 @@ func StoreAreasOpt(ctx context.Context, r *repo.Repository, f io.ReaderAt, size 
 				switch {
 				case got == int(rn.n): // #nosec G115 -- a run is 32 blocks
 					err = nil
-				case errors.Is(err, io.EOF) && rn.j == p.Blocks:
+				case err == io.EOF && rn.j == p.Blocks:
 					// The disk ends early: zeros, not bytes of an earlier run.
+					// Only a plain io.EOF says so: a wrapped one is a connection
+					// that was cut off.
 					clear(buf[got:rn.n])
 					err = nil
 				default:

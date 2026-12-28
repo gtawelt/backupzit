@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -61,6 +62,22 @@ func ownFilter(run api.Run) func(*repo.Snapshot) bool {
 	}
 }
 
+// splitParts splits the backups of the run's job into those the run deals
+// with (ownFilter) and those of the other parts of a split backup.
+func splitParts(sns []*repo.Snapshot, run api.Run) (mine, others []*repo.Snapshot) {
+	tag, foreign := jobTag(run.JobID), foreignFilter(run)
+	for _, sn := range sns {
+		switch {
+		case !hasTag(sn, tag) || foreign(sn):
+		case inPart(sn, run):
+			mine = append(mine, sn)
+		default:
+			others = append(others, sn)
+		}
+	}
+	return mine, others
+}
+
 // foreignFilter reports the backups the console recorded as imported in
 // the run's repository (G3): found on storage and made by another console,
 // they may carry a tag job:N of that console that a job of this console
@@ -98,16 +115,10 @@ func (a *Agent) applyRetention(ctx context.Context, r *repo.Repository, run api.
 	if err != nil {
 		return nil, "retention skipped: " + err.Error(), true
 	}
-	var mine []*repo.Snapshot
-	own := ownFilter(run)
-	for _, sn := range sns {
-		if own(sn) {
-			mine = append(mine, sn)
-		}
-	}
-	remove, held, clean := retentionPlan(mine, run)
+	mine, others := splitParts(sns, run)
+	remove, held, clean := retentionPlan(mine, run, others...)
 	if len(held) > 0 {
-		note = "kept the newest restore point of " + strings.Join(held, ", ") + ": its newer backups failed"
+		note = "kept the newest restore point of " + strings.Join(held, ", ") + ": its newer backups failed or do not have it"
 	}
 	if clean != nil {
 		n := "kept the newest image backup read without errors (" + clean.Time.Local().Format("2006-01-02 15:04") + "): newer ones have places the disk could not read"
@@ -184,7 +195,7 @@ func (a *Agent) withRetention(ctx context.Context, r *repo.Repository, run api.R
 		if json.Unmarshal(res.Stats, &cur) == nil {
 			// A job that backs up more than before (#111) expects new data.
 			grew := run.ScopeGrew || anomaly.NewGuests(run.KnownGuests, runinfo.GuestKeys(res.Details))
-			if reasons := anomaly.DetectWith(run.Kind, cur, run.RecentStats, anomaly.Options{ScopeGrew: grew}); len(reasons) > 0 {
+			if reasons := anomaly.DetectWith(run.Kind, cur, run.RecentStats, anomaly.Options{ScopeGrew: grew, UsualBytes: run.UsualBytes}); len(reasons) > 0 {
 				a.log.Warn("suspicious backup: retention skipped", "run", run.ID, "why", strings.Join(reasons, "; "))
 				run.Retention = nil
 				run.AutoPrune = false // nothing is deleted after it
@@ -192,6 +203,7 @@ func (a *Agent) withRetention(ctx context.Context, r *repo.Repository, run api.R
 			}
 		}
 	}
+	run = withOwnOrigin(run, res.SnapshotID)
 	if err := a.keepImmutable(ctx, r, run, res.SnapshotID); err != nil {
 		a.log.Warn("extend immutability", "run", run.ID, "err", err)
 		res.Status = api.StatusWarning
@@ -256,20 +268,15 @@ func (a *Agent) keepImmutable(ctx context.Context, r *repo.Repository, run api.R
 		return err
 	}
 	defer lock.Unlock()
-	var mine []*repo.Snapshot
+	var mine, others []*repo.Snapshot
 	if run.JobID != 0 {
 		all, err := r.ListSnapshots(ctx)
 		if err != nil {
 			return err
 		}
-		own := ownFilter(run)
-		for _, sn := range all {
-			if own(sn) {
-				mine = append(mine, sn)
-			}
-		}
+		mine, others = splitParts(all, run)
 	}
-	sns, err := keepSet(mine, run, snapshotID, func() (*repo.Snapshot, error) { return r.LoadSnapshot(ctx, snapshotID) })
+	sns, err := keepSet(mine, run, snapshotID, func() (*repo.Snapshot, error) { return r.LoadSnapshot(ctx, snapshotID) }, others...)
 	if err != nil || len(sns) == 0 {
 		return err
 	}
@@ -298,13 +305,13 @@ func (a *Agent) keepImmutable(ctx context.Context, r *repo.Repository, run api.R
 // job (mine) that its retention policy keeps, all of them without a policy,
 // plus the snapshot just written (snapshotID, read with load when it is not
 // among mine). Snapshots a VM runs from (run.KeepSnapshots) are always kept.
-func keepSet(mine []*repo.Snapshot, run api.Run, snapshotID string, load func() (*repo.Snapshot, error)) ([]*repo.Snapshot, error) {
+func keepSet(mine []*repo.Snapshot, run api.Run, snapshotID string, load func() (*repo.Snapshot, error), others ...*repo.Snapshot) ([]*repo.Snapshot, error) {
 	drop := map[repo.ID]bool{}
 	if run.Retention != nil && !run.Retention.Empty() {
 		// The same set applyRetention removes: a restore point it keeps
 		// for a failing VM or as the newest clean image keeps its lock
 		// too (0.72 review R1-6).
-		remove, _, _ := retentionPlan(mine, run)
+		remove, _, _ := retentionPlan(mine, run, others...)
 		for _, sn := range remove {
 			drop[sn.ID] = true
 		}
@@ -339,13 +346,36 @@ func keepSet(mine []*repo.Snapshot, run api.Run, snapshotID string, load func() 
 // and the newest clean image held (nil when none). run.Retention must be
 // set. The rules live in repo (repo.RetentionPlan): the console applies
 // the same ones when an agent is removed with its newest backups kept.
-func retentionPlan(mine []*repo.Snapshot, run api.Run) (remove []*repo.Snapshot, held []string, clean *repo.Snapshot) {
+func retentionPlan(mine []*repo.Snapshot, run api.Run, others ...*repo.Snapshot) (remove []*repo.Snapshot, held []string, clean *repo.Snapshot) {
 	// Never remove a backup a VM currently runs from (instant recovery).
 	keep := map[string]bool{}
 	for _, id := range run.KeepSnapshots {
 		keep[id] = true
 	}
-	return repo.RetentionPlan(mine, *run.Retention, func(sn *repo.Snapshot) bool { return keep[sn.ID.String()] })
+	return repo.RetentionPlanBy(mine, *run.Retention, runOrigins(run), func(sn *repo.Snapshot) bool { return keep[sn.ID.String()] }, others...)
+}
+
+// runOrigins is what the console knows about the backups in the repository the
+// run writes; nil when it sent nothing (an older console, the first backup).
+func runOrigins(run api.Run) *repo.Origins {
+	if len(run.Origins) == 0 {
+		return nil
+	}
+	o := repo.NewOrigins(run.Origins)
+	if run.Kind == api.KindCopy {
+		return o.Copies()
+	}
+	return o
+}
+
+// withOwnOrigin adds the backup the run just wrote: the console records it
+// only when the run ends.
+func withOwnOrigin(run api.Run, snapshotID string) api.Run {
+	if len(run.Origins) == 0 || snapshotID == "" || run.Kind == api.KindCopy {
+		return run
+	}
+	run.Origins = append(slices.Clip(run.Origins), repo.Origin{ID: snapshotID, To: math.MaxInt32, Local: run.StartedLocally})
+	return run
 }
 
 // retentionRemove selects the snapshots a policy removes, each part of a

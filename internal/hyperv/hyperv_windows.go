@@ -125,22 +125,20 @@ func (d vmDisk) key() string {
 	return fmt.Sprintf("%s%d:%d", strings.ToLower(d.Type), d.Number, d.Location)
 }
 
-// psVMInfo is the PowerShell that describes VM $vm. Each answer is asked once:
-// the host's default folder (it was read three times), the firmware and the
-// size of each disk (read twice) cost about 0.1 s each, per VM and per call.
-const psVMInfo = `$fw = if ($vm.Generation -eq 2) { Get-VMFirmware -VM $vm }
-$vmFolder = try { "$((Get-VMHost -ComputerName $vm.ComputerName).VirtualMachinePath)".TrimEnd([char]92) } catch { $null }
-$vmDisks = @(Get-VMHardDiskDrive -VM $vm | ForEach-Object { [pscustomobject]@{ type="$($_.ControllerType)"; num=$_.ControllerNumber; loc=$_.ControllerLocation; path=$_.Path; size=$(try { (Get-VHD -Path $_.Path).Size } catch { 0 }) } })
-[pscustomobject]@{
+// psVMInfo describes VM $vm in PowerShell. What more than one property
+// needs is read once: on a busy host each of these calls takes a second or
+// more (#197). disksize is added in decodeVMs.
+const psVMInfo = `if ($null -eq $vmdir) { $vmdir = try { "$((Get-VMHost -ComputerName $vm.ComputerName).VirtualMachinePath)".TrimEnd([char]92) } catch { "" } };
+ $fw = if ($vm.Generation -eq 2) { Get-VMFirmware -VM $vm } else { $null };
+ [pscustomobject]@{
  id=$vm.Id.Guid; name=$vm.Name; state="$($vm.State)"; generation=$vm.Generation; version="$($vm.Version)";
  cpu=$vm.ProcessorCount; memory=$vm.MemoryStartup; dynamic=$vm.DynamicMemoryEnabled; memmin=$vm.MemoryMinimum; memmax=$vm.MemoryMaximum;
  secureboot=$(if ($fw) { "$($fw.SecureBoot)" } else { "" });
  template=$(if ($fw) { "$($fw.SecureBootTemplate)" } else { "" });
  tpm=$(try { [bool](Get-VMSecurity -VM $vm).TpmEnabled } catch { $false });
- notes="$($vm.Notes)"; checkpointtype="$($vm.CheckpointType)"; clustered=[bool]$vm.IsClustered; replication="$($vm.ReplicationMode)"; path=$(if ($null -ne $vmFolder -and "$($vm.Path)".TrimEnd([char]92) -ieq $vmFolder) { "" } else { "$($vm.Path)" }); snapshotpath=$(if ($null -ne $vmFolder -and "$($vm.SnapshotFileLocation)".TrimEnd([char]92) -ieq $vmFolder) { "" } else { "$($vm.SnapshotFileLocation)" }); smartpagingpath=$(if ($null -ne $vmFolder -and "$($vm.SmartPagingFilePath)".TrimEnd([char]92) -ieq $vmFolder) { "" } else { "$($vm.SmartPagingFilePath)" });
+ notes="$($vm.Notes)"; checkpointtype="$($vm.CheckpointType)"; clustered=[bool]$vm.IsClustered; replication="$($vm.ReplicationMode)"; path=$(if ("$($vm.Path)".TrimEnd([char]92) -ieq $vmdir) { "" } else { "$($vm.Path)" }); snapshotpath=$(if ("$($vm.SnapshotFileLocation)".TrimEnd([char]92) -ieq $vmdir) { "" } else { "$($vm.SnapshotFileLocation)" }); smartpagingpath=$(if ("$($vm.SmartPagingFilePath)".TrimEnd([char]92) -ieq $vmdir) { "" } else { "$($vm.SmartPagingFilePath)" });
  nics=@(Get-VMNetworkAdapter -VM $vm | ForEach-Object { [pscustomobject]@{ switch="$($_.SwitchName)"; mac=$_.MacAddress; dynamicmac=$_.DynamicMacAddressEnabled; vlan=[int](Get-VMNetworkAdapterVlan -VMNetworkAdapter $_).AccessVlanId } });
- disks=$vmDisks;
- disksize=[uint64](($vmDisks | Measure-Object -Property size -Sum).Sum)
+ disks=@(Get-VMHardDiskDrive -VM $vm | ForEach-Object { [pscustomobject]@{ type="$($_.ControllerType)"; num=$_.ControllerNumber; loc=$_.ControllerLocation; path=$_.Path; size=$(try { (Get-VHD -Path $_.Path).Size } catch { 0 }) } })
 }`
 
 func listVMs(ctx context.Context) ([]vmInfo, error) {
@@ -227,6 +225,12 @@ func decodeVMs(out []byte) ([]vmInfo, error) {
 	if err := json.Unmarshal([]byte(s), &vms); err != nil {
 		return nil, fmt.Errorf("parse VM list: %w", err)
 	}
+	for i := range vms {
+		vms[i].DiskSize = 0
+		for _, d := range vms[i].Disks {
+			vms[i].DiskSize += d.Size
+		}
+	}
 	return vms, nil
 }
 
@@ -289,7 +293,7 @@ func hostEnv(ctx context.Context) (version, cluster string, folders []string) {
 }
 
 func GetInventory(ctx context.Context) (*hypinv.Inventory, error) {
-	vms, err := listVMs(ctx)
+	vms, err := inventoryVMs(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -314,7 +318,7 @@ func GetInventory(ctx context.Context) (*hypinv.Inventory, error) {
 			status = strings.ToLower(vm.State)
 		}
 		inv.Guests = append(inv.Guests, hypinv.Guest{VMID: VMIDFor(vm.ID), ID: vm.ID, Name: vm.Name, Type: "vm", Node: host,
-			Status: status, MaxDisk: vm.DiskSize, MaxMem: vm.Memory, Clustered: vm.Clustered})
+			Status: status, MaxDisk: vm.size, MaxMem: vm.Memory, Clustered: vm.Clustered})
 	}
 	sort.Slice(inv.Guests, func(i, j int) bool { return strings.ToLower(inv.Guests[i].Name) < strings.ToLower(inv.Guests[j].Name) })
 	inv.Storage = storageFolders(vms, folders)
@@ -324,7 +328,7 @@ func GetInventory(ctx context.Context) (*hypinv.Inventory, error) {
 // storageFolders are the folders offered for restored disks: the host's
 // default virtual hard disk folder, the Cluster Shared Volumes and the
 // folders of existing VM disks.
-func storageFolders(vms []vmInfo, fromHost []string) []string {
+func storageFolders(vms []invVM, fromHost []string) []string {
 	seen := map[string]bool{}
 	var out []string
 	add := func(p string) {
@@ -339,7 +343,9 @@ func storageFolders(vms []vmInfo, fromHost []string) []string {
 	}
 	for _, vm := range vms {
 		for _, d := range vm.Disks {
-			add(filepath.Dir(d.Path))
+			if isDiskFile(d) {
+				add(filepath.Dir(d))
+			}
 		}
 	}
 	return out

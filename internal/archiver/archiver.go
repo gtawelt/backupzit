@@ -40,6 +40,10 @@ type Options struct {
 	// node_modules); a pattern with a path separator is matched against the
 	// full path (/srv/data/cache, C:\Data\Temp\*).
 	Excludes []string
+	// SkipFile, if set, leaves out the files it returns true for, by their
+	// path as the walk sees it: the agent's own configuration also under
+	// another name of its folder (0.80 S7). A source named so is an error.
+	SkipFile func(path string) bool
 	// Progress, if set, is called for each file processed, and about every
 	// 500 ms while one file is read. Files and Bytes count the files done;
 	// BytesRead and Bytes include what was read of the file in progress.
@@ -111,7 +115,8 @@ type Archiver struct {
 	roots []string
 	// sources are the paths of the sources as the walk sees them, for
 	// Options.SourceUnreadable.
-	sources map[string]bool
+	sources     map[string]bool
+	xattrWarned bool // archivePath (the walk only)
 	// links maps hard link keys to the first stored node (used by the walk
 	// only: hard-linked files are read in the walk, not by the readers).
 	links map[string]*repo.Node
@@ -322,6 +327,11 @@ func Run(ctx context.Context, r *repo.Repository, opts Options) (*repo.Snapshot,
 		pseudo: pseudoMounts(),
 		skips:  systemSkips(abs),
 		roots:  abs,
+	}
+	if opts.System != nil {
+		for _, p := range opts.System.Problems {
+			a.addError("machine", errors.New(p))
+		}
 	}
 	// Chunks and trees are compressed and encrypted on several goroutines
 	// and reach the packs in the order they were saved.
@@ -582,6 +592,10 @@ func (a *Archiver) saveVDir(ctx context.Context, d *vdir, parent *repo.Tree) (re
 		}
 		if child.source {
 			a.markSource(child.realPath)
+			if a.opts.SkipFile != nil && a.opts.SkipFile(child.realPath) {
+				a.addError(child.realPath, errors.New("the agent's own configuration (with its secret) is never backed up; remove it from the job"))
+				continue
+			}
 			n, ok, err := a.archivePath(ctx, child.realPath, name, pnode, nil)
 			if err != nil {
 				return repo.ID{}, err
@@ -633,8 +647,12 @@ func (a *Archiver) addError(path string, err error) {
 	a.stats.Errors = append(a.stats.Errors, fmt.Sprintf("%s: %v", path, err))
 }
 
-func (a *Archiver) excluded(p, name string) bool {
-	for _, pat := range a.opts.Excludes {
+func (a *Archiver) excluded(p, name string) bool { return Excluded(a.opts.Excludes, p, name) }
+
+// Excluded tells whether one of the patterns leaves out the file or folder p
+// with the given name.
+func Excluded(patterns []string, p, name string) bool {
+	for _, pat := range patterns {
 		if strings.ContainsAny(pat, `/\`) {
 			if matchPath(pat, p) {
 				return true
@@ -679,7 +697,12 @@ func (a *Archiver) archivePath(ctx context.Context, p, name string, parent *repo
 		WinAttrs: fsutil.WinAttrs(fi),
 	}
 	if runtime.GOOS != "windows" {
-		n.Unix = unixMeta(a.src(p), fi)
+		var xerr error
+		if n.Unix, xerr = unixMeta(a.src(p), fi); xerr != nil && !a.xattrWarned {
+			// Once per run: a failing disk has this on many files.
+			a.xattrWarned = true
+			a.addError(p, fmt.Errorf("access rights (ACLs) or other extended attributes could not be read, here and maybe on more files; their contents are backed up: %w", xerr))
+		}
 	}
 	switch {
 	case fi.Mode().IsRegular():
@@ -748,7 +771,7 @@ func (a *Archiver) archivePath(ctx context.Context, p, name string, parent *repo
 		var pend []*pendingFile
 		defer func() { waitPending(pend) }()
 		for _, e := range entries {
-			if a.excluded(filepath.Join(p, e.Name()), e.Name()) {
+			if a.excluded(filepath.Join(p, e.Name()), e.Name()) || a.opts.SkipFile != nil && a.opts.SkipFile(filepath.Join(p, e.Name())) {
 				continue
 			}
 			var pn *repo.Node
@@ -786,6 +809,11 @@ func (a *Archiver) archivePath(ctx context.Context, p, name string, parent *repo
 		if err != nil {
 			a.addError(p, fmt.Errorf("unsupported special file: %w", err))
 			return n, false, nil
+		}
+		if volumeMountTarget(target) && !clusterStorage(p) && !a.volumeIsSource(target) {
+			// Windows shows a volume mounted in a folder as a link to it:
+			// only the link is stored, so its files must not look backed up.
+			a.addError(p, errors.New("another volume is mounted in this folder: its files are not in this backup; back that volume up as a source of its own, for example by its drive letter, or exclude the folder to end this warning"))
 		}
 		n.Type = repo.NodeSymlink
 		n.LinkTarget = target
@@ -1125,4 +1153,38 @@ func writeWorkers(readers int) int {
 // chunks every reader holds.
 func hashAhead(workers, readers int) int {
 	return min(workers, max(repo.DefaultWriteWorkers(), readers))
+}
+
+// volumeMountTarget tells whether a link's target is a whole Windows volume
+// (a mount point), not a folder.
+func volumeMountTarget(target string) bool {
+	t := strings.ToLower(strings.ReplaceAll(target, `/`, `\`))
+	t = strings.TrimPrefix(strings.TrimPrefix(t, `\\?\`), `\??\`)
+	return strings.HasPrefix(t, `volume{`) && strings.Contains(strings.TrimSuffix(t, `\`), `}`) && !strings.Contains(strings.TrimSuffix(t, `\`), `}\`)
+}
+
+// clusterStorage tells whether p is a shared volume of a Hyper-V cluster
+// (C:\ClusterStorage\Volume1): Windows mounts it there on every node, and it
+// holds VMs, which have their own backup.
+func clusterStorage(p string) bool {
+	_, rest, ok := strings.Cut(filepath.ToSlash(p), ":/")
+	return ok && len(rest) > 15 && strings.EqualFold(rest[:15], "ClusterStorage/")
+}
+
+// volumeIsSource tells whether a source of this backup is on the volume a
+// mount point leads to: then the volume is backed up through that source.
+func (a *Archiver) volumeIsSource(target string) bool {
+	guid := func(s string) string {
+		_, g, _ := strings.Cut(strings.ToLower(s), "volume{")
+		g, _, _ = strings.Cut(g, "}")
+		return g
+	}
+	for _, p := range a.opts.Paths {
+		if v := filepath.VolumeName(p); v != "" {
+			if g := guid(fsutil.VolumeGUID(v)); g != "" && g == guid(target) {
+				return true
+			}
+		}
+	}
+	return false
 }

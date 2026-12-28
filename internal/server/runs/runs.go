@@ -6,6 +6,7 @@ package runs
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -55,6 +56,10 @@ type Spec struct {
 	SystemRestore  any
 	Part           string
 	Batch          *int64
+	// SourceKind and SourceRef say what the backup holds: the kind of the
+	// job backed up, and the share or tenant (migration 100).
+	SourceKind string
+	SourceRef  string
 }
 
 // Conflict says which queued or running runs block another one. The listed
@@ -73,6 +78,9 @@ type Conflict struct {
 	// MatchVMwareHost also matches SQL NULL when VMwareHost is nil. A plain
 	// nil VMwareHost otherwise leaves the condition out.
 	MatchVMwareHost bool
+	// InstantRun matches the runs that end this instant VM. The new run is
+	// then also refused when the VM is not running any more.
+	InstantRun *int64
 }
 
 // QueryRower is satisfied by the pool and a transaction.
@@ -92,8 +100,8 @@ func nullableInt64(v *int64) any {
 	return *v
 }
 
-const insertColumns = `agent_id, job_id, kind, trigger, repo_url, target_id, snapshot_id, paths, notified, chat_notified, vmware_host_id, source_target_id, source_repo_url, excludes, image_disk, image_partitions, restore_target, restore_verify, status, job_name, recover_of, target_disk, keep_offline, new_hardware, driver_path, target_identity, vm_restore, system_restore, part, batch`
-const insertSelect = `$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30`
+const insertColumns = `agent_id, job_id, kind, trigger, repo_url, target_id, snapshot_id, paths, notified, chat_notified, vmware_host_id, source_target_id, source_repo_url, excludes, image_disk, image_partitions, restore_target, restore_verify, status, job_name, recover_of, target_disk, keep_offline, new_hardware, driver_path, target_identity, vm_restore, system_restore, part, batch, source_kind, source_ref`
+const insertSelect = `$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32`
 
 func insertArgs(spec Spec) []any {
 	paths := spec.Paths
@@ -119,6 +127,7 @@ func insertArgs(spec Spec) []any {
 		excludes, imageDisk, spec.ImagePartitions, spec.RestoreTarget, spec.RestoreVerify,
 		status, spec.JobName, nullableInt64(spec.RecoverOf), spec.TargetDisk, spec.KeepOffline, spec.NewHardware,
 		spec.DriverPath, spec.TargetIdentity, spec.VMRestore, spec.SystemRestore, spec.Part, nullableInt64(spec.Batch),
+		spec.SourceKind, spec.SourceRef,
 	}
 }
 
@@ -163,9 +172,15 @@ func buildOnceInsert(spec Spec, conflict Conflict) (string, []any) {
 			add("vmware_host_id=$%d", *conflict.VMwareHost)
 		}
 	}
+	also := ""
+	if conflict.InstantRun != nil {
+		add("vm_restore->>'instant_run'=$%d", strconv.FormatInt(*conflict.InstantRun, 10))
+		args = append(args, *conflict.InstantRun)
+		also = fmt.Sprintf(" AND EXISTS (SELECT 1 FROM runs WHERE id=$%d AND details->>'state'='running')", len(args))
+	}
 	query := `INSERT INTO runs(` + insertColumns + `)
 		SELECT ` + insertSelect + `
-		WHERE NOT EXISTS (SELECT 1 FROM runs WHERE ` + strings.Join(where, " AND ") + `)
+		WHERE NOT EXISTS (SELECT 1 FROM runs WHERE ` + strings.Join(where, " AND ") + `)` + also + `
 		RETURNING id`
 	return query, args
 }
@@ -212,9 +227,9 @@ func InsertOnce(ctx context.Context, db Beginner, key string, spec Spec, conflic
 // same snapshot already exists.
 func InsertRecovered(ctx context.Context, tx pgx.Tx, of int64, snapshotID string, stats, errs any, message string) error {
 	_, err := tx.Exec(ctx, `INSERT INTO runs(agent_id, job_id, kind, status, trigger, repo_url, target_id, paths, snapshot_id,
-			queued_at, started_at, finished_at, stats, errors, message, recover_of, notified, chat_notified)
+			queued_at, started_at, finished_at, stats, errors, message, recover_of, notified, chat_notified, source_kind, source_ref)
 		SELECT f.agent_id, f.job_id, 'backup', 'warning', 'recovered', f.repo_url, f.target_id, f.paths, $2,
-			f.queued_at - interval '1 millisecond', f.started_at, f.finished_at, $3, $4, $5, f.id, true, true
+			f.queued_at - interval '1 millisecond', f.started_at, f.finished_at, $3, $4, $5, f.id, true, true, f.source_kind, f.source_ref
 		FROM runs f WHERE f.id=$1
 		AND NOT EXISTS (SELECT 1 FROM runs o WHERE o.snapshot_id=$2 AND o.repo_url=f.repo_url AND o.target_id IS NOT DISTINCT FROM f.target_id)`,
 		of, snapshotID, stats, errs, message)
@@ -232,14 +247,16 @@ type Imported struct {
 	Stats, Details                 any
 	Errors                         []string
 	Message                        string
+	SourceKind, SourceRef          string
+	JobRef                         int64
 }
 
 // InsertImported stores r. It does not rewrite or validate the snapshot.
 func InsertImported(ctx context.Context, tx pgx.Tx, r Imported) error {
 	_, err := tx.Exec(ctx, `INSERT INTO runs(agent_id, job_name, kind, status, trigger, repo_url, target_id, paths, snapshot_id,
-			queued_at, started_at, finished_at, stats, errors, message, details)
-		VALUES($1,$2,$3,$4,'imported',$5,$6,$7,$8,$9,$9,$10,$11,$12,$13,$14)`,
+			queued_at, started_at, finished_at, stats, errors, message, details, source_kind, source_ref, job_ref, notified, chat_notified)
+		VALUES($1,$2,$3,$4,'imported',$5,$6,$7,$8,$9,$9,$10,$11,$12,$13,$14,$15,$16,$17,true,true)`,
 		r.AgentID, r.JobName, r.Kind, r.Status, r.RepoURL, r.TargetID, r.Paths, r.SnapshotID, r.At, r.FinishedAt,
-		r.Stats, r.Errors, r.Message, r.Details)
+		r.Stats, r.Errors, r.Message, r.Details, r.SourceKind, r.SourceRef, r.JobRef)
 	return err
 }

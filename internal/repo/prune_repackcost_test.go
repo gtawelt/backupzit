@@ -12,14 +12,14 @@ import (
 	"time"
 )
 
-// countingBackend counts the bytes of data packs written and read.
-type countingBackend struct {
+// byteCountBackend counts the bytes of data packs written and read.
+type byteCountBackend struct {
 	*memBackend
 	mu            sync.Mutex
 	saved, loaded uint64
 }
 
-func (c *countingBackend) Save(ctx context.Context, name string, data []byte) error {
+func (c *byteCountBackend) Save(ctx context.Context, name string, data []byte) error {
 	if strings.HasPrefix(name, "data/") {
 		c.mu.Lock()
 		c.saved += uint64(len(data))
@@ -28,7 +28,7 @@ func (c *countingBackend) Save(ctx context.Context, name string, data []byte) er
 	return c.memBackend.Save(ctx, name, data)
 }
 
-func (c *countingBackend) LoadRange(ctx context.Context, name string, off int64, n int) ([]byte, error) {
+func (c *byteCountBackend) LoadRange(ctx context.Context, name string, off int64, n int) ([]byte, error) {
 	if strings.HasPrefix(name, "data/") {
 		c.mu.Lock()
 		c.loaded += uint64(n)
@@ -37,7 +37,7 @@ func (c *countingBackend) LoadRange(ctx context.Context, name string, off int64,
 	return c.memBackend.LoadRange(ctx, name, off, n)
 }
 
-func (c *countingBackend) reset() (saved, loaded uint64) {
+func (c *byteCountBackend) reset() (saved, loaded uint64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	saved, loaded = c.saved, c.loaded
@@ -45,7 +45,7 @@ func (c *countingBackend) reset() (saved, loaded uint64) {
 	return saved, loaded
 }
 
-func (c *countingBackend) dataBytes() (n uint64) {
+func (c *byteCountBackend) dataBytes() (n uint64) {
 	for _, b := range c.objects("data/") {
 		n += uint64(len(b))
 	}
@@ -57,7 +57,7 @@ func (c *countingBackend) dataBytes() (n uint64) {
 // prunes, as the agent does after a Hyper-V backup.
 type diskSim struct {
 	t       testing.TB
-	be      *countingBackend
+	be      *byteCountBackend
 	blocks  []int // version of each block
 	blockSz int
 	rnd     *rand.Rand
@@ -65,7 +65,7 @@ type diskSim struct {
 }
 
 func newDiskSim(t testing.TB, blocks, blockSz int) *diskSim {
-	return &diskSim{t: t, be: &countingBackend{memBackend: newMemBackend()}, blocks: make([]int, blocks), blockSz: blockSz, rnd: rand.New(rand.NewSource(1))}
+	return &diskSim{t: t, be: &byteCountBackend{memBackend: newMemBackend()}, blocks: make([]int, blocks), blockSz: blockSz, rnd: rand.New(rand.NewSource(1))}
 }
 
 func (d *diskSim) content(i int) []byte {

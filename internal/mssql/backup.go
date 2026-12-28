@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -77,16 +76,17 @@ func BackupToRepo(ctx context.Context, r *repo.Repository, o BackupOptions) (*re
 	if err != nil {
 		return nil, problems, err
 	}
-	stage := filepath.Join(dir, fmt.Sprintf("backupzit-%d", time.Now().UnixNano()))
-	if err := os.MkdirAll(stage, 0o755); err != nil { // #nosec G301 -- SQL Server's service account writes the backup into it
+	stage, done, err := newStage(dir, "backupzit-", o.Log)
+	if err != nil {
 		return nil, problems, err
 	}
-	defer os.RemoveAll(stage)
+	defer done()
 	meta := &repo.SQLBackup{Instance: srv.Instance, Kind: o.Kind}
 	ext := ".bak"
 	if o.Kind == "log" {
 		ext = ".trn"
 	}
+	used := map[string]bool{}
 	for _, d := range dbs {
 		if d.State != "ONLINE" {
 			problems = append(problems, fmt.Sprintf("database %s is %s", d.Name, strings.ToLower(d.State)))
@@ -95,7 +95,7 @@ func BackupToRepo(ctx context.Context, r *repo.Repository, o BackupOptions) (*re
 		if o.Kind == "log" && (d.Recovery == "SIMPLE" || strings.EqualFold(d.Name, "master")) {
 			continue // no log backups in the simple recovery model
 		}
-		file := filepath.Join(stage, safeFile(d.Name)+ext)
+		file := filepath.Join(stage, stageFile(d.Name, ext, used))
 		o.Log("backing up", "database", d.Name, "kind", o.Kind)
 		info, err := srv.Backup(ctx, d.Name, o.Kind, file, o.CopyOnly && o.Kind == "full")
 		if err != nil {
@@ -116,7 +116,12 @@ func BackupToRepo(ctx context.Context, r *repo.Repository, o BackupOptions) (*re
 			Start: info.Start, Finish: info.Finish})
 	}
 	if len(meta.Databases) == 0 {
-		if len(problems) > 0 && o.Kind == "full" {
+		if o.Kind == "full" {
+			if len(problems) == 0 {
+				// Not a success: the databases may be there and hidden from the
+				// account the agent uses.
+				return nil, nil, errors.New("no database was backed up: the instance lists none that this job selects (there are none, or the account the agent signs in with may not see them)")
+			}
 			return nil, problems, errors.New("no database was backed up")
 		}
 		return nil, problems, nil
@@ -193,11 +198,11 @@ func RestoreFromRepo(ctx context.Context, r *repo.Repository, full *repo.Snapsho
 	if err != nil {
 		return 0, err
 	}
-	stage := filepath.Join(dir, fmt.Sprintf("backupzit-restore-%d", time.Now().UnixNano()))
-	if err := os.MkdirAll(stage, 0o755); err != nil { // #nosec G301 -- SQL Server's service account writes the backup into it
+	stage, done, err := newStage(dir, "backupzit-restore-", o.Log)
+	if err != nil {
 		return 0, err
 	}
-	defer os.RemoveAll(stage)
+	defer done()
 	fetch := func(sn *repo.Snapshot, db *repo.SQLDatabase, n int) (string, error) {
 		sub := filepath.Join(stage, fmt.Sprintf("%03d", n))
 		st, err := restorer.Run(ctx, r, sn, restorer.Options{Target: sub, Include: []string{db.File}})
@@ -226,8 +231,14 @@ func RestoreFromRepo(ctx context.Context, r *repo.Repository, full *repo.Snapsho
 	return len(logFiles), err
 }
 
+// IsBackup tells whether sn is a SQL Server backup: a repository can also
+// hold those of PostgreSQL and MySQL, with databases of the same name.
+func IsBackup(sn *repo.Snapshot) bool {
+	return sn != nil && sn.SQL != nil && (sn.SQL.Engine == "" || sn.SQL.Engine == "mssql")
+}
+
 func findDB(sn *repo.Snapshot, name string) *repo.SQLDatabase {
-	if sn == nil || sn.SQL == nil {
+	if !IsBackup(sn) {
 		return nil
 	}
 	for i := range sn.SQL.Databases {
@@ -260,7 +271,7 @@ func findFile(dir, base string) (string, error) {
 func StoredLogEnds(sns []*repo.Snapshot) map[string]repo.SQLDatabase {
 	out := map[string]repo.SQLDatabase{}
 	for _, sn := range sns {
-		if sn.SQL == nil || sn.SQL.Kind != "log" || (sn.SQL.Engine != "" && sn.SQL.Engine != "mssql") {
+		if !IsBackup(sn) || sn.SQL.Kind != "log" {
 			continue
 		}
 		for _, d := range sn.SQL.Databases {

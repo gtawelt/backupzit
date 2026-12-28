@@ -97,6 +97,17 @@ const (
 	// VMwareDiskExclude leaves matching disks out of VMware backups. The
 	// base fix is fork-only, so an official 0.72 agent must not pass.
 	VMwareDiskExclude = "0.72.0-gtawelt.1"
+	// CopyRetention knows the retention rules of a copy, M365Restore
+	// restores into the tenant and M365ExcludeOneDrive leaves out the
+	// OneDrive of single accounts (#195). Upstream added them in 0.80.0;
+	// the fork's 0.80.0-gtawelt.1 was built before that and has none.
+	CopyRetention       = "0.80.0-gtawelt.2"
+	M365Restore         = "0.80.0-gtawelt.2"
+	M365ExcludeOneDrive = "0.80.0-gtawelt.2"
+	// SourceCheck checks by itself that a restore fits what was backed up.
+	SourceCheck = "0.81.0"
+	// UsualBytes applies the accepted amount of new data (#204) itself.
+	UsualBytes = "0.83.0"
 )
 
 // Version is a parsed version ("0.65.0") in comparable form.

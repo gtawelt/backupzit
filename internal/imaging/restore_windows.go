@@ -55,6 +55,9 @@ func Restore(ctx context.Context, r *repo.Repository, sn *repo.Snapshot, opts Re
 	if _, end := UsableRange(style, target.Size, target.SectorSize); end < last {
 		return nil, fmt.Errorf("target disk %d is too small: %d bytes, the partitions need %d", opts.TargetDisk, target.Size, last+(target.Size-end))
 	}
+	if err := dynamicFits(img, target.Size); err != nil {
+		return nil, err
+	}
 	if target.SectorSize != img.SectorSize {
 		return nil, fmt.Errorf("target disk has %d byte sectors, image was taken from %d byte sectors", target.SectorSize, img.SectorSize)
 	}
@@ -95,6 +98,9 @@ func Restore(ctx context.Context, r *repo.Repository, sn *repo.Snapshot, opts Re
 		if head, err = r.LoadBlob(ctx, repo.DataBlob, img.Head); err != nil {
 			return nil, fmt.Errorf("disk head: %w", err)
 		}
+		if img.HeadTail > 0 && (uint64(len(head)) <= uint64(img.HeadTail) || img.Size < uint64(img.HeadTail)) {
+			return nil, fmt.Errorf("disk head: %d bytes, too short for the end of the disk (%d) it should hold", len(head), img.HeadTail)
+		}
 		if len(head) < 440 {
 			return nil, fmt.Errorf("disk head: %d bytes, too short for MBR boot code", len(head))
 		}
@@ -127,7 +133,8 @@ func Restore(ctx context.Context, r *repo.Repository, sn *repo.Snapshot, opts Re
 	if err != nil {
 		return nil, err
 	}
-	defer windows.CloseHandle(dh)
+	f := diskFile(dh, target.Number)
+	defer f.Close()
 
 	// Take the disk offline while writing so Windows does not mount the
 	// new, still empty partitions (raw writes to mounted volumes fail).
@@ -144,10 +151,12 @@ func Restore(ctx context.Context, r *repo.Repository, sn *repo.Snapshot, opts Re
 	if err := writeLayout(dh, style, diskID, sig, plan, img.SectorSize, target.Size); err != nil {
 		return nil, fmt.Errorf("write partition table: %w", err)
 	}
-	f := os.NewFile(uintptr(dh), physicalDrivePath(target.Number))
 
 	if style == StyleMBR && img.Style == StyleMBR {
 		if err := restoreMBRBootCode(f, img, head); err != nil {
+			return nil, err
+		}
+		if err := restoreLDM(f, img, head, target.Size); err != nil {
 			return nil, err
 		}
 	}
@@ -207,6 +216,14 @@ func Restore(ctx context.Context, r *repo.Repository, sn *repo.Snapshot, opts Re
 	}
 	st.Duration = time.Since(start)
 	return st, nil
+}
+
+// diskFile is the file on the disk handle h. The file owns the handle: it
+// is closed through it, once. (Closed by itself, the handle was closed a
+// second time when the garbage collector found the file, and by then its
+// number could belong to another open file of the agent.)
+func diskFile(h windows.Handle, disk int) *os.File {
+	return os.NewFile(uintptr(h), physicalDrivePath(disk))
 }
 
 func lockVolume(guidPath string) (windows.Handle, error) {

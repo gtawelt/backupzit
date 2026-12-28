@@ -124,8 +124,8 @@ func TestOIDCGroupsFromUserInfo(t *testing.T) {
 	idp.nonce = q.Get("nonce")
 	idp.mu.Unlock()
 
-	_, loc, body = user.do("GET", "/login/sso/callback?code=c1&state="+url.QueryEscape(q.Get("state")), nil)
-	if loc != "/" {
+	status, loc, body = user.do("GET", "/login/sso/callback?code=c1&state="+url.QueryEscape(q.Get("state")), nil)
+	if ssoLanding(t, status, loc, body) != "/" {
 		t.Fatalf("callback did not sign in: %q %.400s", loc, body)
 	}
 	// alice got the administrator role from her userinfo groups.
@@ -158,8 +158,9 @@ func TestOIDCLoginReturnsToSafeConsolePath(t *testing.T) {
 	idp.nonce = au.Query().Get("nonce")
 	idp.mu.Unlock()
 	_, loc, body := user.do("GET", "/login/sso/callback?code=c1&state="+url.QueryEscape(au.Query().Get("state")), nil)
-	if loc != "/jobs?tab=recent" {
-		t.Fatalf("single sign-on return: %q %.300s", loc, body)
+	// A page of the console ends the redirects and opens the page (#201).
+	if m := refreshTo.FindStringSubmatch(body); loc != "" || m == nil || m[1] != "/jobs?tab=recent" {
+		t.Fatalf("single sign-on return: %q %q %.300s", loc, m, body)
 	}
 }
 

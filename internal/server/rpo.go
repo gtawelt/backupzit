@@ -22,9 +22,19 @@ type RPOState = rpo.State
 func rpoState(j Job, c *JobCoverage, now time.Time) RPOState {
 	var lastGood *time.Time
 	if c != nil {
-		lastGood = c.LastOK
+		lastGood = c.newestData()
 	}
 	return rpo.Evaluate(j.Options.RPOHours, j.Enabled, j.CreatedAt, lastGood, now)
+}
+
+// newestData is when the job last brought new data to its storage. A copy
+// job whose source job has not succeeded for weeks finds nothing new and
+// still ends well: only a copy of a newer backup counts.
+func (c *JobCoverage) newestData() *time.Time {
+	if c.Copy {
+		return c.CopiedAt
+	}
+	return c.LastOK
 }
 
 // RPOSummary counts the enabled jobs with an RPO.
@@ -94,10 +104,12 @@ const settingRPOChatAlerts = "rpo_chat_alerts"
 func (n *Notifier) rpoAlerts(ctx context.Context, l *language, e EmailSettings, chat ChatSettings, now time.Time) {
 	jobs, err := n.store.ListJobs(ctx)
 	if err != nil {
+		n.log.Error("RPO alerts: read the jobs", "err", err)
 		return
 	}
 	cov, err := n.store.jobCoverage(ctx)
 	if err != nil {
+		n.log.Error("RPO alerts: read the jobs' newest backups", "err", err)
 		return
 	}
 	// Email and chat are tracked apart: a failing mail server retries the

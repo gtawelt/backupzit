@@ -109,6 +109,7 @@ sudo -u postgres psql -c "CREATE DATABASE backupzit OWNER backupzit"</pre>
 <pre>BACKUPZIT_DB=postgres://backupzit:choose-a-strong-password@localhost:5432/backupzit?sslmode=disable
 BACKUPZIT_PUBLIC_URL=https://backup.example.local:8443
 BACKUPZIT_TLS_HOSTS=backup.example.local,10.0.0.10</pre>
+<p>Scrivete l'indirizzo come <code>postgres://user:password@host:port/database</code>. La console si avvia anche con la forma <code>host=… password=…</code>, ma i suoi aggiornamenti la rifiutano (0.81 o successiva), perché la password sarebbe visibile nell'elenco dei processi; rifiutano anche una password che contiene un'interruzione di riga.</p>
 <pre>systemctl start backupzit-server</pre>
 
 <h2 id="docker">5. Docker</h2>
@@ -204,6 +205,7 @@ backupzit-server --set-admin-password 'NEW-PASSWORD'</pre>
   <li>la chiave dei segreti che decifra le credenziali memorizzate;</li>
   <li>il certificato della console, che gli agenti fissano.</li>
 </ul>
+<p>Una console ripristinata non riavvia nulla di vecchio: le esecuzioni che erano in attesa o in corso quando è stato fatto il backup vengono chiuse, e le richieste di approvazione aperte vengono annullate. Riavvia ciò che serve ancora.</p>
 <p>È cifrato con una chiave propria, la <b>chiave del backup della console</b>, non con la chiave di ripristino dello storage che riceve ogni agent che vi fa backup, e deduplicato. Mostrate la chiave in <a href="/settings/console">Impostazioni → Backup della console</a> (dopo la conferma con password o codice) e conservatela con i fogli di ripristino: serve per ripristinare la console. Il primo backup della console con la 0.70 o successiva elimina i backup della console fatti prima della 0.70 e crea un nuovo repository con una nuova chiave principale: i precedenti potevano essere aperti con la chiave di ripristino dello storage. Su uno storage immutabile (repository protetto, S3 Object Lock) i file eliminati restano leggibili tramite la cronologia dello storage finché la loro conservazione non termina. Si conservano i backup più recenti: 14 per impostazione predefinita.</p>
 <p id="console-backup-page">Nella pagina scegliete la <i>Destinazione di archiviazione</i> (storage di rete che la console raggiunge: SFTP, S3, SMB, Azure o un repository protetto, non uno storage raggiungibile solo dagli agenti; il backup va lì nella cartella <code>backupzit-console</code>), l'ora del backup giornaliero (<i>Alle</i>, ora della console) e quanti backup conservare (<i>Conserva</i>). <i>Esegui backup ora</i> ne crea uno subito. La pagina mostra l'ultimo backup con la sua dimensione e l'indirizzo del repository che serve per un ripristino.</p>
 <h3>Ripristinare la console</h3>

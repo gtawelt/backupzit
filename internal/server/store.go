@@ -156,9 +156,9 @@ func (s *Store) CreateTarget(ctx context.Context, t Target) (int64, error) {
 	}
 	s.encryptTarget(&t)
 	var id int64
-	err = s.db.QueryRow(ctx, `INSERT INTO storage_targets(name,kind,url,sftp_password,sftp_key,sftp_host_key,s3_access_key,s3_secret_key,s3_region,smb_password,smb_domain,encrypted,repo_password,s3_lock_days,hardened_key,hardened_fingerprint,azure_key,azure_sas,agents_only,uploads)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) RETURNING id`,
-		t.Name, t.Kind, t.URL, t.SFTPPassword, t.SFTPKey, strings.TrimSpace(t.SFTPHostKey), strings.TrimSpace(t.S3AccessKey), t.S3SecretKey, strings.TrimSpace(t.S3Region), t.SMBPassword, strings.TrimSpace(t.SMBDomain), t.Encrypted, t.RecoveryKey, t.S3LockDays, t.HardenedKey, t.HardenedFingerprint, t.AzureKey, t.AzureSAS, t.AgentsOnly, t.Uploads).Scan(&id)
+	err = s.db.QueryRow(ctx, `INSERT INTO storage_targets(name,kind,url,sftp_password,sftp_key,sftp_host_key,s3_access_key,s3_secret_key,s3_region,smb_password,smb_domain,encrypted,repo_password,s3_lock_days,hardened_key,hardened_fingerprint,azure_key,azure_sas,agents_only,uploads,warn_bytes)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21) RETURNING id`,
+		t.Name, t.Kind, t.URL, t.SFTPPassword, t.SFTPKey, strings.TrimSpace(t.SFTPHostKey), strings.TrimSpace(t.S3AccessKey), t.S3SecretKey, strings.TrimSpace(t.S3Region), t.SMBPassword, strings.TrimSpace(t.SMBDomain), t.Encrypted, t.RecoveryKey, t.S3LockDays, t.HardenedKey, t.HardenedFingerprint, t.AzureKey, t.AzureSAS, t.AgentsOnly, t.Uploads, t.WarnBytes).Scan(&id)
 	if err != nil && strings.Contains(err.Error(), "duplicate key") {
 		return 0, errors.New("a storage target with that name already exists")
 	}
@@ -179,11 +179,11 @@ func (s *Store) SetTargetAgentsOnly(ctx context.Context, id int64, on bool) erro
 	return err
 }
 
-const targetCols = `id, name, kind, url, sftp_password, sftp_key, sftp_host_key, created_at, s3_access_key, s3_secret_key, s3_region, smb_password, smb_domain, encrypted, repo_password, s3_lock_days, hardened_key, hardened_fingerprint, azure_key, azure_sas, agents_only, uploads`
+const targetCols = `id, name, kind, url, sftp_password, sftp_key, sftp_host_key, created_at, s3_access_key, s3_secret_key, s3_region, smb_password, smb_domain, encrypted, repo_password, s3_lock_days, hardened_key, hardened_fingerprint, azure_key, azure_sas, agents_only, uploads, warn_bytes`
 
 func scanTarget(r pgx.Row) (Target, error) {
 	var t Target
-	err := r.Scan(&t.ID, &t.Name, &t.Kind, &t.URL, &t.SFTPPassword, &t.SFTPKey, &t.SFTPHostKey, &t.CreatedAt, &t.S3AccessKey, &t.S3SecretKey, &t.S3Region, &t.SMBPassword, &t.SMBDomain, &t.Encrypted, &t.RecoveryKey, &t.S3LockDays, &t.HardenedKey, &t.HardenedFingerprint, &t.AzureKey, &t.AzureSAS, &t.AgentsOnly, &t.Uploads)
+	err := r.Scan(&t.ID, &t.Name, &t.Kind, &t.URL, &t.SFTPPassword, &t.SFTPKey, &t.SFTPHostKey, &t.CreatedAt, &t.S3AccessKey, &t.S3SecretKey, &t.S3Region, &t.SMBPassword, &t.SMBDomain, &t.Encrypted, &t.RecoveryKey, &t.S3LockDays, &t.HardenedKey, &t.HardenedFingerprint, &t.AzureKey, &t.AzureSAS, &t.AgentsOnly, &t.Uploads, &t.WarnBytes)
 	return t, err
 }
 
@@ -390,6 +390,9 @@ type Agent struct {
 	Hypervisor json.RawMessage
 	// HypervisorAt is when the agent last reported it.
 	HypervisorAt *time.Time
+	// HypervisorError is why the agent could not read that inventory last
+	// time ("" if it could, and for agents before 0.80).
+	HypervisorError string
 	// RemovedAt is set for removed agents kept for their backups.
 	RemovedAt *time.Time
 	// DisplayName is the name shown in the console, set by its users (empty:
@@ -455,12 +458,12 @@ func (a Agent) Online() bool {
 	return agentstate.Online(a.LastSeen, time.Now())
 }
 
-const agentCols = `id, uuid, hostname, repo_dir, os, arch, version, enrolled_at, last_seen_at, inventory, inventory_at, recovery, local_ips, remote_addr, hypervisor, hypervisor_at, max_runs, removed_at, display_name, tags, full_disk_access, missing_after, os_family, hv_cluster_ok, enroll_hostname, hide_tray, tray_hidden, block_disks, block_disks_at, resources, resources_at, user_mode`
+const agentCols = `id, uuid, hostname, repo_dir, os, arch, version, enrolled_at, last_seen_at, inventory, inventory_at, recovery, local_ips, remote_addr, hypervisor, hypervisor_at, max_runs, removed_at, display_name, tags, full_disk_access, missing_after, os_family, hv_cluster_ok, enroll_hostname, hide_tray, tray_hidden, block_disks, block_disks_at, resources, resources_at, user_mode, hypervisor_error`
 
 func scanAgent(r pgx.Row, extra ...any) (Agent, error) {
 	var a Agent
 	var res []byte
-	dest := append([]any{&a.ID, &a.UUID, &a.Hostname, &a.RepoDir, &a.OS, &a.Arch, &a.Version, &a.EnrolledAt, &a.LastSeen, &a.Inventory, &a.InventoryAt, &a.Recovery, &a.LocalIPs, &a.RemoteAddr, &a.Hypervisor, &a.HypervisorAt, &a.MaxRuns, &a.RemovedAt, &a.DisplayName, &a.Tags, &a.FullDiskAccess, &a.MissingAfter, &a.OSFamily, &a.HVClusterOK, &a.EnrollHostname, &a.HideTray, &a.TrayHidden, &a.BlockDisks, &a.BlockDisksAt, &res, &a.ResourcesAt, &a.UserMode}, extra...)
+	dest := append([]any{&a.ID, &a.UUID, &a.Hostname, &a.RepoDir, &a.OS, &a.Arch, &a.Version, &a.EnrolledAt, &a.LastSeen, &a.Inventory, &a.InventoryAt, &a.Recovery, &a.LocalIPs, &a.RemoteAddr, &a.Hypervisor, &a.HypervisorAt, &a.MaxRuns, &a.RemovedAt, &a.DisplayName, &a.Tags, &a.FullDiskAccess, &a.MissingAfter, &a.OSFamily, &a.HVClusterOK, &a.EnrollHostname, &a.HideTray, &a.TrayHidden, &a.BlockDisks, &a.BlockDisksAt, &res, &a.ResourcesAt, &a.UserMode, &a.HypervisorError}, extra...)
 	err := r.Scan(dest...)
 	a.Resources = decodeResources(res)
 	return a, err
@@ -470,14 +473,21 @@ func scanAgent(r pgx.Row, extra ...any) (Agent, error) {
 func (s *Store) AuthenticateAgent(ctx context.Context, uuid, secret string) (Agent, error) {
 	var hash []byte
 	a, err := scanAgent(s.db.QueryRow(ctx, `SELECT `+agentCols+`, secret_hash FROM agents WHERE uuid=$1 AND removed_at IS NULL`, uuid), &hash)
-	if err != nil {
-		return Agent{}, errors.New("unknown agent")
+	if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, ErrNotFound) {
+		return Agent{}, errUnknownAgent
+	} else if err != nil {
+		return Agent{}, err
 	}
 	if subtleEqual(hash, hashToken(secret)) {
 		return a, nil
 	}
-	return Agent{}, errors.New("invalid agent credentials")
+	return Agent{}, errAgentCredentials
 }
+
+var (
+	errUnknownAgent     = errors.New("unknown agent")
+	errAgentCredentials = errors.New("invalid agent credentials")
+)
 
 func (s *Store) TouchAgent(ctx context.Context, id int64, req api.PollRequest, remote string) error {
 	_, err := s.touchAgent(ctx, id, req, remote)
@@ -511,11 +521,16 @@ func (s *Store) touchAgent(ctx context.Context, id int64, req api.PollRequest, r
 	// hypervisor inventory (also one stored while it had root) is dropped,
 	// so that no VM job, restore or restore test is offered on it (0.76 L4).
 	if req.UserMode {
-		if _, err := s.db.Exec(ctx, `UPDATE agents SET hypervisor=NULL, hypervisor_at=NULL WHERE id=$1 AND (hypervisor IS NOT NULL OR hypervisor_at IS NOT NULL)`, id); err != nil {
+		if _, err := s.db.Exec(ctx, `UPDATE agents SET hypervisor=NULL, hypervisor_at=NULL, hypervisor_error='' WHERE id=$1 AND (hypervisor IS NOT NULL OR hypervisor_at IS NOT NULL OR hypervisor_error<>'')`, id); err != nil {
 			return ch, err
 		}
 	} else if len(req.Hypervisor) > 0 && len(req.Hypervisor) < 4<<20 {
 		if _, err := s.db.Exec(ctx, `UPDATE agents SET hypervisor=$2, hypervisor_at=now() WHERE id=$1`, id, req.Hypervisor); err != nil {
+			return ch, err
+		}
+	}
+	if req.HypervisorError != nil && !req.UserMode { // agents 0.80 and newer (#197)
+		if _, err := s.db.Exec(ctx, `UPDATE agents SET hypervisor_error=$2 WHERE id=$1 AND hypervisor_error<>$2`, id, clipName(*req.HypervisorError, api.MaxHypervisorError)); err != nil {
 			return ch, err
 		}
 	}
@@ -732,26 +747,9 @@ func (s *Store) checkJob(ctx context.Context, j *Job) error {
 	default:
 		return fmt.Errorf("unknown job kind %q", j.Kind)
 	}
-	sc, err := ParseSchedule(j.Schedule)
-	if err != nil {
+	if err := s.checkSchedule(ctx, j); err != nil {
 		return err
 	}
-	if sc.Kind == SchedAfter && j.Kind != JobCopy {
-		return errors.New("\"after each backup\" is only available for copy jobs")
-	}
-	if sc.Kind == SchedChain {
-		if err := s.checkChain(ctx, j.ID, sc.AfterJob); err != nil {
-			return err
-		}
-	}
-	if j.Options.Window && (sc.Kind == SchedDaily || sc.Kind == SchedMonthly) {
-		for _, t := range sc.Times {
-			if h, _, err := parseHM(t); err == nil && !j.Options.InWindow(h) {
-				return fmt.Errorf("the start time %s is outside the backup window %s", t, j.Options.WindowText())
-			}
-		}
-	}
-	j.Schedule = sc.Encode()
 	if j.Kind == JobVM && j.VMwareHostID != nil {
 		if h, err := s.GetVMwareHost(ctx, *j.VMwareHostID); err == nil && h.ProxyAgentID != nil {
 			j.AgentID = *h.ProxyAgentID
@@ -850,6 +848,35 @@ func (s *Store) checkJob(ctx context.Context, j *Job) error {
 	return s.checkReplica(ctx, j, agent)
 }
 
+// checkSchedule validates and normalizes the schedule of a job.
+func (s *Store) checkSchedule(ctx context.Context, j *Job) error {
+	sc, err := ParseSchedule(j.Schedule)
+	if err != nil {
+		return err
+	}
+	if sc.Kind == SchedAfter && j.Kind != JobCopy {
+		return errors.New("\"after each backup\" is only available for copy jobs")
+	}
+	after := sc.AfterJob
+	if sc.Kind == SchedAfter && j.SourceJobID != nil {
+		after = *j.SourceJobID
+	}
+	if after != 0 {
+		if err := s.checkChain(ctx, j.ID, after); err != nil {
+			return err
+		}
+	}
+	if j.Options.Window && (sc.Kind == SchedDaily || sc.Kind == SchedMonthly) {
+		for _, t := range sc.Times {
+			if h, _, err := parseHM(t); err == nil && !j.Options.InWindow(h) {
+				return fmt.Errorf("the start time %s is outside the backup window %s", t, j.Options.WindowText())
+			}
+		}
+	}
+	j.Schedule = sc.Encode()
+	return nil
+}
+
 func (s *Store) CreateJob(ctx context.Context, j Job) (int64, error) {
 	if err := s.checkJob(ctx, &j); err != nil {
 		return 0, err
@@ -897,13 +924,15 @@ func (s *Store) SetJobEnabled(ctx context.Context, id int64, enabled bool) error
 	return err
 }
 
-// keepJobNameSQL records a job's name on its runs before the job goes, so
-// the history and the storage pages still name the backups of a deleted job
-// (only removing an agent did that before, 0.65).
-const keepJobNameSQL = `UPDATE runs r SET job_name=j.name FROM jobs j WHERE r.job_id=j.id AND r.job_name='' AND `
+// keepJobNameSQL records a job's name and ID on its runs before the job
+// goes, so the history and the storage pages still name the backups of a
+// deleted job (only removing an agent did that before, 0.65) and log backups
+// stay with their full backup (C10).
+const keepJobNameSQL = `UPDATE runs r SET job_name=j.name, job_ref=j.id FROM jobs j WHERE r.job_id=j.id AND `
 
 func (s *Store) DeleteJob(ctx context.Context, id int64) error {
-	if _, err := s.db.Exec(ctx, keepJobNameSQL+`j.id=$1`, id); err != nil {
+	// Its copy jobs go with it.
+	if _, err := s.db.Exec(ctx, keepJobNameSQL+`(j.id=$1 OR j.source_job_id=$1)`, id); err != nil {
 		return err
 	}
 	_, err := s.db.Exec(ctx, `DELETE FROM jobs WHERE id=$1`, id)
@@ -989,10 +1018,19 @@ func (s *Store) QueueBackup(ctx context.Context, jobID int64, trigger string) (i
 	if err := lockJobRow(ctx, tx, j.ID); err != nil {
 		return 0, err
 	}
+	if trigger == localTrigger {
+		if err := checkLocalLimit(ctx, tx, j, time.Now()); err != nil {
+			return 0, err
+		}
+	}
+	// A log backup of the job in the queue or at work does not count: a full
+	// SQL backup due in that minute waits behind it (claimRunIdle) instead
+	// of being skipped until its next date (S2).
 	id, err := insertRunOnceInTx(ctx, tx,
 		runSpec{AgentID: j.AgentID, JobID: &j.ID, Kind: kind, Trigger: trigger, RepoURL: repo, TargetID: &t.ID,
-			Paths: j.Paths, Excludes: j.Excludes, ImageDisk: j.ImageDisk, ImagePartitions: j.ImagePartitions, VMwareHost: j.VMwareHostID},
-		runConflict{JobID: &j.ID, Kinds: []string{api.KindBackup, api.KindImageBackup, api.KindVMBackup, api.KindSystemBackup, api.KindSQLBackup, api.KindSQLLog}})
+			Paths: j.Paths, Excludes: j.Excludes, ImageDisk: j.ImageDisk, ImagePartitions: j.ImagePartitions, VMwareHost: j.VMwareHostID,
+			SourceKind: j.Kind, SourceRef: j.sourceRef()},
+		runConflict{JobID: &j.ID, Kinds: []string{api.KindBackup, api.KindImageBackup, api.KindVMBackup, api.KindSystemBackup, api.KindSQLBackup}})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, ErrRunActive
 	}
@@ -1008,11 +1046,11 @@ func (s *Store) QueueBackup(ctx context.Context, jobID int64, trigger string) (i
 // restoreOnOtherAgent tells whether the restore run is done by another
 // agent than the one whose files the backup holds (0.78 review S4): the
 // agent of the backup run of its snapshot, for a copy the agent of the
-// copied job. Not found counts as another agent.
+// copied job. Not found, or that job is gone, counts as another agent.
 func (s *Store) restoreOnOtherAgent(ctx context.Context, run *Run) bool {
 	var src int64
-	err := s.db.QueryRow(ctx, `SELECT COALESCE((SELECT sj.agent_id FROM jobs cj JOIN jobs sj ON sj.id=cj.source_job_id
-			WHERE r.kind='copy' AND cj.id=r.job_id), r.agent_id)
+	err := s.db.QueryRow(ctx, `SELECT CASE WHEN r.kind='copy' THEN COALESCE((SELECT sj.agent_id FROM jobs cj JOIN jobs sj ON sj.id=cj.source_job_id
+			WHERE cj.id=r.job_id), 0) ELSE r.agent_id END
 		FROM runs r WHERE r.repo_url=$1 AND r.snapshot_id=$2 AND r.kind IN ('backup','system-backup','copy')
 		ORDER BY r.id LIMIT 1`, run.RepoURL, run.SnapshotID).Scan(&src)
 	return err != nil || src != run.AgentID
@@ -1040,11 +1078,16 @@ func (s *Store) QueueRestore(ctx context.Context, backupRunID, agentID int64, ta
 	if b.Expired {
 		return 0, errExpiredBackup
 	}
-	if b.Kind == api.KindCopy && !s.copyOfFiles(ctx, b) && !s.copyOfSystem(ctx, b) && !containerFiles(b) {
-		return 0, errors.New("copies of disk images are restored with the command line agent (see Documentation)")
+	unclear := s.copyUnclear(ctx, b)
+	if b.Kind == api.KindCopy && !unclear && !s.copyOfFiles(ctx, b) && !s.copyOfSystem(ctx, b) && !containerFiles(b) {
+		return 0, errCopyOfImages
 	}
-	if _, err := s.GetAgent(ctx, agentID); err != nil {
+	a, err := s.GetAgent(ctx, agentID)
+	if err != nil {
 		return 0, errors.New("unknown agent")
+	}
+	if unclear && agentOlder(a, minSourceCheckVersion) {
+		return 0, errCopyUnclearAgent
 	}
 	if target == "" && containerFiles(b) {
 		// The paths are those inside the container (lxc/<ID>/rootfs/...),
@@ -1052,7 +1095,12 @@ func (s *Store) QueueRestore(ctx context.Context, backupRunID, agentID int64, ta
 		return 0, errors.New("files of a container are restored into a folder, not to the original location; to put the whole container back, restore the guest")
 	}
 	if target == "" && s.isM365Run(ctx, b) {
-		return 0, errors.New("Microsoft 365 backups are restored into a folder (as .eml messages and files) or downloaded; enter a folder")
+		return 0, errors.New("Microsoft 365 backups are restored into a folder (as .eml messages and files) or downloaded; enter a folder. Putting them back into Microsoft 365 is started from the backup's files")
+	}
+	if target == "" {
+		if err := s.checkOriginal(ctx, b, a); err != nil {
+			return 0, err
+		}
 	}
 	for _, p := range includes {
 		if comps, err := fsutil.ParseSnapshotPath(p); err == nil && fsutil.IsAgentConfigPath(comps) {
@@ -1064,7 +1112,8 @@ func (s *Store) QueueRestore(ctx context.Context, backupRunID, agentID int64, ta
 	}
 	id, err := insertRun(ctx, s.db, runSpec{AgentID: agentID, JobID: b.JobID, Kind: api.KindRestore, Trigger: "manual",
 		RepoURL: b.RepoURL, TargetID: b.TargetID, Paths: includes, SnapshotID: b.SnapshotID,
-		RestoreTarget: target, RestoreVerify: verify})
+		RestoreTarget: target, RestoreVerify: verify,
+		SourceKind: s.sourceKind(ctx, b), SourceRef: b.SourceRef})
 	return id, err
 }
 
@@ -1104,6 +1153,9 @@ type Run struct {
 	// Copy runs: the repository copied from.
 	SourceTargetID *int64
 	SourceRepoURL  string
+	// SourceKind and SourceRef tell what a backup or copy holds (runsource.go).
+	SourceKind string
+	SourceRef  string
 	// Anomaly explains why a backup looks like ransomware or mass deletion.
 	Anomaly    string
 	AnomalyAck bool
@@ -1134,7 +1186,7 @@ func (r Run) Duration() time.Duration {
 
 const runCols = `r.id, r.agent_id, ` + agentNameSQL + `, a.removed_at IS NOT NULL, r.job_id, COALESCE(j.name, NULLIF(r.job_name,'')), r.kind, r.status, r.trigger, r.repo_url,
 	r.target_id, r.paths, r.excludes, r.snapshot_id, r.restore_target, r.restore_verify, r.queued_at, r.started_at, r.finished_at,
-	r.stats, r.errors, r.message, r.image_disk, r.image_partitions, r.target_disk, r.keep_offline, r.details, r.expired, r.source_target_id, r.source_repo_url, r.anomaly, r.anomaly_ack, r.vm_restore, r.new_hardware, r.driver_path, r.system_restore, r.commands, r.cancel_reason, a.hostname, r.part, r.batch`
+	r.stats, r.errors, r.message, r.image_disk, r.image_partitions, r.target_disk, r.keep_offline, r.details, r.expired, r.source_target_id, r.source_repo_url, r.anomaly, r.anomaly_ack, r.vm_restore, r.new_hardware, r.driver_path, r.system_restore, r.commands, r.cancel_reason, a.hostname, r.part, r.batch, r.source_kind, r.source_ref`
 
 const runFrom = ` FROM runs r JOIN agents a ON a.id=r.agent_id LEFT JOIN jobs j ON j.id=r.job_id`
 
@@ -1143,7 +1195,7 @@ func scanRun(row pgx.Row) (Run, error) {
 	err := row.Scan(&r.ID, &r.AgentID, &r.Hostname, &r.AgentRemoved, &r.JobID, &r.JobName, &r.Kind, &r.Status,
 		&r.Trigger, &r.RepoURL, &r.TargetID, &r.Paths, &r.Excludes, &r.SnapshotID, &r.RestoreTarget, &r.RestoreVerify,
 		&r.QueuedAt, &r.StartedAt, &r.FinishedAt, &r.Stats, &r.Errors, &r.Message,
-		&r.ImageDisk, &r.ImagePartitions, &r.TargetDisk, &r.KeepOffline, &r.Details, &r.Expired, &r.SourceTargetID, &r.SourceRepoURL, &r.Anomaly, &r.AnomalyAck, &r.VMRestore, &r.NewHardware, &r.DriverPath, &r.SystemRestore, &r.Commands, &r.CancelReason, &r.ReportedHost, &r.Part, &r.Batch)
+		&r.ImageDisk, &r.ImagePartitions, &r.TargetDisk, &r.KeepOffline, &r.Details, &r.Expired, &r.SourceTargetID, &r.SourceRepoURL, &r.Anomaly, &r.AnomalyAck, &r.VMRestore, &r.NewHardware, &r.DriverPath, &r.SystemRestore, &r.Commands, &r.CancelReason, &r.ReportedHost, &r.Part, &r.Batch, &r.SourceKind, &r.SourceRef)
 	return r, err
 }
 
@@ -1237,7 +1289,8 @@ const jobBackupKinds = `('backup','image-backup','vm-backup','system-backup','sq
 // run several jobs at once). active are the runs the agent reports it is
 // working on: a backup of a job whose run the console failed as stale but
 // the agent still works on waits until that one ends, or the job had two
-// backups at once (0.71 S30).
+// backups at once (0.71 S30). A full and a log backup of one job never run
+// together, although both can be queued (S2).
 func (s *Store) claimRunIdle(ctx context.Context, agentID int64, onlyUpdate, idle bool, active []int64) (*Run, error) {
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
@@ -1257,6 +1310,8 @@ func (s *Store) claimRunIdle(ctx context.Context, agentID int64, onlyUpdate, idl
 			AND ($3 OR r.kind NOT IN ('agent-update','agent-uninstall')) AND NOT `+windowClosed(4)+` AND NOT `+vmwareBusySQL+`
 			AND NOT (r.kind IN `+jobBackupKinds+` AND EXISTS (SELECT 1 FROM runs o WHERE o.id = ANY($5) AND o.agent_id=$1
 				AND o.job_id=r.job_id AND o.kind IN `+jobBackupKinds+` AND o.status='failed' AND o.stale_failed))
+			AND NOT (r.kind IN ('sql-backup','sql-log') AND EXISTS (SELECT 1 FROM runs o WHERE o.job_id=r.job_id
+				AND o.kind IN ('sql-backup','sql-log') AND o.status='running'))
 			ORDER BY r.kind IN ('verify','repo-check'), r.queued_at LIMIT 1 FOR UPDATE OF r SKIP LOCKED)
 		RETURNING id`, agentID, onlyUpdate, idle, time.Now().Hour(), active).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -1312,7 +1367,10 @@ func (s *Store) finishRun(ctx context.Context, agentID, runID int64, res api.Run
 	// below have written what the run's notification must say (missing
 	// VMs, a suspicious backup): a notification pass in between saw a plain
 	// success before and marked the run sent (0.70 review L3). The flags
-	// the run should have are put back at the end, whatever happens.
+	// the run should have are put back at the end, whatever happens. A failed
+	// run has its flags at once: no step changes what it says, a console that
+	// stops in between must not lose the alert, and putting them back later
+	// could send it twice.
 	var notified, chatNotified bool
 	finish, err := runstore.Finish(ctx, s.db, runstore.FinishReport{
 		AgentID: agentID, RunID: runID, Status: res.Status, Stats: stats, Errors: res.Errors,
@@ -1338,6 +1396,9 @@ func (s *Store) finishRun(ctx context.Context, agentID, runID int64, res api.Run
 		return false, err
 	}
 	defer func() {
+		if res.Status == api.StatusFailed {
+			return
+		}
 		if err := s.afterFinish(context.WithoutCancel(ctx), "notification flags", func(ctx context.Context) error {
 			_, err := s.db.Exec(ctx, `UPDATE runs SET notified=$2, chat_notified=$3 WHERE id=$1`, runID, notified, chatNotified)
 			return err
@@ -1400,9 +1461,7 @@ func (s *Store) finishRun(ctx context.Context, agentID, runID int64, res api.Run
 	if err := s.noteMissingGuests(ctx, runID); err != nil {
 		slog.Warn("check for missing VMs", "run", runID, "err", err)
 	}
-	if a, err := s.checkAnomaly(ctx, runID); err == nil && a != "" {
-		slog.Warn("suspicious backup: possible ransomware or mass deletion", "run", runID, "why", a)
-	}
+	s.checkFinished(ctx, runID)
 	return failChained, nil
 }
 
@@ -1430,6 +1489,8 @@ type Summary struct {
 	Suspicious                              int
 }
 
+// Summary counts the runs of the last 24 hours by when they finished: a
+// backup that ran longer and failed must not go unseen (C9).
 func (s *Store) Summary(ctx context.Context) (Summary, error) {
 	var x Summary
 	err := s.db.QueryRow(ctx, `SELECT
@@ -1437,9 +1498,9 @@ func (s *Store) Summary(ctx context.Context) (Summary, error) {
 		(SELECT count(*) FROM agents WHERE removed_at IS NULL AND last_seen_at > now() - interval '3 minutes'),
 		(SELECT count(*) FROM jobs),
 		(SELECT count(*) FROM storage_targets),
-		(SELECT count(*) FROM runs WHERE queued_at > now() - interval '24 hours' AND kind<>'vmware-probe'),
-		(SELECT count(*) FROM runs WHERE queued_at > now() - interval '24 hours' AND status='failed' AND kind<>'vmware-probe'),
-		(SELECT count(*) FROM runs WHERE queued_at > now() - interval '24 hours' AND status='warning' AND kind<>'vmware-probe'),
+		(SELECT count(*) FROM runs WHERE finished_at > now() - interval '24 hours' AND kind<>'vmware-probe'),
+		(SELECT count(*) FROM runs WHERE finished_at > now() - interval '24 hours' AND status='failed' AND kind<>'vmware-probe'),
+		(SELECT count(*) FROM runs WHERE finished_at > now() - interval '24 hours' AND status='warning' AND kind<>'vmware-probe'),
 		(SELECT count(*) FROM runs WHERE status IN ('queued','running') AND kind<>'vmware-probe'),
 		(SELECT count(*) FROM runs WHERE anomaly<>'' AND NOT anomaly_ack)`).
 		Scan(&x.Agents, &x.AgentsOnline, &x.Jobs, &x.Targets, &x.Runs24h, &x.Failed24h, &x.Warning24h, &x.Running, &x.Suspicious)

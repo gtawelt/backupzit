@@ -100,7 +100,10 @@ func QRFor(text string) (*QR, error) {
 
 // HashCode is the stored form of a recovery code.
 func HashCode(c string) string {
-	c = strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(c), "-", ""))
+	// Dashes and spaces are only for reading: "K7QM-2XRD-5P3F-AB9W",
+	// "k7qm 2xrd 5p3f ab9w" and the 8-character codes of versions before
+	// 0.72 are compared without them.
+	c = strings.ToUpper(strings.NewReplacer("-", "", " ", "").Replace(strings.TrimSpace(c)))
 	h := sha256.Sum256([]byte("backupzit-recovery-code:" + c))
 	return hex.EncodeToString(h[:])
 }

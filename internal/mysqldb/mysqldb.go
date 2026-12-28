@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -24,6 +25,7 @@ import (
 	"github.com/max-zit/backupzit/internal/archiver"
 	"github.com/max-zit/backupzit/internal/repo"
 	"github.com/max-zit/backupzit/internal/restorer"
+	"github.com/max-zit/backupzit/internal/stagedir"
 )
 
 // Binlog is the entry name of stored binary logs in a backup.
@@ -296,6 +298,39 @@ type BackupOptions struct {
 	Progress func(path string, s *repo.SnapshotStats)
 }
 
+// The problems of a full backup that are about the server's settings for
+// point-in-time recovery only: the dumps are complete.
+const (
+	hintBinlogOff    = "point-in-time recovery is not possible: the binary log is off"
+	hintBinlogFormat = "the binary log format is "
+)
+
+// IsHint tells whether a problem BackupToRepo returned is one of those.
+func IsHint(problem string) bool {
+	return strings.HasPrefix(problem, hintBinlogOff) || strings.HasPrefix(problem, hintBinlogFormat)
+}
+
+var stageName = stagedir.Name("mysqlstage-", "mysql-restore-")
+
+// newStage creates the working folder of a run in WorkDir, after removing
+// those interrupted runs left; done removes it.
+func newStage(prefix string, log func(string, ...any)) (dir string, done func(), err error) {
+	for _, p := range stagedir.Clean(WorkDir, stageName) {
+		if log != nil {
+			log("removed the working folder an interrupted run left", "folder", p)
+		}
+	}
+	dir = filepath.Join(WorkDir, fmt.Sprintf("%s%d", prefix, time.Now().UnixNano()))
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", nil, err
+	}
+	if done, err = stagedir.Hold(dir); err != nil {
+		_ = os.RemoveAll(dir)
+		return "", nil, fmt.Errorf("lock the working folder: %w", err)
+	}
+	return dir, done, nil
+}
+
 // BackupToRepo stores dumps of the databases (full) or the binary logs
 // closed since Previous (log) in a snapshot of r. A snapshot that misses a
 // file it could not read comes back unsaved (Stats.Errors, zero ID).
@@ -307,11 +342,11 @@ func BackupToRepo(ctx context.Context, r *repo.Repository, o BackupOptions) (*re
 	if err != nil {
 		return nil, nil, err
 	}
-	stage := filepath.Join(WorkDir, fmt.Sprintf("mysqlstage-%d", time.Now().UnixNano()))
-	if err := os.MkdirAll(stage, 0o700); err != nil {
+	stage, done, err := newStage("mysqlstage-", o.Log)
+	if err != nil {
 		return nil, nil, err
 	}
-	defer os.RemoveAll(stage)
+	defer done()
 	meta := &repo.SQLBackup{Engine: "mysql", Instance: s.Version, Kind: o.Kind}
 	var problems []string
 	if o.Kind == "log" {
@@ -337,6 +372,10 @@ func BackupToRepo(ctx context.Context, r *repo.Repository, o BackupOptions) (*re
 		}
 		sort.Slice(files, func(i, j int) bool { return binlogLess(files[i], files[j]) })
 		if len(files) > 0 {
+			if o.Previous != "" && numberedAnew(o.Previous, files[len(files)-1]) {
+				problems = append(problems, fmt.Sprintf("the server numbers its binary logs anew (after %s it writes %s now: RESET MASTER, or a new server): point-in-time restores of the backups made so far end at %s, and later points need a new full backup; run one now", o.Previous, files[len(files)-1], o.Previous))
+				o.Previous, o.From = "", ""
+			}
 			files = files[:len(files)-1] // the newest one is still being written
 		}
 		dir := filepath.Join(stage, "binlog")
@@ -358,7 +397,7 @@ func BackupToRepo(ctx context.Context, r *repo.Repository, o BackupOptions) (*re
 			stored = append(stored, f)
 		}
 		if len(stored) == 0 {
-			return nil, nil, nil
+			return nil, problems, nil
 		}
 		if o.Previous != "" && nextBinlog(o.Previous) != stored[0] {
 			problems = append(problems, fmt.Sprintf("binary logs between %s and %s are missing (removed by the server before they were stored); point-in-time restores cannot cross this gap", o.Previous, stored[0]))
@@ -376,10 +415,10 @@ func BackupToRepo(ctx context.Context, r *repo.Repository, o BackupOptions) (*re
 		}
 		used := make([]bool, len(o.NoData))
 		if o.PITR && !s.LogBin {
-			problems = append(problems, "point-in-time recovery is not possible: the binary log is off (add log_bin and server_id to the server configuration and restart it)")
+			problems = append(problems, hintBinlogOff+" (add log_bin and server_id to the server configuration and restart it)")
 		} else if o.PITR && s.BinlogFormat != "" && s.BinlogFormat != "ROW" {
 			// A20: a warning only; the backup is complete.
-			problems = append(problems, "the binary log format is "+s.BinlogFormat+": point-in-time restores replay statements, which can give a different result than on the original server; set binlog_format=ROW")
+			problems = append(problems, hintBinlogFormat+s.BinlogFormat+": point-in-time restores replay statements, which can give a different result than on the original server; set binlog_format=ROW")
 		}
 		dbs, err := s.Databases(ctx)
 		if err != nil {
@@ -429,7 +468,7 @@ func BackupToRepo(ctx context.Context, r *repo.Repository, o BackupOptions) (*re
 			return nil, problems, errors.New("no database was backed up")
 		}
 	}
-	sn, err := archiver.Run(ctx, r, archiver.Options{Paths: []string{stage}, NoParent: true, Version: o.Version, Tags: o.Tags, SQL: meta, Progress: o.Progress, CompleteOnly: true})
+	sn, err := archiver.Run(ctx, r, archiver.Options{Paths: []string{stage}, Excludes: []string{stagedir.LockName}, NoParent: true, Version: o.Version, Tags: o.Tags, SQL: meta, Progress: o.Progress, CompleteOnly: true})
 	return sn, problems, err
 }
 
@@ -460,6 +499,8 @@ type RestoreOptions struct {
 	PointInTime bool
 	StopAt      time.Time
 	Log         func(msg string, args ...any)
+	// Note (optional) gets what the user should know about the result.
+	Note func(text string)
 }
 
 // RestoreFromRepo loads a database dump into the server (under Target) and
@@ -480,11 +521,11 @@ func RestoreFromRepo(ctx context.Context, r *repo.Repository, full *repo.Snapsho
 	if err != nil {
 		return 0, err
 	}
-	work := filepath.Join(WorkDir, fmt.Sprintf("mysql-restore-%d", time.Now().UnixNano()))
-	if err := os.MkdirAll(work, 0o700); err != nil {
+	work, done, err := newStage("mysql-restore-", o.Log)
+	if err != nil {
 		return 0, err
 	}
-	defer os.RemoveAll(work)
+	defer done()
 	fetch := func(sn *repo.Snapshot, path, sub string) (string, error) {
 		t := filepath.Join(work, sub)
 		st, err := restorer.Run(ctx, r, sn, restorer.Options{Target: t, Include: []string{path}})
@@ -511,7 +552,17 @@ func RestoreFromRepo(ctx context.Context, r *repo.Repository, full *repo.Snapsho
 		want := startFile
 		for i, sn := range logs {
 			b := find(sn, Binlog)
-			if b == nil || sn.SQL.Engine != "mysql" || binlogLess(b.LastLSN, want) {
+			if b == nil || sn.SQL.Engine != "mysql" {
+				continue
+			}
+			use, end := ChainStep(d.Start, want, len(binlogs) > 0, b)
+			if end {
+				if !o.StopAt.IsZero() {
+					return 0, fmt.Errorf("the binary logs from %s on are of a new numbering of the server (RESET MASTER, or a new server) and do not follow this backup; restore to an earlier point, or from a later full backup", b.Start.Local().Format("2006-01-02 15:04"))
+				}
+				break
+			}
+			if !use {
 				continue
 			}
 			if binlogLess(want, b.FirstLSN) {
@@ -543,6 +594,15 @@ func RestoreFromRepo(ctx context.Context, r *repo.Repository, full *repo.Snapsho
 	dump, err := fetch(full, d.File, "dump")
 	if err != nil {
 		return 0, err
+	}
+	// Before anything is changed: a server that refuses the account must not
+	// lose the database that is to be replaced.
+	var user *replayUser
+	if len(binlogs) > 0 {
+		if user, err = s.newReplayUser(ctx, target, work); err != nil {
+			return 0, err
+		}
+		defer user.drop(ctx)
 	}
 	q := "`" + strings.ReplaceAll(target, "`", "``") + "`"
 	exists, err := s.Query(ctx, "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name = '"+strings.NewReplacer(`\`, `\\`, "'", "''").Replace(target)+"'")
@@ -580,7 +640,8 @@ func RestoreFromRepo(ctx context.Context, r *repo.Repository, full *repo.Snapsho
 		return 0, nil
 	}
 	// Replay the changes of this database after the dump, renamed to the
-	// target. The replay itself is not written to the binary log.
+	// target. The replay itself is not written to the binary log. The filters
+	// are not enough to keep other databases untouched: see replayUser.
 	// --database filters by the original name in MariaDB, by the rewritten
 	// one in MySQL.
 	filter := target
@@ -588,33 +649,64 @@ func RestoreFromRepo(ctx context.Context, r *repo.Repository, full *repo.Snapsho
 		filter = o.Database
 	}
 	args := []string{"--start-position=" + startPos, "--database=" + filter}
-	if s.gtidOn() && !strings.HasPrefix(filepath.Base(s.tool["binlog"]), "mariadb") {
+	// Also with GTIDs off: mysqlbinlog then sets GTID_NEXT='ANONYMOUS' before
+	// each transaction, and when one is left out (replayUser) the next SET
+	// fails, because the session still holds the unused one.
+	if !s.MariaDB && !strings.HasPrefix(filepath.Base(s.tool["binlog"]), "mariadb") {
 		args = append(args, "--skip-gtids")
 	}
 	if target != o.Database {
 		args = append(args, "--rewrite-db="+o.Database+"->"+target)
+		if !s.MariaDB {
+			// MySQL filters by the new name. A database of that name that was
+			// there before (an earlier copy) is in the logs too: its changes
+			// get a name the filter leaves out.
+			args = append(args, "--rewrite-db="+target+"->"+replayPrefix+"unused")
+		}
 	}
 	if !o.StopAt.IsZero() {
 		args = append(args, "--stop-datetime="+o.StopAt.Local().Format("2006-01-02 15:04:05"))
 	}
 	args = append(args, binlogs...)
 	o.Log("replaying binary logs", "files", len(binlogs))
-	pr, pw := io.Pipe()
-	errc := make(chan error, 1)
-	go func() {
-		err := run(ctx, nil, pw, s.tool["binlog"], args...)
-		pw.CloseWithError(err)
-		errc <- err
-	}()
-	err = run(ctx, io.MultiReader(strings.NewReader("SET SESSION sql_log_bin = 0;\n"), pr), io.Discard, s.tool["client"], "--default-character-set=utf8mb4")
-	_ = pr.Close()
-	if berr := <-errc; berr != nil && err == nil {
-		err = berr
-	}
+	skipped, err := user.replay(ctx, args, target == o.Database)
 	if err != nil {
 		return 0, fmt.Errorf("replay the binary logs: %w", err)
 	}
+	if o.Note != nil {
+		var notes []string
+		if skipped > 0 {
+			notes = append(notes, fmt.Sprintf("statements in the binary logs about accounts, the server or other databases were left out: %d", skipped))
+		}
+		if s.BinlogFormat != "" && s.BinlogFormat != "ROW" {
+			// mysqlbinlog filters logged statements by the default database.
+			notes = append(notes, "the binary log format is "+s.BinlogFormat+": changes made as database.table from a session with another default database are missing; check the data, and set binlog_format=ROW for later backups")
+		}
+		if len(notes) > 0 {
+			o.Note(strings.Join(notes, "; "))
+		}
+	}
 	return len(binlogs), nil
+}
+
+// ChainStep decides about the stored binary logs b for the replay of a dump
+// begun at start: want is the next log needed, more tells that some were
+// taken already. use: they follow. end: they are of a later numbering
+// (RESET MASTER, a new server), and nothing after them belongs to the dump
+// either, whatever its number (0.80). For the console too.
+func ChainStep(start time.Time, want string, more bool, b *repo.SQLDatabase) (use, end bool) {
+	if !start.IsZero() && b.Finish.Before(start) {
+		return false, false // stored before the dump: maybe an earlier numbering
+	}
+	if numberedAnew(want, b.LastLSN) {
+		// Older than needed: from a log backup that began before the dump,
+		// or numbered anew.
+		return false, more || !start.IsZero() && b.Start.After(start)
+	}
+	if more && numberedAnew(want, b.FirstLSN) {
+		return false, true // goes back behind what was stored already
+	}
+	return true, false
 }
 
 func find(sn *repo.Snapshot, name string) *repo.SQLDatabase {
@@ -664,26 +756,63 @@ func copyFile(src, dst string) error {
 	return out.Close()
 }
 
-// StoredState returns, from the snapshots of a job, the newest binary log
-// already stored and the oldest one the full backups need.
+// StoredState returns, from the snapshots of a job, the binary log stored
+// last and the oldest one the full backups need. It goes through them in the
+// order they were made: when the server starts numbering anew, what counts is
+// the numbering since then, not the highest number there ever was (0.80, S1).
 func StoredState(sns []*repo.Snapshot) (previous, from string) {
+	// A dump counts from its start: its position is from then, and logs may
+	// have been stored while it ran.
+	type point struct {
+		at  time.Time
+		log string // binary log stored up to here, or
+		pos string // binary log a dump starts in
+	}
+	var points []point
 	for _, sn := range sns {
 		if sn.SQL == nil || sn.SQL.Engine != "mysql" {
 			continue
 		}
 		for _, d := range sn.SQL.Databases {
-			if d.Name == Binlog && binlogLess(previous, d.LastLSN) {
-				previous = d.LastLSN
+			p := point{at: d.Start}
+			if d.Name == Binlog {
+				p.at, p.log = d.Finish, d.LastLSN
+			} else if p.pos, _, _ = strings.Cut(d.FirstLSN, ":"); p.pos == "" {
+				continue
 			}
-			if d.Name != Binlog && d.FirstLSN != "" {
-				f, _, _ := strings.Cut(d.FirstLSN, ":")
-				if from == "" || binlogLess(f, from) {
-					from = f
-				}
+			if p.at.IsZero() {
+				p.at = sn.Time
 			}
+			points = append(points, p)
+		}
+	}
+	slices.SortStableFunc(points, func(a, b point) int { return a.at.Compare(b.at) })
+	for _, p := range points {
+		last := previous
+		if last == "" {
+			last = from
+		}
+		if last != "" && numberedAnew(last, p.log+p.pos) {
+			previous, from = "", ""
+		}
+		if p.log != "" {
+			previous = p.log
+		} else if from == "" || binlogLess(p.pos, from) {
+			from = p.pos
 		}
 	}
 	return previous, from
+}
+
+// numberedAnew reports whether the server cannot be writing binary log now
+// after it closed (or, for a dump, reached) before: it has another base name
+// or a lower number. The same name is no new numbering.
+func numberedAnew(before, now string) bool {
+	ib, in := strings.LastIndex(before, "."), strings.LastIndex(now, ".")
+	if ib < 0 || in < 0 || before[:ib] != now[:in] {
+		return before != now
+	}
+	return binlogLess(now, before)
 }
 
 // binlogLess orders binary log names by their number: after

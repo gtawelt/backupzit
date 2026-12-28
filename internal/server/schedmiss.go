@@ -4,9 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/max-zit/backupzit/internal/api"
+	"github.com/max-zit/backupzit/internal/repo"
 )
 
 // Missed schedules (B2, 0.62). A scheduled backup that is skipped because
@@ -55,11 +59,44 @@ func (s *Store) noteScheduleMiss(ctx context.Context, jobID int64, kind string, 
 	})
 }
 
+// followerStuck is how long a run of a job that follows another one may wait
+// in the queue before the starts skipped meanwhile are reported.
+const followerStuck = 12 * time.Hour
+
+// noteFollowerMiss is noteScheduleMiss for a job that runs after another
+// job (a copy after each backup, a chained job): nothing else tells that it
+// no longer starts, as it has no times of its own to be overdue.
+func (s *Store) noteFollowerMiss(ctx context.Context, jobID int64, kind string) {
+	if err := s.noteScheduleMiss(ctx, jobID, kind, time.Now()); err != nil {
+		slog.Error("note a job that could not follow another one", "job", jobID, "err", err)
+	}
+}
+
+// noteStuckFollower notes a skipped start when the run in the way has been
+// waiting for its agent for long (an agent switched off for good), not when
+// it is only still busy.
+func (s *Store) noteStuckFollower(ctx context.Context, jobID int64) {
+	var stuck bool
+	if err := s.db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM runs WHERE job_id=$1 AND status='queued' AND queued_at < now() - make_interval(secs => $2))`,
+		jobID, followerStuck.Seconds()).Scan(&stuck); err != nil {
+		slog.Error("look for a waiting run", "job", jobID, "err", err)
+		return
+	}
+	if stuck {
+		s.noteFollowerMiss(ctx, jobID, missSkipped)
+	}
+}
+
+// scheduledKinds are the runs a job's schedule starts: its backups and
+// copies. A log backup between two full SQL backups is not one (S2), nor is
+// a restore or a restore test (C4).
+var scheduledKinds = []string{api.KindBackup, api.KindImageBackup, api.KindVMBackup, api.KindSystemBackup, api.KindSQLBackup, api.KindCopy}
+
 // lastSuccessAt is when the newest successful (or warning) backup of the
 // job finished, zero if none.
 func (s *Store) lastSuccessAt(ctx context.Context, jobID int64) time.Time {
 	var t *time.Time
-	_ = s.db.QueryRow(ctx, `SELECT max(finished_at) FROM runs WHERE job_id=$1 AND status IN ('success','warning') AND trigger<>'recovered'`, jobID).Scan(&t)
+	_ = s.db.QueryRow(ctx, `SELECT max(finished_at) FROM runs WHERE job_id=$1 AND status IN ('success','warning') AND trigger<>'recovered' AND kind = ANY($2)`, jobID, scheduledKinds).Scan(&t)
 	if t == nil {
 		return time.Time{}
 	}
@@ -76,7 +113,7 @@ func (n *Notifier) scheduleMissAlerts(ctx context.Context, l *language, e EmailS
 	var drop, notified, mailPending []string
 	mailBroken := false // the mail server failed in this pass: no further tries
 	for key, x := range m {
-		id, err := strconv.ParseInt(key, 10, 64)
+		id, err := strconv.ParseInt(strings.TrimPrefix(key, missLocalPrefix), 10, 64)
 		if err != nil {
 			drop = append(drop, key)
 			continue
@@ -94,7 +131,13 @@ func (n *Notifier) scheduleMissAlerts(ctx context.Context, l *language, e EmailS
 		}
 		var subject, text, event string
 		since := x.Since.Local().Format("2006-01-02 15:04")
+		check := l.T("Check the job's running backup and the agent; until a backup succeeds, no further notice is sent for this job.")
 		switch x.Kind {
+		case missLocal:
+			subject = "[BackupZit] " + l.T("Many backups started on the computer: %s", j.Name)
+			text = l.T("%d backups of %s in a row were started on %s itself; further ones are refused since %s.", repo.LocalKept, j.Name, j.Hostname, since)
+			check = l.T("If nobody there did that, check the computer: someone may be trying to push out the older backups. They are kept.")
+			event = "job.local_limit"
 		case missWindow:
 			subject = "[BackupZit] " + l.T("Backup not started in its window: %s", j.Name)
 			text = l.T("The backup of %s on %s did not start within its backup window (first missed at %s).", j.Name, j.Hostname, since)
@@ -110,7 +153,7 @@ func (n *Notifier) scheduleMissAlerts(ctx context.Context, l *language, e EmailS
 		}
 		var b strings.Builder
 		b.WriteString(text + "\n\n")
-		b.WriteString(l.T("Check the job's running backup and the agent; until a backup succeeds, no further notice is sent for this job.") + "\n")
+		b.WriteString(check + "\n")
 		if u := n.publicURL(); u != "" {
 			fmt.Fprintf(&b, "\n%s %s/jobs/%d\n", l.T("Details:"), u, j.ID)
 		}

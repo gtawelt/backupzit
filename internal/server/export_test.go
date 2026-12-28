@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/max-zit/backupzit/internal/api"
 	"github.com/max-zit/backupzit/internal/netcfg"
+	"github.com/max-zit/backupzit/internal/repo"
 	"github.com/max-zit/backupzit/internal/update"
 )
 
@@ -262,4 +264,118 @@ func SetMaxForeignSnapshots(n int) func() {
 	old := maxForeignSnapshots
 	maxForeignSnapshots = n
 	return func() { maxForeignSnapshots = old }
+}
+
+// RetentionSkipNote is retentionSkipNote for tests.
+func (s *Server) RetentionSkipNote(runID int64, res *api.RunResult) { s.retentionSkipNote(runID, res) }
+
+// ReleaseRetentionHold is releaseRetentionHold for tests.
+func (s *Store) ReleaseRetentionHold(ctx context.Context, id int64) error {
+	runs, err := unreviewedRuns(ctx, s.db, id)
+	if err != nil {
+		return err
+	}
+	return s.releaseRetentionHold(ctx, id, holdRelease{Runs: runs})
+}
+
+// AddForeign is addForeign for tests.
+func (s *Server) AddForeign(ctx context.Context, run *Run, ar *api.Run) error {
+	return s.addForeign(ctx, run, ar)
+}
+
+// Migrate applies the migrations that are not applied yet (tests).
+var Migrate = migrate
+
+// ImportRepo is importRepo for tests.
+func (s *Store) ImportRepo(ctx context.Context, t Target, base, dir string, sns []*repo.Snapshot) (int64, int, error) {
+	return s.importRepo(ctx, t, base, dir, sns)
+}
+
+// SetMaxWizardPoints changes how many restore points the wizard looks at at
+// once (tests); it returns a function that restores it.
+func SetMaxWizardPoints(n int) func() {
+	old := maxWizardPoints
+	maxWizardPoints = n
+	return func() { maxWizardPoints = old }
+}
+
+// SoftRemoveAgent is softRemoveAgent for tests.
+func (s *Store) SoftRemoveAgent(ctx context.Context, id int64) error {
+	_, err := s.softRemoveAgent(ctx, id)
+	return err
+}
+
+// SQLRestorePoints is sqlRestorePoints for tests.
+func (s *Store) SQLRestorePoints(ctx context.Context, full Run) []SQLRestorePoint {
+	return s.sqlRestorePoints(ctx, full)
+}
+
+// ForgetProtectionForTest empties the caches of the protection settings.
+func (s *Server) ForgetProtectionForTest() {
+	s.reloadWebAccess()
+	s.guard.reload()
+	s.sessCache.mu.Lock()
+	s.sessCache.at = time.Time{}
+	s.sessCache.mu.Unlock()
+}
+
+func (s *Server) SessionSettingsForTest(ctx context.Context) SessionSettings {
+	return s.sessionSettings(ctx)
+}
+
+func (s *Store) SaveLeftoversForTest(ctx context.Context, agentID int64, raw string) error {
+	return s.saveLeftovers(ctx, agentID, json.RawMessage(raw))
+}
+
+func (s *Store) CountLeftoversForTest(ctx context.Context) int {
+	return len(s.listLeftovers(ctx, time.Now()))
+}
+
+// ExecForTest runs one SQL statement.
+func (s *Store) ExecForTest(ctx context.Context, sql string, args ...any) error {
+	_, err := s.db.Exec(ctx, sql, args...)
+	return err
+}
+
+// CheckAnomalyForTest compares a finished backup with the earlier ones.
+func (s *Store) CheckAnomalyForTest(ctx context.Context, id int64) error {
+	_, err := s.checkAnomaly(ctx, id)
+	return err
+}
+
+// OldTOTPColumnForTest is the secret a console before 0.83 would use.
+func (s *Store) OldTOTPColumnForTest(ctx context.Context, userID int64) (string, error) {
+	var sealed string
+	if err := s.db.QueryRow(ctx, `SELECT totp_secret FROM users WHERE id=$1`, userID).Scan(&sealed); err != nil {
+		return "", err
+	}
+	return s.box.open(totpSeal, sealed)
+}
+
+// AddAppForTest adds an app as the request of session would.
+func (s *Store) AddAppForTest(ctx context.Context, userID int64, session string) error {
+	return s.addApp(ctx, userID, session, "late", newTOTPSecret(), 1, nil)
+}
+
+// ReconcileFactorsForTest is what every start does with the second factors.
+func (s *Store) ReconcileFactorsForTest(ctx context.Context) error {
+	return reconcileFactors(ctx, s.db)
+}
+
+// SealTOTPForTest seals a secret as the console stores it.
+func (s *Store) SealTOTPForTest(secret string) string { return s.box.seal(totpSeal, secret) }
+
+// CountFactorsForTest counts the apps and keys of a user.
+func (s *Store) CountFactorsForTest(ctx context.Context, userID int64, n *int) error {
+	return s.db.QueryRow(ctx, `SELECT count(*) FROM user_factors WHERE user_id=$1`, userID).Scan(n)
+}
+
+// CatchUpForTest repeats a run that was cut off, when its job asks for it.
+func (s *Store) CatchUpForTest(ctx context.Context, runID int64) (int64, error) {
+	return s.catchUpInterrupted(ctx, runID, time.Now())
+}
+
+// TagOriginsForTest is tagOrigins for tests.
+func (s *Store) TagOriginsForTest(ctx context.Context, tag string) (*repo.Origins, error) {
+	return s.tagOrigins(ctx, tag)
 }

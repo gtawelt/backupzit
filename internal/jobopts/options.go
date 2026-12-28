@@ -93,6 +93,9 @@ type Options struct {
 	// or site is backed up (Paths or M365Sites empty).
 	M365ExcludeUsers []string `json:"m365_exclude_users,omitempty"`
 	M365ExcludeSites []string `json:"m365_exclude_sites,omitempty"`
+	// M365ExcludeOneDrive are accounts whose OneDrive is left out while their
+	// mail, calendars and contacts are backed up (#195; every account mode).
+	M365ExcludeOneDrive []string `json:"m365_exclude_onedrive,omitempty"`
 	// m365PickNone notes a form that chose "only these" without ticking any
 	// account or site (not stored).
 	M365PickNoneUsers bool `json:"-"`

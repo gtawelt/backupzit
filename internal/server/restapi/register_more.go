@@ -106,6 +106,10 @@ func registerMore(mux *http.ServeMux, d Deps) {
 		out := []map[string]any{}
 		for _, t := range targets {
 			x := map[string]any{"target_id": t.ID, "name": t.Name, "kind": t.Kind}
+			if t.WarnBytes > 0 {
+				u := usage[t.ID]
+				x["warn_bytes"], x["over_warn_size"] = t.WarnBytes, u != nil && u.Used > uint64(t.WarnBytes) // #nosec G115 -- checked to be positive
+			}
 			if u := usage[t.ID]; u != nil {
 				x["used_bytes"], x["repositories"] = u.Used, u.Repos
 				if u.Total > 0 {
@@ -208,6 +212,15 @@ func registerRestore(mux *http.ServeMux, d Deps) {
 		if b.Expired {
 			return nil, apiErr(http.StatusConflict, "backup run %d %s", id, expiredBackupReason)
 		}
+		if req.Original {
+			signIn, err := d.SignInRestore(r.Context(), id)
+			if err != nil {
+				return nil, err
+			}
+			if signIn {
+				return nil, apiErr(http.StatusConflict, "a restore into Microsoft 365 needs somebody to sign in at Microsoft, so it is started in the console only (Browse files of the backup); this call restores Microsoft 365 backups into a folder: give target")
+			}
+		}
 		if req.AgentID == 0 {
 			// The agent the restore form preselects: for a copy made by
 			// another agent (#82), the computer the data came from.
@@ -220,6 +233,9 @@ func registerRestore(mux *http.ServeMux, d Deps) {
 			}
 		}
 		if err := d.CheckConsole(r, id, paths); err != nil {
+			return nil, refused(http.StatusForbidden, err)
+		}
+		if err := d.CheckDestination(r, id, req.AgentID); err != nil {
 			return nil, refused(http.StatusForbidden, err)
 		}
 		rid, err := d.Store.QueueRestore(r.Context(), id, req.AgentID, req.Target, paths, req.Verify)

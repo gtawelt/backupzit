@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"net/mail"
 	"os"
 	"strings"
 	"time"
@@ -120,7 +119,7 @@ func (s *Store) CreateUser(ctx context.Context, u User, password string) (int64,
 		return 0, errors.New("choose a role")
 	}
 	if u.Email = strings.TrimSpace(u.Email); u.Email != "" {
-		if _, err := mail.ParseAddress(u.Email); err != nil {
+		if !validMailAddress(u.Email) {
 			return 0, errors.New("invalid email address")
 		}
 	}
@@ -147,7 +146,7 @@ func (s *Store) UpdateUser(ctx context.Context, u User) error {
 		return errors.New("choose a role")
 	}
 	if u.Email = strings.TrimSpace(u.Email); u.Email != "" {
-		if _, err := mail.ParseAddress(u.Email); err != nil {
+		if !validMailAddress(u.Email) {
 			return errors.New("invalid email address")
 		}
 	}
@@ -161,6 +160,9 @@ func (s *Store) UpdateUser(ctx context.Context, u User) error {
 	}
 	if err == nil && u.Disabled {
 		err = s.cancelRequestsOf(ctx, u.ID)
+	}
+	if err == nil && !roleCan(u.Role, PermUsers) {
+		err = s.endConnectionsOf(ctx, u.ID) // only an administrator allows them
 	}
 	return err
 }
@@ -187,6 +189,9 @@ func (s *Store) SetUserPassword(ctx context.Context, id int64, password string) 
 
 func (s *Store) DeleteUser(ctx context.Context, id int64) error {
 	if err := s.cancelRequestsOf(ctx, id); err != nil {
+		return err
+	}
+	if err := s.endConnectionsOf(ctx, id); err != nil {
 		return err
 	}
 	_, err := s.db.Exec(ctx, `DELETE FROM users WHERE id=$1`, id)
@@ -237,6 +242,9 @@ func (s *Store) upsertDirectoryUser(ctx context.Context, source, username, displ
 		return User{}, err
 	}
 	u, _, err := s.userByName(ctx, username)
+	if err == nil && u.Source == source && !roleCan(u.Role, PermUsers) {
+		err = s.endConnectionsOf(ctx, u.ID) // the directory took the administrator role away
+	}
 	return u, err
 }
 
@@ -456,6 +464,7 @@ func (s *Server) handleUsers(w http.ResponseWriter, r *http.Request, user string
 		s.serverError(w, err)
 		return
 	}
+	s.tokenStops(r.Context(), tokens)
 	s.render(w, r, "users", pageData{Title: "Users", Nav: "users", User: user, Data: map[string]any{
 		"Users": users, "Roles": Roles, "Perms": AllPerms, "LDAP": ls.Enabled, "MinPassword": MinPasswordLength, "Tokens": tokens}})
 }
@@ -664,6 +673,7 @@ func (s *Server) renderAccount(w http.ResponseWriter, r *http.Request, user, new
 		s.serverError(w, err)
 		return
 	}
+	s.tokenStops(r.Context(), tokens)
 	var roles []Role
 	for _, x := range Roles {
 		if roleRank[x.Key] <= roleRank[me.Role] {
@@ -688,7 +698,9 @@ func (s *Server) handleAccountPassword(w http.ResponseWriter, r *http.Request, _
 		redirectErr(w, r, "/account", errors.New("the current password is wrong"))
 		return
 	}
-	s.guard.Success(r, me.Username)
+	if !me.TwoFactor { // a password alone forgives no wrong codes (M2)
+		s.guard.Success(r, me.Username)
+	}
 	if r.FormValue("password") != r.FormValue("password2") {
 		redirectErr(w, r, "/account", errors.New("the new passwords do not match"))
 		return

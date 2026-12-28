@@ -29,7 +29,11 @@ type openAPIOperation struct {
 	Description string
 	Parameters  []openAPIParameter
 	Responses   map[string]openAPIResponse
+	Security    []map[string][]string
 }
+
+// open: the operation takes no token at all.
+func (o openAPIOperation) open() bool { return len(o.Security) == 1 && len(o.Security[0]) == 0 }
 
 type openAPIResponse struct {
 	Ref     string `json:"$ref"`

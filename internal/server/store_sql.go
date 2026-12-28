@@ -117,7 +117,8 @@ func (s *Store) queueDueSQLLogs(ctx context.Context, now time.Time) ([]int64, er
 	var queued []int64
 	for _, d := range list {
 		var last time.Time
-		_ = s.db.QueryRow(ctx, `SELECT coalesce(max(coalesce(started_at, queued_at)), 'epoch') FROM runs WHERE job_id=$1 AND kind IN ('sql-backup','sql-log')`, d.job).Scan(&last)
+		_ = s.db.QueryRow(ctx, `SELECT coalesce(max(coalesce(started_at, queued_at)), 'epoch') FROM runs WHERE job_id=$1 AND kind IN ('sql-backup','sql-log')
+			AND coalesce(started_at, queued_at) < now() + interval '10 minutes'`, d.job).Scan(&last)
 		if now.Sub(last) < time.Duration(d.minutes)*time.Minute {
 			continue
 		}
@@ -140,13 +141,23 @@ func (s *Store) queueDueSQLLogs(ctx context.Context, now time.Time) ([]int64, er
 }
 
 // sqlLogRuns are the successful log backups of a job after a full backup
-// run, oldest first.
+// run, oldest first. Without the job (deleted, or backups found on storage)
+// they are the ones in the same repository of the same job by its tag
+// job:N, or by its name when the tag is not known (C10).
 func (s *Store) sqlLogRuns(ctx context.Context, full Run) ([]Run, error) {
-	if full.JobID == nil {
-		return nil, nil
+	const usable = ` WHERE r.kind='sql-log' AND r.status IN ('success','warning') AND coalesce(r.snapshot_id,'') <> '' AND NOT r.expired`
+	var rows pgx.Rows
+	var err error
+	if full.JobID != nil {
+		rows, err = s.db.Query(ctx, `SELECT `+runCols+runFrom+usable+` AND r.job_id=$1 AND r.id > $2 ORDER BY r.id`, *full.JobID, full.ID)
+	} else {
+		rows, err = s.db.Query(ctx, `SELECT `+runCols+runFrom+` JOIN runs f ON f.id=$1`+usable+`
+			AND r.job_id IS NULL AND r.agent_id=f.agent_id AND r.repo_url=f.repo_url AND r.target_id=f.target_id
+			AND (r.trigger='imported')=(f.trigger='imported')
+			AND CASE WHEN r.job_ref<>0 AND f.job_ref<>0 THEN r.job_ref=f.job_ref ELSE r.job_name<>'' AND r.job_name=f.job_name END
+			AND COALESCE(r.details#>>'{sql,engine}','')=COALESCE(f.details#>>'{sql,engine}','') AND COALESCE(r.details#>>'{sql,instance}','')=COALESCE(f.details#>>'{sql,instance}','')
+			AND r.queued_at > f.queued_at ORDER BY r.queued_at, r.id`, full.ID)
 	}
-	rows, err := s.db.Query(ctx, `SELECT `+runCols+runFrom+` WHERE r.job_id=$1 AND r.kind='sql-log' AND r.status IN ('success','warning')
-		AND coalesce(r.snapshot_id,'') <> '' AND NOT r.expired AND r.id > $2 ORDER BY r.id`, *full.JobID, full.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -401,7 +412,14 @@ func mysqlRestorePoints(d *repo.SQLBackup, logs []Run) []SQLRestorePoint {
 					continue
 				}
 				for _, b := range ld.Databases {
-					if b.Name != mysqldb.Binlog || mysqldb.BinlogLess(b.LastLSN, want) {
+					if b.Name != mysqldb.Binlog {
+						continue
+					}
+					use, end := mysqldb.ChainStep(db.Start, want, !p.LogUntil.IsZero(), &b)
+					if end {
+						break chain
+					}
+					if !use {
 						continue
 					}
 					if mysqldb.BinlogLess(want, b.FirstLSN) {

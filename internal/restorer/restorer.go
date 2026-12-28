@@ -419,8 +419,10 @@ func (rs *restorer) restoreTree(ctx context.Context, t *repo.Tree, prefix []stri
 				st, err := rs.r.LoadTree(ctx, *n.Subtree)
 				if err == nil {
 					err = rs.restoreTree(ctx, st, comps, sub)
-				} else {
-					err = fmt.Errorf("load tree for %s: %w", dst, err)
+				} else if ctx.Err() == nil {
+					// What is in this folder is lost; the rest is restored.
+					rs.addError(dst, fmt.Errorf("the list of this folder cannot be read, nothing in it is restored: %w", err))
+					err = nil
 				}
 				if err != nil {
 					if sub != nil {
@@ -627,12 +629,11 @@ func validName(n string) bool {
 // of files it belongs to).
 func (rs *restorer) restoreFile(ctx context.Context, dir *fsutil.Dir, name, dst string, n *repo.Node, load func(i int) ([]byte, error)) (fsutil.FileID, error) {
 	dir.ClearReadOnly(name)
-	tmp := name + ".bzpart"
-	// Created exclusively in the opened folder: a file or link left at the
-	// temporary name (e.g. put there by root in a container) is removed,
-	// never written through.
+	// Created exclusively in the opened folder under a random name: a file
+	// or link there (e.g. put there by root in a container) is never
+	// written through.
 	var none fsutil.FileID
-	f, err := dir.CreateExcl(tmp)
+	f, tmp, err := dir.CreatePart()
 	if err != nil {
 		return none, err
 	}

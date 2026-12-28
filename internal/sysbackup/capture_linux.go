@@ -51,6 +51,11 @@ func Capture(ctx context.Context, r *repo.Repository) (*repo.SystemLayout, []str
 	// for all of them as before.
 	help, _ := command(ctx, "lsblk", "--help")
 	cols := lsblkColumns(help)
+	// An automatically mounted EFI partition shows as mounted once somebody
+	// has looked into it.
+	for _, d := range []string{"/boot/efi", "/efi", "/boot"} {
+		_, _ = os.ReadDir(d)
+	}
 	out, err := command(ctx, "lsblk", "-J", "-b", "-o", strings.Join(cols, ","))
 	if err != nil {
 		return nil, nil, err
@@ -74,12 +79,15 @@ func Capture(ctx context.Context, r *repo.Repository) (*repo.SystemLayout, []str
 		lay.Fstab = string(b)
 	}
 
-	vgs, err := captureDisks(ctx, r, lay, devices)
+	vgs, inTree, err := captureDisks(ctx, r, lay, devices)
 	if err != nil {
 		return nil, nil, err
 	}
 	if len(lay.FileSystems) == 0 {
 		return nil, nil, fmt.Errorf("no local file systems found")
+	}
+	if lay.UEFI && !hasESP(lay) {
+		problem(lay, "the EFI system partition is not mounted (/boot/efi, /efi or /boot), so the boot loader is not in this backup; mount it, or a restored machine does not start")
 	}
 	for vg := range vgs {
 		cfg, err := vgConfig(ctx, vg)
@@ -97,7 +105,7 @@ func Capture(ctx context.Context, r *repo.Repository) (*repo.SystemLayout, []str
 		}
 		paths = append(paths, fs.MountPoint)
 	}
-	for _, mp := range lay.FilesOnly {
+	for _, mp := range append(slices.Clone(lay.FilesOnly), inTree...) {
 		if !slices.Contains(paths, mp) {
 			paths = append(paths, mp)
 		}
@@ -105,13 +113,34 @@ func Capture(ctx context.Context, r *repo.Repository) (*repo.SystemLayout, []str
 	return lay, paths, nil
 }
 
+// mountedBelow are the mounted local file systems below d in the tree of
+// lsblk, not d itself; each once (a volume shows below each of its parts).
+func mountedBelow(d lsblkDev) []lsblkDev {
+	var out []lsblkDev
+	seen := map[string]bool{}
+	var walk func([]lsblkDev)
+	walk = func(list []lsblkDev) {
+		for _, c := range list {
+			if localFS[c.FSType] && len(c.mounts()) > 0 && !seen[c.Path] {
+				seen[c.Path] = true
+				out = append(out, c)
+			}
+			walk(c.Children)
+		}
+	}
+	walk(d.Children)
+	return out
+}
+
 // captureDisks records the disks that hold mounted local file systems and
 // returns the volume groups on them. A disk whose layout cannot be
 // recorded (a partition table other than GPT or MBR, LUKS, software RAID)
 // is left out of the layout with a warning, its files are still backed up
-// (FilesOnly); only the disk with / has to be recorded.
-func captureDisks(ctx context.Context, r *repo.Repository, lay *repo.SystemLayout, devices []lsblkDev) (map[string]bool, error) {
-	vgs := map[string]bool{}
+// (FilesOnly); only the disk with / has to be recorded. inTree are mount
+// points on thin, cached or RAID volumes: a system restore puts their files
+// into the file system above them.
+func captureDisks(ctx context.Context, r *repo.Repository, lay *repo.SystemLayout, devices []lsblkDev) (vgs map[string]bool, inTree []string, err error) {
+	vgs = map[string]bool{}
 	for _, disk := range devices {
 		if disk.Type != "disk" || !holdsSystem(disk) {
 			continue
@@ -121,7 +150,7 @@ func captureDisks(ctx context.Context, r *repo.Repository, lay *repo.SystemLayou
 		if err != nil {
 			mounts := localMounts(disk)
 			if slices.Contains(mounts, "/") {
-				return nil, err
+				return nil, nil, err
 			}
 			lay.Warnings = append(lay.Warnings, fmt.Sprintf("disk %s left out of the disk layout: %v; its files (%s) are backed up, restore them with a file restore",
 				disk.Name, err, strings.Join(mounts, ", ")))
@@ -134,8 +163,16 @@ func captureDisks(ctx context.Context, r *repo.Repository, lay *repo.SystemLayou
 		for vg := range c.vgs {
 			vgs[vg] = true
 		}
+		for _, p := range c.notes.Problems {
+			problem(lay, "%s", p)
+		}
+		for _, m := range c.inTree {
+			if !slices.Contains(inTree, m) {
+				inTree = append(inTree, m)
+			}
+		}
 	}
-	return vgs, nil
+	return vgs, inTree, nil
 }
 
 // localMounts lists the mount points of the local file systems on d.
@@ -162,6 +199,10 @@ type diskCapture struct {
 	fs   []repo.SystemFS
 	swap []repo.SystemFS
 	vgs  map[string]bool
+	// notes holds the problems of this disk, inTree the mount points on it
+	// that are not in the layout.
+	notes  repo.SystemLayout
+	inTree []string
 }
 
 func (c *diskCapture) disk(disk lsblkDev) (repo.SystemDisk, error) {
@@ -202,6 +243,9 @@ func (c *diskCapture) disk(disk lsblkDev) (repo.SystemDisk, error) {
 		if err := c.content(&sp, part); err != nil {
 			return sd, err
 		}
+		if sd.Table == "dos" && sp.Number > 4 {
+			problem(&c.notes, "%s is a logical partition: MBR disks with logical partitions cannot be recreated yet; the files are in the backup", part.Path)
+		}
 		sd.Partitions = append(sd.Partitions, sp)
 	}
 	return sd, nil
@@ -227,6 +271,19 @@ func (c *diskCapture) content(sp *repo.SystemPartition, part lsblkDev) error {
 		sp.Content = "lvm"
 		sp.PVUUID = part.UUID
 		for _, lv := range part.Children {
+			// Thin, cached and RAID volumes lie deeper in the tree, below
+			// their hidden parts. They cannot be created again from the
+			// layout; their files are backed up like any other.
+			for _, d := range mountedBelow(lv) {
+				for _, m := range d.mounts() {
+					if m == "/" {
+						problem(&c.notes, "the root file system is on a thin, cached or RAID logical volume (%s): this backup holds its files, but the machine cannot be recreated from it", d.Path)
+					} else {
+						problem(&c.notes, "%s is on a thin, cached or RAID logical volume (%s): a restore of the machine puts its files into the file system above it", m, d.Path)
+						c.inTree = append(c.inTree, m)
+					}
+				}
+			}
 			vg, lvName := lvNames(c.ctx, lv.Path)
 			if vg == "" {
 				continue
@@ -448,5 +505,13 @@ func fillUsed(devs []lsblkDev) {
 			}
 		}
 		fillUsed(devs[i].Children)
+	}
+}
+
+// problem notes why the machine cannot be recreated completely.
+func problem(lay *repo.SystemLayout, format string, args ...any) {
+	s := fmt.Sprintf(format, args...)
+	if !slices.Contains(lay.Problems, s) { // a volume shows below each of its parts
+		lay.Problems = append(lay.Problems, s)
 	}
 }

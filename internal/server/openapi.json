@@ -690,6 +690,10 @@
           "label": {
             "type": "string"
           },
+          "note": {
+            "description": "Why a report by tag is empty: no agent has the tag, or the chosen agent or job does not belong to it. Otherwise empty.",
+            "type": "string"
+          },
           "read_bytes": {
             "format": "int64",
             "type": "integer"
@@ -714,6 +718,10 @@
           },
           "suspicious": {
             "type": "integer"
+          },
+          "tag": {
+            "description": "The tag the report is limited to; empty: none",
+            "type": "string"
           },
           "to": {
             "format": "date-time",
@@ -970,7 +978,7 @@
                 "type": "integer"
               },
               "step": {
-                "description": "The agent's own step: locks, locks-read, copy-plan, copy",
+                "description": "The agent's own step: locks, locks-read, copy-plan, copy, m365-sign-in (a restore into Microsoft 365 waits for somebody to sign in; the code is shown on the run's page in the console only)",
                 "type": "string"
               },
               "step_done": {
@@ -1115,6 +1123,10 @@
           "name": {
             "type": "string"
           },
+          "over_warn_size": {
+            "description": "True when used_bytes is above warn_bytes; left out without a size warning.",
+            "type": "boolean"
+          },
           "repositories": {
             "description": "Number of repositories on the target that used_bytes sums up.",
             "type": "integer"
@@ -1135,6 +1147,11 @@
           },
           "used_percent": {
             "description": "Share of the whole storage in use, (total_bytes - free_bytes) / total_bytes, rounded to a whole percent. Counts all data on the storage, not only the repositories, so it does not follow from used_bytes. Only when the storage reports its capacity.",
+            "type": "integer"
+          },
+          "warn_bytes": {
+            "description": "Size warning of the target (0.82): used_bytes above it shows a warning. Left out when none is set.",
+            "format": "int64",
             "type": "integer"
           }
         },
@@ -1232,7 +1249,7 @@
     }
   },
   "info": {
-    "description": "REST API of the BackupZit console. Create a token under My account → API tokens and send it as `Authorization: Bearer bzt_…`. The token's role decides what it may do (viewer < restore operator < operator < administrator). Every action done with a token is in the audit log. Five requests with an invalid token block the address for a while (HTTP 429). The console serves this file at /api/v1/openapi.json; `info.x-backupzit-version` is the console's version. Errors are `{\"error\", \"code\"}`, or `application/problem+json` (RFC 9457) for a request with that type in its `Accept` header. Lists with a `cursor` parameter name their next page in the `Link` header.",
+    "description": "REST API of the BackupZit console. Create a token under My account → API tokens and send it as `Authorization: Bearer bzt_…`. The token's role decides what it may do (viewer < restore operator < operator < administrator). A token made as \"Actions for FullZit\" reads like a viewer and may only run, test, check, enable and disable jobs (scope actions in /api/v1/zit/info); everything else answers 403. Every action done with a token is in the audit log. Five requests with an invalid token block the address for a while (HTTP 429). The console serves this file at /api/v1/openapi.json; `info.x-backupzit-version` is the console's version. Errors are `{\"error\", \"code\"}`, or `application/problem+json` (RFC 9457) for a request with that type in its `Accept` header. Lists with a `cursor` parameter name their next page in the `Link` header.",
     "license": {
       "name": "AGPL-3.0-or-later",
       "url": "https://www.gnu.org/licenses/agpl-3.0.html"
@@ -1555,6 +1572,187 @@
         "summary": "Backups per day: what ran and what the schedules will start",
         "tags": [
           "jobs"
+        ]
+      }
+    },
+    "/api/v1/connect": {
+      "delete": {
+        "description": "Role: viewer. Ends a FullZit connection: both of its tokens, and jobs it asked for that still wait for approval. Only with the connection's own token for reading; 403 with any other token.",
+        "operationId": "endConnection",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ended": {
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Ended"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not the token for reading of a connection"
+          },
+          "429": {
+            "$ref": "#/components/responses/Blocked"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        },
+        "summary": "End the FullZit connection",
+        "tags": [
+          "connect"
+        ]
+      },
+      "get": {
+        "description": "No token needed. Tells FullZit that an administrator can connect it with one click on the console's page /connect (CONNECT v1).",
+        "operationId": "getConnect",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "version": {
+                      "example": 1,
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Offered"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "One-click connection offered",
+        "tags": [
+          "connect"
+        ]
+      }
+    },
+    "/api/v1/connect/token": {
+      "post": {
+        "description": "No token needed. FullZit exchanges the code an administrator allowed on /connect for its tokens (OAuth 2.0 authorization code with PKCE, S256). A code is valid for 2 minutes and once; a second use within that time ends the connection it made. Everything wrong gets the same 400. Ten wrong codes a minute from one address: 429 with Retry-After (this never blocks the sign-in). Connecting the same FullZit again renews its tokens; the old secrets end at the exchange. The body has at most 4 KiB and no other fields.",
+        "operationId": "exchangeConnectCode",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "code_verifier": {
+                    "maxLength": 128,
+                    "minLength": 43,
+                    "type": "string"
+                  },
+                  "redirect_uri": {
+                    "description": "Exactly as in the request to /connect.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code",
+                  "code_verifier",
+                  "redirect_uri"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "action_token": {
+                      "description": "Reads like a viewer and may run, test, check, enable and disable jobs, and create jobs from templates if the administrator allowed it; null when actions were not allowed.",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "expires_at": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "instance_id": {
+                      "type": "string"
+                    },
+                    "product": {
+                      "example": "backupzit",
+                      "type": "string"
+                    },
+                    "read_token": {
+                      "type": "string"
+                    },
+                    "service": {
+                      "description": "Always null in BackupZit.",
+                      "nullable": true,
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The tokens, shown only once"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too many wrong codes from this address"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Exchange a code for the tokens of a connection",
+        "tags": [
+          "connect"
         ]
       }
     },
@@ -2087,6 +2285,15 @@
               "format": "int64",
               "type": "integer"
             }
+          },
+          {
+            "description": "Only the agents with this tag (upper and lower case are the same). With agent or job, only what matches all of them. When no agent has the tag the report is empty and note says so.",
+            "in": "query",
+            "name": "tag",
+            "schema": {
+              "maxLength": 32,
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -2445,7 +2652,7 @@
     },
     "/api/v1/runs/{id}/restore": {
       "post": {
-        "description": "Role: restore operator. {id} is a successful backup run (files, Linux system, Microsoft 365 or a copy of file backups). An agent writes the files into a folder or back to where they were backed up from. Disk images, VMs and databases are restored in the console.",
+        "description": "Role: restore operator. {id} is a successful backup run (files, Linux system, Microsoft 365 or a copy of file backups). An agent writes the files into a folder or back to where they were backed up from. Microsoft 365 backups are written into a folder only: putting them back into Microsoft 365 needs somebody to sign in at Microsoft and is started in the console. Disk images, VMs and databases are restored in the console.",
         "operationId": "restoreFiles",
         "parameters": [
           {
@@ -2690,6 +2897,10 @@
     {
       "description": "Audit log and open approvals, to read only",
       "name": "audit"
+    },
+    {
+      "description": "One-click connection of FullZit, the central console",
+      "name": "connect"
     }
   ]
 }
