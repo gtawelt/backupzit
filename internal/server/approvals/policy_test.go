@@ -98,6 +98,9 @@ func TestChangeKey(t *testing.T) {
 	if got := ChangeKey("storage.backup_delete", "", json.RawMessage(`{"runs":[3]}`)); got == k1 {
 		t.Error("different payload must give a different key")
 	}
+	if got, want := ChangeKey("storage.create", "Office NAS", nil), "office nas"; got != want {
+		t.Errorf("storage.create: got %q, want %q", got, want)
+	}
 	if got, want := ChangeKey("user.create", "Bob@Example.COM", nil), "bob@example.com"; got != want {
 		t.Errorf("user.create: got %q, want %q", got, want)
 	}
@@ -119,6 +122,7 @@ func TestTitle(t *testing.T) {
 		"job.release_hold":      {"Resume retention after a suspicious backup", "jobs"},
 		"agent.delete":          {"Remove agent", "agents"},
 		"vmware.delete":         {"Remove ESXi host", "agents"},
+		"storage.create":        {"Add storage target", "storage"},
 		"storage.delete":        {"Remove storage target", "storage"},
 		"user.delete":           {"Delete user", "users"},
 		"four_eyes.off":         {"Turn off four-eyes approval", "settings"},

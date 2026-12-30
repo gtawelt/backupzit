@@ -60,6 +60,8 @@ type Server struct {
 	// consoleBackupMu: one console backup at a time (the daily one and
 	// Backup now share the staging folder, S13).
 	consoleBackupMu sync.Mutex
+	// consoleBackups is 1 while it runs: an update must not cut it off.
+	consoleBackups atomic.Int32
 	// apiJobsMu: one job from a template at a time through the API, so the
 	// daily limit and the Idempotency-Key hold (jobtemplates.go).
 	apiJobsMu sync.Mutex
@@ -73,6 +75,8 @@ type Server struct {
 	store      *Store
 	// dups finds agent enrollments used by two machines at once.
 	dups *dupTracker
+	// repoVersions: what the hardened repositories run (repoversion.go).
+	repoVersions repoVersions
 	// noJob caches the dashboard's VM backups without a job (#73).
 	noJob noJobCache
 	// deploys are agent installations started from the console.
@@ -1245,8 +1249,14 @@ func (s *Server) handleTargets(w http.ResponseWriter, r *http.Request, user stri
 			agents = append(agents, a)
 		}
 	}
+	outdated := map[int64]*outdatedRepo{}
+	for _, t := range targets {
+		if o := s.outdatedRepo(t); o != nil {
+			outdated[t.ID] = o
+		}
+	}
 	s.render(w, r, "targets", pageData{Title: "Storage", Nav: "targets", User: user,
-		Data: map[string]any{"Targets": targets, "Usage": usage, "Agents": agents}})
+		Data: map[string]any{"Targets": targets, "Usage": usage, "Agents": agents, "Outdated": outdated}})
 }
 
 func (s *Server) handleTargetCreate(w http.ResponseWriter, r *http.Request, _ string) {
@@ -1341,6 +1351,19 @@ func (s *Server) handleTargetCreate(w http.ResponseWriter, r *http.Request, _ st
 		}
 		t.RecoveryKey = key
 	}
+	if err := checkTarget(&t); err != nil {
+		redirectErr(w, r, "/targets", err)
+		return
+	}
+	// A stolen session alone must not add storage of its own and copy the
+	// backups there: confirmed, and approved when four-eyes approval is on.
+	if err := s.confirmAdmin(r); err != nil {
+		redirectErr(w, r, "/targets", err)
+		return
+	}
+	if s.targetNeedsApproval(w, r, t) {
+		return
+	}
 	id, err := s.store.CreateTarget(r.Context(), t)
 	if err != nil {
 		redirectErr(w, r, "/targets", err)
@@ -1415,7 +1438,7 @@ func (s *Server) consoleBackupUsesTarget(ctx context.Context, id int64) error {
 	return nil
 }
 
-func (s *Server) handleTargetDelete(w http.ResponseWriter, r *http.Request, _ string) {
+func (s *Server) handleTargetDelete(w http.ResponseWriter, r *http.Request, user string) {
 	id, _ := pathID(r)
 	t, err := s.store.GetTarget(r.Context(), id)
 	if err != nil {
@@ -1428,6 +1451,16 @@ func (s *Server) handleTargetDelete(w http.ResponseWriter, r *http.Request, _ st
 	}
 	if err := s.store.lockedIn(r.Context(), id, "", nil); err != nil {
 		redirectErr(w, r, "/targets", err)
+		return
+	}
+	// The target holds the only live copy of its recovery key: removing it
+	// takes more than an open session.
+	l := requestLanguage(r)
+	text := l.T("Remove storage target %v? Data on the storage is not deleted.", t.Name)
+	if t.Encrypted {
+		text += " " + l.T("The console forgets its recovery key: without the key or a recovery sheet nobody can read the encrypted backups any more. Save the sheet first.")
+	}
+	if !s.stepUp(w, r, user, "Remove storage target", text, "/targets") {
 		return
 	}
 	if s.needsApproval(w, r, "/targets", "storage.delete", id, t.Name, nil) {
@@ -1933,7 +1966,7 @@ func (s *Server) restoreFormData(r *http.Request, run Run) (map[string]any, erro
 		"SQL": sqlDetails(run), "SQLPoints": s.store.sqlRestorePoints(ctx, run), "WindowsAgents": sqlRestoreAgents(agents, sqlDetails(run)),
 		"SQLInstance": s.store.jobSQLInstance(ctx, run), "SelectedDB": "", "SQLRestore": sqlRestoreOptions(run),
 		"M365": s.store.isM365Run(ctx, run), "Containers": containerFiles(run), "RestoreAgent": s.store.restoreAgent(ctx, run),
-		"OriginalNote": s.store.originalNote(ctx, run), "CopyUnclear": s.store.copyUnclear(ctx, run),
+		"OriginalNote": s.store.originalNote(ctx, run), "CopyUnclear": s.store.copyUnclear(ctx, run), "StepUp": s.fileDownloadStepUp(ctx, run),
 		"Cross": cross,
 	}, nil
 }
@@ -1980,6 +2013,10 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request, _ string)
 	}
 	includes := lines(r.FormValue("includes"))
 	if b, err := s.store.GetRun(r.Context(), id); err == nil {
+		if err := s.confirmSystemFiles(r, b); err != nil {
+			redirectErr(w, r, back, err)
+			return
+		}
 		if err := s.checkConsoleConfigRestore(r, b, includes); err != nil {
 			redirectErr(w, r, back, err)
 			return

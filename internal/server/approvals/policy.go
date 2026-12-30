@@ -10,8 +10,8 @@
 // callers and templates keep working.
 //
 // Four-eyes approval (optional, off by default): with it on, deleting
-// jobs, agents, ESXi hosts, storage targets and users, shortening a
-// job's retention, resuming retention after a suspicious backup and
+// jobs, agents, ESXi hosts, storage targets and users, adding a
+// storage target, shortening a job's retention, resuming retention after a suspicious backup and
 // turning the approval off again only take effect when a second user
 // approves them. A single stolen or misused account then cannot remove
 // the backups' configuration or let retention delete them.
@@ -48,6 +48,7 @@ var Actions = map[string]ActionInfo{
 	"settings.console":        {"Turn off or reduce the backup of the console", "settings"},
 	"agent.delete":            {"Remove agent", "agents"},
 	"vmware.delete":           {"Remove ESXi host", "agents"},
+	"storage.create":          {"Add storage target", "storage"},
 	"storage.delete":          {"Remove storage target", "storage"},
 	"user.delete":             {"Delete user", "users"},
 	"four_eyes.off":           {"Turn off four-eyes approval", "settings"},
@@ -119,7 +120,7 @@ func ChangeKey(action, objectName string, payload json.RawMessage) string {
 	case "storage.backup_delete", "storage.vm_delete", "storage.repo_delete":
 		h := sha256.Sum256(payload)
 		return hex.EncodeToString(h[:])
-	case "user.create":
+	case "user.create", "storage.create":
 		return strings.ToLower(objectName)
 	case "job.from_template":
 		// One pending request per template and agent (the object is the

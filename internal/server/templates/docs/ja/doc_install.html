@@ -29,6 +29,7 @@
   <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/backupzit-appliance-vhdx.zip">backupzit-appliance-vhdx.zip</a></td><td>Hyper-V 用の VM イメージ（展開して使用。第 1 世代）</td></tr>
   <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/backupzit-appliance.iso">backupzit-appliance.iso</a></td><td>アプライアンスのインストール ISO</td></tr>
   <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/install.sh">install.sh</a></td><td>既存の Linux サーバー用のインストール スクリプト</td></tr>
+  <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/install-repo.sh">install-repo.sh</a></td><td>強化リポジトリ サーバー用のインストール スクリプト</td></tr>
   <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/SHA256SUMS">SHA256SUMS</a></td><td>イメージと ISO のチェックサム</td></tr>
 </table>
 <p>パッケージ（<code>backupzit-server_X_amd64.deb</code>、<code>backupzit-server-X.x86_64.rpm</code>、エージェント）はリリース ページに掲載されています。イメージはそれぞれ約 1.5 GB です。ダウンロードは <code>sha256sum -c SHA256SUMS --ignore-missing</code>（Linux）または <code>Get-FileHash file -Algorithm SHA256</code>（Windows）で確認してください。</p>
@@ -113,7 +114,7 @@ BACKUPZIT_TLS_HOSTS=backup.example.local,10.0.0.10</pre>
 <pre>systemctl start backupzit-server</pre>
 
 <h2 id="docker">5. Docker</h2>
-<p>コンソールはコンテナー イメージ <code>ghcr.io/max-zit/backupzit</code> としても提供されます。ほかの方法と同じ署名済みサーバー パッケージから作られ、Docker Compose で PostgreSQL と一緒に動かします。<a href="https://github.com/gtawelt/backupzit/tree/main/packaging/docker">docker-compose.yml と .env.example</a> をフォルダーにダウンロードし、<code>.env.example</code> を <code>.env</code> にコピーして、データベースのパスワード（英数字）とコンソールのアドレスを設定してから:</p>
+<p>コンソールはコンテナー イメージ <code>ghcr.io/gtawelt/backupzit</code> としても提供されます。ほかの方法と同じ署名済みサーバー パッケージから作られ、Docker Compose で PostgreSQL と一緒に動かします。<a href="https://github.com/gtawelt/backupzit/tree/main/packaging/docker">docker-compose.yml と .env.example</a> をフォルダーにダウンロードし、<code>.env.example</code> を <code>.env</code> にコピーして、データベースのパスワード（英数字）とコンソールのアドレスを設定してから:</p>
 <pre>docker compose up -d
 docker compose exec backupzit backupzit-server --initial-password</pre>
 <p><code>https://&lt;ホスト&gt;:8443</code> を開き、そのパスワードで <code>admin</code> としてサインインします。データベースとコンソールのデータ（シークレット キー、証明書、エージェントのインストーラー）はボリューム <code>db</code> と <code>data</code> にあります。両方をバックアップするか、<a href="#console-backup">コンソールのバックアップ</a>を使ってください。エージェントはいつもどおりコンピューターにインストールし、ホストのポート 8443 に接続します。コンソールは、タイムゾーン <code>TZ</code>（<code>.env</code> で設定、既定は UTC）で時刻を表示し、スケジュールを実行します。設定 → ネットワークはアプライアンスでのみ管理できます。設定 → 証明書で信頼された証明書を使う場合は、ポート 80 と 443 も公開してください。<code>80:80</code> と <code>443:443</code> のコメントを <code>docker-compose.yml</code> で外します。<i>ローカル / マウント済みパス</i> のバックアップ先はエージェントのマシン上のフォルダーで、コンソールのコンテナーからアクセスする必要はありません。</p>

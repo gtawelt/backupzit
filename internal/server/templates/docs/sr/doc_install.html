@@ -29,6 +29,7 @@
   <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/backupzit-appliance-vhdx.zip">backupzit-appliance-vhdx.zip</a></td><td>slika VM-a za Hyper-V (raspakujte; generacija 1)</td></tr>
   <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/backupzit-appliance.iso">backupzit-appliance.iso</a></td><td>ISO za instalaciju uređaja</td></tr>
   <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/install.sh">install.sh</a></td><td>instalacioni skript za postojeći Linux server</td></tr>
+  <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/install-repo.sh">install-repo.sh</a></td><td>instalaciona skripta za server ojačanog repozitorijuma</td></tr>
   <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/SHA256SUMS">SHA256SUMS</a></td><td>kontrolni zbirovi slika i ISO-a</td></tr>
 </table>
 <p>Paketi (<code>backupzit-server_X_amd64.deb</code>, <code>backupzit-server-X.x86_64.rpm</code>, agenti) su navedeni na stranici izdanja. Svaka slika ima oko 1,5 GB. Preuzimanje proverite sa <code>sha256sum -c SHA256SUMS --ignore-missing</code> (Linux) ili <code>Get-FileHash fajl -Algorithm SHA256</code> (Windows).</p>
@@ -113,7 +114,7 @@ BACKUPZIT_TLS_HOSTS=backup.example.local,10.0.0.10</pre>
 <pre>systemctl start backupzit-server</pre>
 
 <h2 id="docker">5. Docker</h2>
-<p>Konzola postoji i kao container image, <code>ghcr.io/max-zit/backupzit</code>, napravljen od istog potpisanog serverskog paketa kao ostali načini, a pokreće se zajedno sa PostgreSQL-om preko Docker Compose-a. Preuzmite <a href="https://github.com/gtawelt/backupzit/tree/main/packaging/docker">docker-compose.yml i .env.example</a> u jedan folder, kopirajte <code>.env.example</code> u <code>.env</code>, upišite lozinku baze (slova i cifre) i adresu konzole, pa:</p>
+<p>Konzola postoji i kao container image, <code>ghcr.io/gtawelt/backupzit</code>, napravljen od istog potpisanog serverskog paketa kao ostali načini, a pokreće se zajedno sa PostgreSQL-om preko Docker Compose-a. Preuzmite <a href="https://github.com/gtawelt/backupzit/tree/main/packaging/docker">docker-compose.yml i .env.example</a> u jedan folder, kopirajte <code>.env.example</code> u <code>.env</code>, upišite lozinku baze (slova i cifre) i adresu konzole, pa:</p>
 <pre>docker compose up -d
 docker compose exec backupzit backupzit-server --initial-password</pre>
 <p>Otvorite <code>https://&lt;host&gt;:8443</code> i prijavite se kao <code>admin</code> tom lozinkom. Baza i podaci konzole (ključ za tajne, sertifikat, instalacije agenata) su u volumenima <code>db</code> i <code>data</code>; pravite backup oba ili koristite <a href="#console-backup">backup konzole</a>. Agenti se instaliraju na računare kao i obično i povezuju na port 8443 hosta. Konzola prikazuje vremena i pokreće rasporede u vremenskoj zoni <code>TZ</code> iz <code>.env</code> (podrazumevano UTC): Podešavanja → Mreža se uređuju samo na uređaju. Za pouzdan sertifikat pod Podešavanja → Sertifikat objavite i portove 80 i 443: uklonite komentar ispred <code>80:80</code> i <code>443:443</code> u <code>docker-compose.yml</code>. Skladišta <i>Lokalna / montirana putanja</i> su folderi na mašini agenta; kontejneru konzole pristup njima nije potreban.</p>

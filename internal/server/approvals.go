@@ -17,8 +17,8 @@ import (
 )
 
 // Four-eyes approval (optional, off by default): with it on, deleting
-// jobs, agents, ESXi hosts, storage targets and users, shortening a job's
-// retention, resuming retention after a suspicious backup, turning off or
+// jobs, agents, ESXi hosts, storage targets and users, adding a storage target,
+// shortening a job's retention, resuming retention after a suspicious backup, turning off or
 // reducing the console backup and turning the approval off again only take
 // effect when a second user approves them.
 // Jobs an API token creates from a template (0.79) wait for one too.
@@ -99,9 +99,14 @@ func scanApproval(r pgx.CollectableRow) (Approval, error) {
 	return a, err
 }
 
+// approvalWithoutSecrets drops the secrets of a request that is decided: the
+// new secret of a Microsoft 365 job, the access data and key of a storage
+// target.
+const approvalWithoutSecrets = `payload=CASE WHEN action='job.update' THEN payload-'m365_secret' WHEN action IN ('storage.create','settings.ldap','settings.sso') THEN payload-'sealed' WHEN action='user.create' THEN payload-'hash' WHEN action='user.password' THEN '{}'::jsonb ELSE payload END` // #nosec G101 -- SQL that removes the secrets of a request
+
 // expireApprovals marks requests older than approvalTTL as expired.
 func (s *Store) expireApprovals(ctx context.Context) {
-	_, _ = s.db.Exec(ctx, `UPDATE approvals SET status='expired', decided_at=now(), payload=CASE WHEN action='job.update' THEN payload-'m365_secret' ELSE payload END WHERE status='pending' AND requested_at < $1`, time.Now().Add(-approvalTTL))
+	_, _ = s.db.Exec(ctx, `UPDATE approvals SET status='expired', decided_at=now(), `+approvalWithoutSecrets+` WHERE status='pending' AND requested_at < $1`, time.Now().Add(-approvalTTL))
 }
 
 // ListApprovals returns the pending requests and the newest 50 decided ones.
@@ -174,7 +179,7 @@ func (s *Store) approvalPending(ctx context.Context, action string, objectID int
 // decideApproval moves a pending request to a final status; it fails when
 // another user decided it first. The secret of a request goes with it (K2).
 func (s *Store) decideApproval(ctx context.Context, id int64, status, by, note string) error {
-	ct, err := s.db.Exec(ctx, `UPDATE approvals SET status=$2, decided_by=$3, decided_at=now(), note=$4, payload=CASE WHEN action='job.update' THEN payload-'m365_secret' ELSE payload END WHERE id=$1 AND status='pending'`, id, status, by, note)
+	ct, err := s.db.Exec(ctx, `UPDATE approvals SET status=$2, decided_by=$3, decided_at=now(), note=$4, `+approvalWithoutSecrets+` WHERE id=$1 AND status='pending'`, id, status, by, note)
 	if err != nil {
 		return err
 	}
@@ -283,6 +288,8 @@ func (s *Server) executeApproval(ctx context.Context, a Approval) error {
 		return s.executeAgentDelete(ctx, a, "")
 	case "vmware.delete":
 		return s.store.DeleteVMwareHost(ctx, id)
+	case "storage.create":
+		return s.executeTargetCreate(ctx, a)
 	case "storage.delete":
 		if err := s.consoleBackupUsesTarget(ctx, id); err != nil {
 			return err
@@ -444,6 +451,9 @@ func (s *Server) handleApprovalDecision(w http.ResponseWriter, r *http.Request, 
 			}
 			redirectErr(w, r, "/approvals", fmt.Errorf("approved, but the change failed: %w", err))
 			return
+		}
+		if t := a.StorageRequest(); t != nil {
+			s.audit(r, "storage.create", "%s (%s) %s (requested by %s)", t.Name, t.Kind, t.URL, a.RequestedBy)
 		}
 		s.audit(r, "approval.approve", "%s: %s (requested by %s)", a.Title(), a.ObjectName, a.RequestedBy)
 		redirectMsg(w, r, "/approvals", "Approved and carried out.")

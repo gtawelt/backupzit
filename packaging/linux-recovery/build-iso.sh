@@ -165,6 +165,56 @@ dpkg-query -W -f '${Package} ${Version}\n' > /usr/share/doc/backupzit/debian-pac
 HOOK
 sed -i "s/@VERSION@/$VERSION/" config/hooks/live/0100-backupzit.hook.chroot
 
+# The live system looks for its medium on every disk of the computer and
+# would start the first one that has a live folder, also one that a user of
+# that computer put there. This hook runs after the system image was made:
+# it adds the checksum of the image to the initrd, and the medium search
+# (live-boot's matches_uuid) then takes only a medium with this very image.
+cat > config/hooks/live/0900-own-medium.hook.binary <<'HOOK'
+#!/bin/sh
+set -e
+[ -f live/filesystem.squashfs ]
+T=$(mktemp -d)
+mkdir -p "$T/conf" "$T/usr/lib/live/boot"
+sha256sum < live/filesystem.squashfs | cut -d' ' -f1 > "$T/conf/backupzit-medium.sha256"
+ls -A live > "$T/conf/backupzit-medium.names"
+cat > "$T/usr/lib/live/boot/9995-backupzit-medium.sh" <<'CHECK'
+#!/bin/sh
+# Takes the place of live-boot's function: $1 is the mounted candidate.
+matches_uuid ()
+{
+	# Hidden files (a Mac leaves some on a stick) are no images to live-boot.
+	for f in "${1}"/live/*
+	do
+		[ -e "${f}" ] || [ -L "${f}" ] || continue
+		# live-boot puts every image it finds here on top of the system: only
+		# the files this medium was made with, and no folders.
+		if [ -d "${f}" ] || ! grep -Fxq -e "${f##*/}" /conf/backupzit-medium.names
+		then
+			echo "BackupZit: ${f##*/} does not belong to this recovery system, medium not used" >&2
+			return 1
+		fi
+	done
+	[ -f "${1}/live/filesystem.squashfs" ] && [ ! -L "${1}/live/filesystem.squashfs" ] || return 1
+	echo "BackupZit: checking the recovery system..." >&2
+	sum="$(sha256sum < "${1}/live/filesystem.squashfs")"
+	[ "${sum%% *}" = "$(cat /conf/backupzit-medium.sha256)" ] && return 0
+	echo "BackupZit: not the system of this medium, not used" >&2
+	return 1
+}
+CHECK
+chmod 0755 "$T/usr/lib/live/boot/9995-backupzit-medium.sh"
+(cd "$T" && find . -mindepth 1 | LC_ALL=C sort | cpio --quiet -o -H newc -R 0:0 | gzip -9n) > "$T.gz"
+n=0
+for i in live/initrd*; do
+	[ -f "$i" ] && [ ! -L "$i" ] || continue
+	cat "$T.gz" >> "$i"
+	n=$((n+1))
+done
+rm -rf "$T" "$T.gz"
+[ "$n" -gt 0 ]
+HOOK
+
 lb build
 mv live-image-amd64.hybrid.iso "$OUT/backupzit-recovery-linux-$VERSION.iso"
 echo "built $OUT/backupzit-recovery-linux-$VERSION.iso"

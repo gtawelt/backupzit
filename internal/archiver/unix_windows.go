@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"time"
 
 	"github.com/max-zit/backupzit/internal/repo"
 	"golang.org/x/sys/windows"
@@ -13,8 +14,18 @@ func unixMeta(string, fs.FileInfo) (*repo.UnixMeta, error) { return nil, nil }
 
 func deviceOf(fs.FileInfo) (uint64, bool) { return 0, false }
 
-// openFile opens a file to back up (a VSS snapshot or the live file).
-func openFile(p string) (*os.File, error) { return os.Open(p) } // #nosec G304 -- a file the job backs up
+// openFile opens a file to back up (a VSS snapshot or the live file). While another program renames or deletes a
+// file, nobody can open it for a moment: it is tried again, and then the file
+// has its new name or is gone, which lookAgain deals with.
+func openFile(p string) (f *os.File, err error) {
+	for range 3 {
+		if f, err = os.Open(p); !errors.Is(err, windows.ERROR_SHARING_VIOLATION) { // #nosec G304 -- a file the job backs up
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	return f, err
+}
 
 // walkedID is the file the walk saw with its volume serial number and file
 // index, taken from a handle when the walk saw it.

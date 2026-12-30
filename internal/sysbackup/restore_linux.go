@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -101,6 +102,7 @@ func (j *restoreJob) pickDisks() error {
 	if len(j.lay.Disks) == 0 {
 		return errors.New("the backup has no disk layout")
 	}
+	j.lay = withGroups(j.lay)
 	find := func(name string) *repo.SystemDisk {
 		for i := range j.lay.Disks {
 			if j.lay.Disks[i].Name == name {
@@ -167,6 +169,87 @@ func (j *restoreJob) pickDisks() error {
 	for _, mp := range j.lay.FilesOnly {
 		j.res.Notes = append(j.res.Notes, fmt.Sprintf("%s was backed up as files only (its disk could not be recorded); restore its files with a file restore", mp))
 	}
+	if err := j.checkVGs(); err != nil {
+		return err
+	}
+	return j.checkRootVolume()
+}
+
+// withGroups returns the layout as this version records it. Backups before 0.85
+// name a volume that lies on two partitions twice, and no volume group for a
+// physical volume without logical volumes; the metadata of the group names it.
+func withGroups(l *repo.SystemLayout) *repo.SystemLayout {
+	lay := *l
+	lay.FileSystems, lay.Swap = uniqueFS(l.FileSystems), uniqueFS(l.Swap)
+	group := map[string]string{} // by the ID of the physical volume
+	for _, vg := range l.VGs {
+		for _, pv := range physicalVolumes(vg.Config) {
+			group[pv.id] = vg.Name
+		}
+	}
+	lay.Disks = slices.Clone(l.Disks)
+	for i := range lay.Disks {
+		parts := slices.Clone(lay.Disks[i].Partitions)
+		for n, p := range parts {
+			if p.Content == "lvm" && p.VG == "" {
+				parts[n].VG = group[p.PVUUID]
+			}
+		}
+		lay.Disks[i].Partitions = parts
+	}
+	return &lay
+}
+
+// hasGroup tells whether d holds a physical volume of the volume group.
+func hasGroup(d *repo.SystemDisk, vg string) bool {
+	return slices.ContainsFunc(d.Partitions, func(p repo.SystemPartition) bool { return p.Content == "lvm" && p.VG == vg })
+}
+
+// checkVGs refuses a restore, before anything is written, when a volume group
+// of the restored disks has a physical volume that is not in the disk layout:
+// LVM would not create the group. One on a disk of the layout that is not
+// restored leaves the group out (lvm).
+func (j *restoreJob) checkVGs() error {
+	var parts []repo.SystemPartition
+	for _, d := range j.lay.Disks {
+		parts = append(parts, d.Partitions...)
+	}
+	for _, vg := range j.lay.VGs {
+		if !slices.ContainsFunc(j.disks, func(t *targetDisk) bool { return hasGroup(t.disk, vg.Name) }) {
+			continue
+		}
+		if n := missingVolumes(vg, parts); n > 0 {
+			return fmt.Errorf("the volume group %s also used another disk or partition (physical volumes: %d) that is not in this backup, so it cannot be created again; restore the files instead", vg.Name, n)
+		}
+	}
+	return nil
+}
+
+// checkRootVolume refuses a restore, before anything is written, that takes the
+// disk of the root file system but cannot make the root file system: the
+// result would not start. Restoring other disks only is allowed, the files of
+// the root file system are left out then (fileSelection).
+func (j *restoreJob) checkRootVolume() error {
+	for _, fs := range j.lay.FileSystems {
+		if fs.MountPoint != "/" {
+			continue
+		}
+		if j.lay.DiskOf(fs.Device) == "" && j.opts.Disk == "" {
+			return fmt.Errorf("the root file system (%s) is on no disk of this backup's disk layout", fs.Device)
+		}
+		vg, _, ok := splitLV(fs.Device)
+		if !ok || !slices.ContainsFunc(j.disks, func(t *targetDisk) bool { return hasGroup(t.disk, vg) }) {
+			continue // a partition, or its disks are not restored
+		}
+		if !slices.ContainsFunc(j.lay.VGs, func(v repo.SystemVG) bool { return v.Name == vg }) {
+			return fmt.Errorf("the volume group %s of the root file system is not in this backup's disk layout; restore the files instead", vg)
+		}
+		for i := range j.lay.Disks {
+			if d := &j.lay.Disks[i]; hasGroup(d, vg) && j.restored(d.Name) == nil {
+				return fmt.Errorf("the root file system (%s) also lies on the disk %s; choose a target for that disk too", fs.Device, d.Name)
+			}
+		}
+	}
 	return nil
 }
 
@@ -226,12 +309,52 @@ func (j *restoreJob) sameVG() error {
 	}
 	for _, l := range strings.Split(out, "\n") {
 		pv, vg, _ := strings.Cut(strings.TrimSpace(l), "|")
-		onTarget := slices.ContainsFunc(j.disks, func(t *targetDisk) bool { return strings.HasPrefix(pv, t.dev) })
+		onTarget := slices.ContainsFunc(j.disks, func(t *targetDisk) bool { return onDisk(pv, t.dev) })
 		if used[vg] && !onTarget {
 			return errSameVG(vg)
 		}
 	}
 	return nil
+}
+
+// onDisk tells whether dev is the disk or one of its partitions, by the names
+// given or by those behind the links (/dev/disk/by-id).
+func onDisk(dev, disk string) bool {
+	return partOf(dev, disk) || partOf(realDev(dev), realDev(disk))
+}
+
+func realDev(name string) string {
+	if r, err := filepath.EvalSymlinks(name); err == nil {
+		return r
+	}
+	return name
+}
+
+// partOf compares names: /dev/sda3 is a partition of /dev/sda, /dev/sdaa3 is
+// one of another disk, as /dev/nvme0n10p3 is for /dev/nvme0n1.
+func partOf(dev, disk string) bool {
+	rest, ok := strings.CutPrefix(dev, disk)
+	if !ok || disk == "" {
+		return false
+	}
+	if rest == "" {
+		return true
+	}
+	last := disk[len(disk)-1]
+	mapper := strings.HasPrefix(disk, "/dev/mapper/")
+	n, long := strings.CutPrefix(rest, "-part") // by-id, multipath
+	switch {
+	case long:
+	case strings.HasPrefix(disk, "/dev/disk/"):
+		return false // without "-part" it is another disk with a longer name
+	case last >= '0' && last <= '9':
+		if n, ok = strings.CutPrefix(rest, "p"); !ok {
+			return false
+		}
+	case mapper:
+		n = strings.TrimPrefix(rest, "p")
+	}
+	return n != "" && strings.Trim(n, "0123456789") == ""
 }
 
 func errSameVG(vg string) error {
@@ -275,7 +398,10 @@ func (t *targetDisk) checkTarget() error {
 		isDisk = err == nil && strings.TrimSpace(out) == "disk"
 	}
 	if isDisk {
-		t.dev = t.target
+		// The partitions are named after the disk, not after a link to it.
+		if t.dev, err = filepath.EvalSymlinks(t.target); err != nil {
+			return err
+		}
 	} else {
 		out, err := j.run("losetup", "--find", "--show", "--partscan", t.target)
 		if err != nil {
@@ -289,15 +415,17 @@ func (t *targetDisk) checkTarget() error {
 		return err
 	}
 	size, _ := strconv.ParseUint(strings.TrimSpace(out), 10, 64)
+	if err := t.readSector(); err != nil {
+		return err
+	}
 	if err := t.plan(size); err != nil {
 		return err
 	}
-	return t.checkPartitions() // the last step before the disk is erased
+	return checkSectors(t.disk.Table, t.parts, t.sizes, t.sector) // the last step before the disk is erased
 }
 
-// checkPartitions reads the target's sector size and refuses partitions that
-// cannot be created on it.
-func (t *targetDisk) checkPartitions() error {
+// readSector reads the logical sector size of the target.
+func (t *targetDisk) readSector() error {
 	out, err := t.j.run("blockdev", "--getss", t.dev)
 	if err != nil {
 		return err
@@ -305,7 +433,7 @@ func (t *targetDisk) checkPartitions() error {
 	if t.sector, err = strconv.ParseUint(strings.TrimSpace(out), 10, 64); err != nil || t.sector < 512 {
 		return fmt.Errorf("sector size of %s: %q", t.dev, strings.TrimSpace(out))
 	}
-	return checkSectors(t.disk.Table, t.parts, t.sizes, t.sector)
+	return nil
 }
 
 // inUse reports a mount or holder that uses the device or its partitions.
@@ -382,42 +510,66 @@ func (t *targetDisk) plan(size uint64) error {
 			last = p
 		}
 	}
-	var reserve int64 = 1 << 20 // keep 1 MiB for the backup GPT
+	const mib = 1 << 20
 	what := fmt.Sprintf("partition %d", last.Number)
+	var room, keep uint64 // what the target has for the last partition, and what stays free behind it
 	if t.disk.Table == "none" {
-		reserve, what = 0, "disk "+t.disk.Name
-	}
-	avail := int64(size) - int64(last.Start) - reserve // #nosec G115 -- disk sizes are below 2^63
-	need := last.Size
-	if avail < int64(need)-64<<20 { // #nosec G115 -- disk sizes are below 2^63
-		minimum := t.minimumSize(last)
-		if avail < int64(minimum) { // #nosec G115 -- disk sizes are below 2^63
-			return fmt.Errorf("target %s is too small: %s needed, %s available", t.target, human(last.Start+minimum+uint64(reserve)), human(size)) // #nosec G115 -- reserve is 0 or 1 MiB
-		}
-		j.res.Notes = append(j.res.Notes, fmt.Sprintf("%s shrunk from %s to %s to fit the target", what, human(last.Size), human(uint64(avail)))) // #nosec G115 -- disk sizes are below 2^63
-	} else if avail > int64(need)+64<<20 { // #nosec G115 -- disk sizes are below 2^63
-		j.res.Notes = append(j.res.Notes, fmt.Sprintf("%s grown from %s to %s to use the target", what, human(last.Size), human(uint64(avail)))) // #nosec G115 -- disk sizes are below 2^63
-	}
-	if t.disk.Table == "none" {
-		t.sizes[last.Number] = size
+		what, room = "disk "+t.disk.Name, size
 	} else {
-		t.sizes[last.Number] = uint64(avail) &^ (1<<20 - 1) // #nosec G115 -- disk sizes are below 2^63
+		keep = mib
+		tail := uint64(0)
+		if t.disk.Table == "gpt" { // the second copy of the table: 16 KiB and its header
+			tail = 16<<10 + max(t.sector, 512)
+		}
+		if size > last.Start+mib { // whole MiB, 1 MiB kept free at the end
+			room = (size - last.Start - mib) &^ (mib - 1)
+		}
+		// A disk of the same size takes the partition as it was: rounded down,
+		// the last extents of a volume group would not fit.
+		if room < last.Size && last.Start+last.Size+tail <= size && last.Size%max(t.sector, 512) == 0 {
+			room = last.Size
+		}
 	}
+	if minimum := t.minimumSize(last); room == 0 || room < minimum {
+		return fmt.Errorf("target %s is too small: %s needed, %s available", t.target, human(last.Start+minimum+keep), human(size))
+	}
+	if room+64*mib < last.Size {
+		j.note("%s shrunk from %s to %s to fit the target", what, human(last.Size), human(room))
+	} else if room > last.Size+64*mib {
+		j.note("%s grown from %s to %s to use the target", what, human(last.Size), human(room))
+	}
+	t.sizes[last.Number] = room
 	return nil
 }
 
-// minimumSize is what the last partition needs at least: the data of its
-// file system with some room, or its full size when it cannot shrink.
+// minimumSize is what the last partition needs at least: the data of its file
+// system with some room, a physical volume up to its last extent, anything else
+// its size but for 64 MiB.
 func (t *targetDisk) minimumSize(p repo.SystemPartition) uint64 {
-	if p.Content != "fs" {
+	if p.Size <= 64<<20 {
 		return p.Size
 	}
-	for _, f := range t.j.lay.FileSystems {
-		if f.Device == t.partName(p) {
-			return max(f.Used+f.Used/5+256<<20, 512<<20)
+	less := p.Size - 64<<20
+	switch p.Content {
+	case "fs":
+		for _, f := range t.j.lay.FileSystems {
+			if f.Device == t.partName(p) {
+				return min(less, max(f.Used+f.Used/5+256<<20, 512<<20))
+			}
 		}
+	case "raw", "bios_grub": // written back as it was
+		return p.Size
+	case "lvm":
+		for _, vg := range t.j.lay.VGs {
+			for _, pv := range physicalVolumes(vg.Config) {
+				if pv.id == p.PVUUID && pv.need > 0 {
+					return min(p.Size, pv.need)
+				}
+			}
+		}
+		return p.Size
 	}
-	return p.Size
+	return less
 }
 
 func (t *targetDisk) partNumbers() []int {
@@ -440,7 +592,7 @@ func (t *targetDisk) partDev(n int) string {
 	if t.disk.Table == "none" {
 		return t.dev
 	}
-	return "/dev/" + repo.PartDevName(filepath.Base(t.dev), n)
+	return path.Join(devDir, repo.PartDevName(filepath.Base(t.dev), n))
 }
 
 // gptArgs are the arguments of sgdisk that make the partitions where they were.
@@ -762,13 +914,14 @@ func (j *restoreJob) makeThin(vg string, pools []thinPool) {
 	}
 }
 
-// fsDev maps a file system device of the layout to the target device.
-// The second result is false for a file system on a disk or volume group
-// that is not restored.
+// devDir holds the device nodes (tests replace it).
+var devDir = "/dev"
+
+// fsDev maps a file system device of the layout to the target device: a
+// partition of a restored disk, or a logical volume of a volume group this
+// restore made. The second result is false for anything else, which was on a
+// disk or volume group that is not restored.
 func (j *restoreJob) fsDev(device string) (string, bool) {
-	if vg, _, ok := strings.Cut(device, "/"); ok { // vg/lv
-		return "/dev/" + device, slices.Contains(j.vgs, vg)
-	}
 	for _, t := range j.disks {
 		for _, n := range t.partNumbers() {
 			if t.partName(t.parts[n]) == device {
@@ -776,16 +929,53 @@ func (j *restoreJob) fsDev(device string) (string, bool) {
 			}
 		}
 	}
+	if vg, lv, ok := splitLV(device); ok && slices.Contains(j.vgs, vg) {
+		return path.Join(devDir, vg, lv), true
+	}
 	return "", false
+}
+
+// checkLV makes sure that dev, found by its name below /dev, is the volume of
+// that volume group: a group can have the name of a folder there
+// ("mapper"), and the device of another disk would be meant.
+func (j *restoreJob) checkLV(device, dev string) error {
+	vg, lv, ok := splitLV(device)
+	if !ok || !slices.Contains(j.vgs, vg) {
+		return nil // a partition
+	}
+	double := func(s string) string { return strings.ReplaceAll(s, "-", "--") }
+	own := path.Join(devDir, "mapper", double(vg)+"-"+double(lv))
+	if err := waitDev(j.ctx, own); err != nil {
+		return err
+	}
+	a, err := filepath.EvalSymlinks(dev)
+	if err != nil {
+		return err
+	}
+	b, err := filepath.EvalSymlinks(own)
+	if err != nil {
+		return err
+	}
+	if a != b {
+		return fmt.Errorf("%s is not the logical volume %s of the restored disk; nothing was written to it", dev, device)
+	}
+	return nil
 }
 
 func (j *restoreJob) mkfs() error {
 	for _, fs := range append(append([]repo.SystemFS{}, j.lay.FileSystems...), j.lay.Swap...) {
 		dev, ok := j.fsDev(fs.Device)
 		if !ok {
+			// pickDisks names what was on the other disks of the layout.
+			if fs.Type != "swap" && j.lay.DiskOf(fs.Device) == "" {
+				j.note("%s was on a disk or volume that is not in the disk layout (%s) and is not restored; restore its files with a file restore", fs.MountPoint, fs.Device)
+			}
 			continue // on another disk
 		}
 		if err := waitDev(j.ctx, dev); err != nil {
+			return err
+		}
+		if err := j.checkLV(fs.Device, dev); err != nil {
 			return err
 		}
 		var args []string

@@ -290,6 +290,9 @@ type Agent struct {
 	// VSS makes files backups read from a snapshot: shadow copies on
 	// Windows, an APFS local snapshot on macOS (default on both).
 	VSS bool
+	// Recovery is set on a recovery medium: the job's commands never run
+	// there, the medium only restores (R1).
+	Recovery bool
 	// InventoryInterval is how often disks are reported (default 15 min).
 	InventoryInterval time.Duration
 	// OnDisksChanged is called when the disks of a Linux machine changed.
@@ -604,6 +607,9 @@ func (a *Agent) execute(ctx context.Context, run api.Run) {
 	// User mode (#161): what needs root is refused before anything runs,
 	// the job's commands included.
 	refused := userModeRefusal(run)
+	if refused == "" {
+		refused = a.recoveryRefusal(run)
+	}
 	if refused != "" {
 		res = api.RunResult{Status: api.StatusFailed, Message: refused}
 		kind = ""
@@ -1160,6 +1166,10 @@ func (a *Agent) backupPaths(ctx context.Context, run api.Run, paths []string, us
 		a.log.Info("backup: files changed while they were read", "run", run.ID, "count", n, "first", strings.Join(changed, ", "))
 		res.Message = addSentence(res.Message, changedMessage(n))
 	}
+	if n := sn.Stats.FilesVanished; n > 0 {
+		// Mail and temporary files come and go: a note, no warning (#219).
+		res.Message = addSentence(res.Message, vanishedMessage(n))
+	}
 	res.Message = strings.TrimSpace(res.Message + " " + note)
 	if (len(skipped) > 0 || len(unreadable) > 0) && run.Retention != nil && !run.Retention.Empty() &&
 		a.retentionDropsSources(ctx, r, withOwnOrigin(run, sn.ID.String()), skipped, unreadable) {
@@ -1194,6 +1204,15 @@ func changedMessage(n uint64) string {
 		return "1 file changed while it was read; it may be inconsistent."
 	}
 	return fmt.Sprintf("%d files changed while they were read; they may be inconsistent.", n)
+}
+
+// vanishedMessage tells how many files were deleted or renamed before the
+// backup could read them.
+func vanishedMessage(n uint64) string {
+	if n == 1 {
+		return "1 file was deleted or renamed while the backup ran."
+	}
+	return fmt.Sprintf("%d files were deleted or renamed while the backup ran.", n)
 }
 
 // addSentence adds s to a run message, with one full stop between them.

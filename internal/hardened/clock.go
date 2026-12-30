@@ -1,6 +1,7 @@
 package hardened
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -32,7 +33,7 @@ type storeClock struct {
 	at    time.Time            // the store's time at mono value seen
 	seen  time.Duration
 	saved time.Time
-	sig   string // the file as last read or written
+	file  os.FileInfo // the file as last read or written
 }
 
 func monotonic() func() time.Duration {
@@ -40,16 +41,31 @@ func monotonic() func() time.Duration {
 	return func() time.Duration { return time.Since(start) }
 }
 
-func fileSignature(p string) string {
+func clockFile(p string) os.FileInfo {
 	fi, err := os.Stat(p)
 	if err != nil {
-		return ""
+		return nil
 	}
-	return strconv.FormatInt(fi.Size(), 10) + "/" + strconv.FormatInt(fi.ModTime().UnixNano(), 10)
+	return fi
+}
+
+// sameClockFile tells whether nobody wrote the file in between. Every write
+// makes a new file, so this holds also for two within one tick of the file
+// system's clock.
+func sameClockFile(a, b os.FileInfo) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return os.SameFile(a, b) && a.Size() == b.Size() && a.ModTime().Equal(b.ModTime())
 }
 
 func readClock(p string) (time.Time, bool) {
-	b, err := os.ReadFile(p) // #nosec G304 -- the store's own metadata file
+	f, err := openRegular(p)
+	if err != nil {
+		return time.Time{}, false
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, 64))
 	if err != nil {
 		return time.Time{}, false
 	}
@@ -70,18 +86,18 @@ func (s *Store) startClockLocked() {
 			c.at = last
 		}
 	}
-	c.sig = fileSignature(c.path)
+	c.file = clockFile(c.path)
 	c.saved = time.Time{}
 }
 
 // ownTimeLocked is the store's time now.
 func (s *Store) ownTimeLocked() time.Time {
 	c := &s.clock
-	if sig := fileSignature(c.path); sig != c.sig { // "clock --accept" while the service runs
+	if file := clockFile(c.path); !sameClockFile(file, c.file) { // "clock --accept" while the service runs
 		if t, ok := readClock(c.path); ok {
 			c.at, c.seen = t, c.mono()
 		}
-		c.sig = sig
+		c.file = file
 	}
 	m := c.mono()
 	if d := m - c.seen; d > 0 {
@@ -98,14 +114,10 @@ func (s *Store) saveClockLocked(force bool) error {
 	if !force && !c.saved.IsZero() && own.Sub(c.saved) < clockSaveEvery {
 		return nil
 	}
-	tmp := c.path + ".tmp"
-	if err := writeFileSync(tmp, []byte(strconv.FormatInt(own.Unix(), 10)+"\n")); err != nil {
+	if err := writeFileIn(filepath.Dir(c.path), false, filepath.Base(c.path), []byte(strconv.FormatInt(own.Unix(), 10)+"\n"), 0o600); err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, c.path); err != nil {
-		return err
-	}
-	c.sig, c.saved = fileSignature(c.path), own
+	c.file, c.saved = clockFile(c.path), own
 	return nil
 }
 
@@ -126,10 +138,18 @@ func (s *Store) fromNowLocked() time.Time {
 
 // ClockAhead is how far the computer's clock is ahead of the store's own time;
 // deleted files are kept that much longer.
-func (s *Store) ClockAhead() time.Duration {
+func (s *Store) ClockAhead() time.Duration { return max(s.clockOffset(), 0) }
+
+// ClockBehind is how far the computer's clock is behind the store's own time: it
+// was ahead before (at the first start, say) and has been corrected, or it was
+// set back. New files are protected that much longer.
+func (s *Store) ClockBehind() time.Duration { return max(-s.clockOffset(), 0) }
+
+// clockOffset is the computer's clock less the store's own time.
+func (s *Store) clockOffset() time.Duration {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return max(s.now().Sub(s.ownTimeLocked()), 0)
+	return s.now().Sub(s.ownTimeLocked())
 }
 
 // SaveClock writes the store's time down (when the service ends).
@@ -143,7 +163,7 @@ func (s *Store) SaveClock() error {
 func (s *Store) AcceptClock() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.clock.at, s.clock.seen, s.clock.sig = s.now(), s.clock.mono(), fileSignature(s.clock.path)
+	s.clock.at, s.clock.seen, s.clock.file = s.now(), s.clock.mono(), clockFile(s.clock.path)
 	return s.saveClockLocked(true)
 }
 

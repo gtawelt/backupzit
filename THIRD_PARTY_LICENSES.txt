@@ -5484,7 +5484,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ==============================================================================
-github.com/masahiro331/go-ext4-filesystem v0.0.0-20261121070946-2c847b6f8831 — Apache License 2.0 (the fork at github.com/gtawelt/go-ext4-filesystem v0.0.0-20261228120405-122aca6f9655, changes listed in its NOTICE.BackupZit)
+github.com/masahiro331/go-ext4-filesystem v0.0.0-20261121070946-2c847b6f8831 — Apache License 2.0 (the fork at github.com/gtawelt/go-ext4-filesystem v0.0.0-20261230093826-493953854ade, changes listed in its NOTICE.BackupZit)
 ==============================================================================
 
 Apache License
@@ -5712,6 +5712,17 @@ the link's folder). Changes by BackupZit that upstream does not have
   internal nodes at one block.
 - ext4/fs.go, ext4/file.go (2026-12-27): a directory whose blocks are named
   twice, and pointer blocks that name themselves, end with an error.
+- ext4/ext4.go, ext4/superblock.go, ext4/fs.go, ext4/file.go, ext4/inode.go
+  (2026-12-30, after BackupZit 0.85): NewFS refuses fewer than 256 blocks per
+  group (the minimum of mke2fs) unless there is only one group; group
+  descriptors are read when needed instead of all being kept, also where the
+  meta_bg feature puts them; a folder has at most 4 Mi entries and 4 GiB of
+  blocks, more is an error; a damaged directory block does not hide those
+  behind it, and entries as long as a block of 64 KiB are read; a listing
+  keeps only the mode, size, time and block count of an inode, once for all
+  its names; files, links and folders with their data inside the inode
+  (inline_data) and encrypted files are an error, the other files of such a
+  file system can be read.
 - The upstream tests are left out.
 
 Drop this fork once upstream has these checks.
@@ -5936,6 +5947,18 @@ crafted image from inside a VM cannot use up the memory or a CPU core:
 - xfs/inode.go: each block of an extent B+tree and of a directory is read
   once, a directory has at most 1 Mi blocks, and the target of a symbolic
   link kept in the inode is not larger than an inode.
+- xfs/xfs.go, xfs/inode.go (2026-12-29): NewFS refuses directory blocks above
+  64 KiB; directory blocks are put together by the size the superblock states,
+  also across extents, and parsed directly; a folder has at most 4 Mi entries
+  and 4 GiB of data blocks, more is an error; a listing reads only the core of
+  each inode (its extents are read when the file is opened) and keeps the
+  mode, size, time and block count; a file has at most 16 Mi extents; the
+  allocation group headers are checked but not kept.
+- xfs/ag.go (2026-12-29): version 4 volumes (crc=0) can be opened; their free
+  list has no header to check.
+- xfs/inode.go, xfs/xfs.go (2026-12-29): a bound for the inner blocks of an
+  extent B+tree; a time is read in the bigtime format only when the inode says
+  so; a file on the realtime device is an error.
 - The upstream tests are left out.
 
 Drop this copy once upstream has these checks.
@@ -8783,6 +8806,29 @@ crafted image from inside a VM cannot use up the memory:
 - parser/easy.go: joinAllVCNs refuses a compression unit of more than 256
   clusters (Windows writes 16); a larger exponent overflowed and the reader of
   the runs never ended.
+- parser/backupzit.go (new), parser/mft.go, parser/attribute.go,
+  parser/context.go, parser/constants.go, parser/easy.go, parser/i30.go
+  (2026-12-29): WalkDir reads the index of a folder block by block and returns
+  an error for index entries smaller than a real one, an $INDEX_ROOT outside
+  the MFT record, an index above 512 MiB or with missing parts, and a failed
+  read; the parts of an index in several attributes are joined; only blocks
+  marked INDX are used, and only indexes of names ($I30); an attribute list
+  has at most 256 KiB; StartWork and EndWork bound the attributes and index
+  entries one operation looks at and end it with a context. DirNodes is gone,
+  GetRecords returns an error.
+- parser/easy.go, parser/attribute.go (2026-12-29): all parts of a stream are
+  used (upstream stopped after 21, and at a part of one cluster); the
+  compression units of a file are put together one by one, also when their
+  clusters or the holes after them lie in several runs.
+- parser/boot.go (2026-12-29): the parts of a very fragmented $MFT are looked
+  for until none is added, and joined up to the first gap.
+- parser/backupzit.go (2026-12-29): WalkDir returns an error for a damaged
+  index block that the $BITMAP of the index has in use, and ignores damage in
+  the others.
+- parser/lznt1.go (2026-12-29): no read past the end of a damaged compressed
+  chunk.
+- parser/debug.go (2026-12-29): the environment is looked at once, not at
+  every call.
 - The command line program and the upstream tests are left out.
 
 Drop this copy once upstream has this check.

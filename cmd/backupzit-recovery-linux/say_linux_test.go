@@ -44,6 +44,11 @@ func TestSay(t *testing.T) {
 	if err := say(&b, "failed", []string{"2"}); err != nil || b.String() != "Die Offline-Wiederherstellung endete mit einem Fehler (Exit-Status 2), siehe oben.\n" {
 		t.Errorf("de failed: %q %v", b.String(), err)
 	}
+	b.Reset()
+	// The names on foreign disks cannot change what the screen says.
+	if err := say(&b, "recovery-json", []string{"/dev/\x1b[2Ksda1"}); err != nil || b.String() != "recovery.json auf /dev/?[2Ksda1 gefunden\n" {
+		t.Errorf("control characters: %q %v", b.String(), err)
+	}
 	if err := say(&b, "nonsense", nil); err == nil {
 		t.Error("unknown text accepted")
 	}

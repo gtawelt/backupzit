@@ -106,7 +106,7 @@ var cmdAllowed = map[string][]string{
 	"cmd/backupzit-recovery":         {"internal/accesspkg", "internal/design", "internal/imaging", "internal/recovery", "internal/repo", "internal/uilang", "internal/units", "internal/winenc"},
 	"cmd/backupzit-recovery-linux":   {"internal/accesspkg", "internal/linuxrecovery", "internal/recovery", "internal/repo", "internal/restorer", "internal/sysbackup", "internal/uilang", "internal/units"},
 	"cmd/backupzit-recovery-journal": {"internal/recovery"},
-	"cmd/backupzit-repo":             {"internal/hardened", "internal/tlsutil"},
+	"cmd/backupzit-repo":             {"internal/hardened", "internal/tlsutil", "internal/update"},
 	"cmd/backupzit-server":           {"internal/backend", "internal/logfile", "internal/netcfg", "internal/repo", "internal/server", "internal/tlsutil", "internal/update"},
 	"cmd/backupzit-tray":             {"internal/api", "internal/localipc", "internal/macperm", "internal/trayhide", "internal/units"},
 	// The icon generator imports no internal package at all.

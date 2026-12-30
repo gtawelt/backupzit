@@ -125,6 +125,10 @@ func (c *SSOSettings) Validate() error {
 }
 
 // role maps the user's groups to a role.
+func (c SSOSettings) usesGroups() bool {
+	return strings.TrimSpace(c.AdminGroup+c.OperatorGroup+c.RestoreGroup+c.ViewerGroup) != ""
+}
+
 func (c SSOSettings) role(groups []string) (string, error) {
 	in := func(g string) bool {
 		if g == "" {
@@ -320,12 +324,24 @@ type ssoCache struct {
 	key      string
 	provider *oidc.Provider
 	idp      *saml.EntityDescriptor
+	idpAt    time.Time // when idp was read
 }
 
 var ssoProviders ssoCache
 
+// forget makes the next use ask the identity provider again.
+func (sc *ssoCache) forget() {
+	sc.mu.Lock()
+	defer sc.mu.Unlock()
+	sc.key, sc.provider, sc.idp = "", nil, nil
+}
+
+// idpMaxAge is how long the metadata of a SAML identity provider is used
+// before it is read again: providers change their signing certificate.
+const idpMaxAge = time.Hour
+
 func (c SSOSettings) cacheKey() string {
-	return c.Protocol + "\n" + c.Issuer + "\n" + c.MetadataURL + "\n" + c.MetadataXML
+	return c.Protocol + "\n" + c.Issuer + "\n" + c.MetadataURL + "\n" + c.MetadataXML + "\n" + c.CACert
 }
 
 func (s *Server) oidcConfig(ctx context.Context, c SSOSettings, r *http.Request) (*oauth2.Config, *oidc.IDTokenVerifier, error) {
@@ -382,7 +398,9 @@ func oidcScopes(c SSOSettings, supported []string) []string {
 func (s *Server) serviceProvider(ctx context.Context, c SSOSettings, r *http.Request) (*saml.ServiceProvider, error) {
 	ssoProviders.mu.Lock()
 	idp := ssoProviders.idp
-	if ssoProviders.key != c.cacheKey() || idp == nil {
+	known := ssoProviders.key == c.cacheKey() && idp != nil
+	if !known || c.MetadataXML == "" && time.Since(ssoProviders.idpAt) > idpMaxAge {
+		old := idp
 		var err error
 		if c.MetadataXML != "" {
 			idp, err = parseIdPMetadata([]byte(c.MetadataXML))
@@ -391,11 +409,18 @@ func (s *Server) serviceProvider(ctx context.Context, c SSOSettings, r *http.Req
 			idp, err = fetchIdPMetadata(fctx, c.httpClient(), c.MetadataURL)
 			cancel()
 		}
+		at := time.Now()
+		if err != nil && known {
+			// The provider does not answer now: what is known goes on, and it is
+			// asked again in five minutes.
+			s.log.Warn("single sign-on: metadata of the identity provider not read again", "err", err)
+			idp, err, at = old, nil, at.Add(5*time.Minute-idpMaxAge)
+		}
 		if err != nil {
 			ssoProviders.mu.Unlock()
 			return nil, fmt.Errorf("identity provider metadata: %w", err)
 		}
-		ssoProviders.key, ssoProviders.idp = c.cacheKey(), idp
+		ssoProviders.key, ssoProviders.idp, ssoProviders.idpAt = c.cacheKey(), idp, at
 	}
 	ssoProviders.mu.Unlock()
 	pair, err := tls.X509KeyPair([]byte(c.SPCert), []byte(c.SPKey))
@@ -526,36 +551,52 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 	name := firstString(claims, c.UsernameClaim, "preferred_username", "upn", "email", "sub")
 	groupsClaim := orDefault(c.GroupsClaim, "groups")
 	groups := stringList(claims[groupsClaim])
-	if _, inToken := claims[groupsClaim]; !inToken && provider.UserInfoEndpoint() != "" {
+	if _, inToken := claims[groupsClaim]; !inToken && c.usesGroups() && provider.UserInfoEndpoint() != "" {
 		// Providers such as Authelia put the groups only into the userinfo
 		// response by default.
-		groups = s.oidcUserInfoGroups(r.Context(), c, provider, tok, idt.Subject, groupsClaim)
+		if groups, err = s.oidcUserInfoGroups(r.Context(), c, provider, tok, idt.Subject, groupsClaim); err != nil {
+			s.ssoFailed(w, r, err)
+			return
+		}
 	}
 	s.ssoSignIn(w, r, c, oidcPersonID(idt.Issuer, c.ClientID, idt.Subject), name, firstString(claims, "name"), firstString(claims, "email"), groups)
 }
 
+// userInfoRefused tells whether the provider answered, without the claims: with
+// a 4xx status ("403 Forbidden: ...") that will be the same the next time, or
+// with something else than claims.
+func userInfoRefused(err error) bool {
+	s := err.Error()
+	return strings.HasPrefix(s, "oidc:") && !strings.HasPrefix(s, "oidc: get access token") ||
+		strings.HasPrefix(s, "4") && !strings.HasPrefix(s, "408") && !strings.HasPrefix(s, "429")
+}
+
 // oidcUserInfoGroups reads the groups claim from the userinfo endpoint. The
 // response must be about the same subject as the ID token (OpenID Connect
-// Core 5.3.2). A failure leaves the user without groups (the default role,
-// if any, then applies) and is logged.
-func (s *Server) oidcUserInfoGroups(ctx context.Context, c SSOSettings, p *oidc.Provider, tok *oauth2.Token, sub, claim string) []string {
+// Core 5.3.2). An answer without groups leaves the user
+// without them (the default role, if any, then applies) and is logged. No
+// answer at all is an error: a short failure must not take a role away.
+func (s *Server) oidcUserInfoGroups(ctx context.Context, c SSOSettings, p *oidc.Provider, tok *oauth2.Token, sub, claim string) ([]string, error) {
 	ctx, cancel := context.WithTimeout(oidc.ClientContext(ctx, c.httpClient()), 15*time.Second)
 	defer cancel()
 	ui, err := p.UserInfo(ctx, oauth2.StaticTokenSource(tok))
 	if err != nil {
 		s.log.Warn("single sign-on: userinfo request failed", "err", err)
-		return nil
+		if userInfoRefused(err) {
+			return nil, nil
+		}
+		return nil, errors.New("the identity provider did not answer; try again")
 	}
 	if ui.Subject != sub {
 		s.log.Warn("single sign-on: userinfo is about another subject; groups ignored")
-		return nil
+		return nil, nil
 	}
 	var claims map[string]any
 	if err := ui.Claims(&claims); err != nil {
 		s.log.Warn("single sign-on: userinfo claims", "err", err)
-		return nil
+		return nil, nil
 	}
-	return stringList(claims[claim])
+	return stringList(claims[claim]), nil
 }
 
 func (s *Server) handleSAMLACS(w http.ResponseWriter, r *http.Request) {
@@ -861,6 +902,7 @@ func (s *Server) handleSettingsSSO(w http.ResponseWriter, r *http.Request, user 
 	}
 	// Check the identity provider now, so a typo shows here and not at
 	// the next sign-in.
+	ssoProviders.forget()
 	switch c.Protocol {
 	case "oidc":
 		if _, _, err := s.oidcConfig(r.Context(), c, r); err != nil {

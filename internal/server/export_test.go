@@ -169,14 +169,18 @@ func (s *Store) NoteMissingGuestsForTest(ctx context.Context, runID int64) error
 // ReportTextForTest and ReportPDFForTest render a report in English.
 func (rep *Report) ReportTextForTest() string { return rep.Text(languages[0], "https://console") }
 func (rep *Report) ReportPDFForTest() ([]byte, error) {
-	return rep.PDF(languages[0], "https://console")
+	return rep.PDF(context.Background(), languages[0], "https://console")
 }
 
 // HoldConsoleBackup holds the lock of a running console backup (tests);
 // it returns the function that releases it.
 func (s *Server) HoldConsoleBackup() func() {
 	s.consoleBackupMu.Lock()
-	return s.consoleBackupMu.Unlock
+	s.consoleBackups.Add(1)
+	return func() {
+		s.consoleBackups.Add(-1)
+		s.consoleBackupMu.Unlock()
+	}
 }
 
 // LearnSAMLBase is learnSAMLBase for tests.
@@ -262,7 +266,9 @@ func UseTelegramAPI(u string) func() {
 // it returns a function that restores it.
 func FailRunReportPDF() func() {
 	old := runReportPDF
-	runReportPDF = func(*Report, *language, string) ([]byte, error) { return nil, errors.New("PDF broken for the test") }
+	runReportPDF = func(context.Context, *Report, *language, string) ([]byte, error) {
+		return nil, errors.New("PDF broken for the test")
+	}
 	return func() { runReportPDF = old }
 }
 
@@ -455,4 +461,17 @@ func (s *Store) LockedForTest(ctx context.Context) ([]string, error) { return s.
 // NoteExtendedForTest is noteExtended.
 func (s *Store) NoteExtendedForTest(ctx context.Context, target int64, url string, ids, missing []string, text string) error {
 	return s.noteExtended(ctx, target, url, ids, missing, text)
+}
+
+// CommandOutputPrefixForTest starts the run errors with a command's output.
+const CommandOutputPrefixForTest = api.CommandOutputPrefix
+
+// RepoVersionForTest is the version of a hardened repository the console
+// knows; SetRepoVersionForTest sets it.
+func (s *Server) RepoVersionForTest(id int64) string       { return s.repoVersions.get(id) }
+func (s *Server) SetRepoVersionForTest(id int64, v string) { s.repoVersions.set(id, v) }
+
+// CancelRequestsOfForTest is cancelRequestsOf.
+func CancelRequestsOfForTest(s *Store, ctx context.Context, id int64) error {
+	return s.cancelRequestsOf(ctx, id)
 }
