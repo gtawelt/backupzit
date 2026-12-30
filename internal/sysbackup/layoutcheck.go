@@ -47,12 +47,38 @@ func checkLayout(lay *repo.SystemLayout) error {
 			return fmt.Errorf("disk %s: partition table %q is not supported (damaged or changed backup)", d.Name, d.Table)
 		}
 	}
+	parts := map[string]bool{} // also "cciss/c0d0p1" of old RAID controllers
+	for _, d := range lay.Disks {
+		for _, p := range d.Partitions {
+			parts[d.PartName(p)] = true
+			if p.VG != "" && !lvmName(p.VG) {
+				return fmt.Errorf("the backup's disk layout has an invalid volume group name %q (damaged or changed backup)", p.VG)
+			}
+		}
+	}
+	for _, fs := range append(slices.Clone(lay.FileSystems), lay.Swap...) {
+		if _, _, ok := splitLV(fs.Device); strings.Contains(fs.Device, "/") && !ok && !parts[fs.Device] {
+			return fmt.Errorf("the backup's disk layout has an invalid device name %q (damaged or changed backup)", fs.Device)
+		}
+	}
 	for _, sw := range lay.Swap {
 		if len(sw.MkfsArgs) > 0 {
 			return fmt.Errorf("swap %s: unexpected mkfs options %q in the backup (damaged or changed backup)", sw.Device, sw.MkfsArgs)
 		}
 	}
 	return nil
+}
+
+// lvmName tells whether s can be the name of a volume group or logical volume:
+// the characters LVM allows, so no path and no option.
+func lvmName(s string) bool { return lvmNameRe.MatchString(s) && s != "." && s != ".." }
+
+var lvmNameRe = regexp.MustCompile(`^[a-zA-Z0-9+_.][a-zA-Z0-9+_.-]*$`)
+
+// splitLV splits the "vg/lv" of a layout.
+func splitLV(device string) (vg, lv string, ok bool) {
+	vg, lv, ok = strings.Cut(device, "/")
+	return vg, lv, ok && lvmName(vg) && lvmName(lv)
 }
 
 var (

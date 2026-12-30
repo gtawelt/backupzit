@@ -117,7 +117,7 @@ require (
 
 // The fork: plausibility checks of the superblock and the extent tree for
 // crafted images; see its NOTICE.BackupZit.
-replace github.com/masahiro331/go-ext4-filesystem => github.com/gtawelt/go-ext4-filesystem v0.0.0-20261228120405-122aca6f9655
+replace github.com/masahiro331/go-ext4-filesystem => github.com/gtawelt/go-ext4-filesystem v0.0.0-20261230093826-493953854ade
 
 // The fork: blockwise AES-CMAC, pipelined ReadAt/WriteAt (#71) and the
 // hardened connection layer; see its NOTICE.BackupZit.

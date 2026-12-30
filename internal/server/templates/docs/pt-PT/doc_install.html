@@ -21,15 +21,16 @@
 </table>
 
 <h2>Downloads</h2>
-<p>Todas as versões estão em <a href="https://github.com/Max-Zit/backupzit/releases" target="_blank" rel="noopener">github.com/Max-Zit/backupzit/releases</a>. Estes links apontam sempre para a versão mais recente:</p>
+<p>Todas as versões estão em <a href="https://github.com/gtawelt/backupzit/releases" target="_blank" rel="noopener">github.com/gtawelt/backupzit/releases</a>. Estes links apontam sempre para a versão mais recente:</p>
 <table>
   <tr><th>Ficheiro</th><th>O que é</th></tr>
-  <tr><td><a href="https://github.com/Max-Zit/backupzit/releases/latest/download/backupzit-appliance.ova">backupzit-appliance.ova</a></td><td>imagem de VM para VMware ESXi, Workstation, VirtualBox</td></tr>
-  <tr><td><a href="https://github.com/Max-Zit/backupzit/releases/latest/download/backupzit-appliance.qcow2">backupzit-appliance.qcow2</a></td><td>imagem de VM para Proxmox VE e KVM</td></tr>
-  <tr><td><a href="https://github.com/Max-Zit/backupzit/releases/latest/download/backupzit-appliance-vhdx.zip">backupzit-appliance-vhdx.zip</a></td><td>imagem de VM para Hyper-V (descompactar; geração 1)</td></tr>
-  <tr><td><a href="https://github.com/Max-Zit/backupzit/releases/latest/download/backupzit-appliance.iso">backupzit-appliance.iso</a></td><td>ISO de instalação do appliance</td></tr>
-  <tr><td><a href="https://github.com/Max-Zit/backupzit/releases/latest/download/install.sh">install.sh</a></td><td>script de instalação para um servidor Linux existente</td></tr>
-  <tr><td><a href="https://github.com/Max-Zit/backupzit/releases/latest/download/SHA256SUMS">SHA256SUMS</a></td><td>somas de verificação das imagens e da ISO</td></tr>
+  <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/backupzit-appliance.ova">backupzit-appliance.ova</a></td><td>imagem de VM para VMware ESXi, Workstation, VirtualBox</td></tr>
+  <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/backupzit-appliance.qcow2">backupzit-appliance.qcow2</a></td><td>imagem de VM para Proxmox VE e KVM</td></tr>
+  <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/backupzit-appliance-vhdx.zip">backupzit-appliance-vhdx.zip</a></td><td>imagem de VM para Hyper-V (descompactar; geração 1)</td></tr>
+  <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/backupzit-appliance.iso">backupzit-appliance.iso</a></td><td>ISO de instalação do appliance</td></tr>
+  <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/install.sh">install.sh</a></td><td>script de instalação para um servidor Linux existente</td></tr>
+  <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/install-repo.sh">install-repo.sh</a></td><td>script de instalação para um servidor de repositório protegido</td></tr>
+  <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/SHA256SUMS">SHA256SUMS</a></td><td>somas de verificação das imagens e da ISO</td></tr>
 </table>
 <p>Os pacotes (<code>backupzit-server_X_amd64.deb</code>, <code>backupzit-server-X.x86_64.rpm</code>, agentes) estão na página da versão. As imagens têm cerca de 1,5 GB cada. Verifique um download com <code>sha256sum -c SHA256SUMS --ignore-missing</code> (Linux) ou <code>Get-FileHash file -Algorithm SHA256</code> (Windows).</p>
 <p>Para verificar se as próprias somas de verificação vêm do BackupZit, verifique primeiro a assinatura <code>SHA256SUMS.sig</code> com a chave de release (OpenSSL 3); <code>release-files.sha256</code> e <code>release-files.sha256.sig</code> fazem o mesmo para <code>install.sh</code>, <code>build-winpe.ps1</code> e a ISO de recuperação.</p>
@@ -81,12 +82,12 @@ sha256sum -c SHA256SUMS --ignore-missing</pre>
 
 <h2>3. Script de instalação</h2>
 <p>Num servidor existente com <b>Debian 12+, Ubuntu 22.04+, AlmaLinux ou Rocky Linux 9+</b> (x86-64), como root:</p>
-<pre>curl -fsSL https://github.com/Max-Zit/backupzit/releases/latest/download/install.sh | sudo sh</pre>
+<pre>curl -fsSL https://github.com/gtawelt/backupzit/releases/latest/download/install.sh | sudo sh</pre>
 <p>O script instala o PostgreSQL, transfere a versão mais recente, <b>verifica a sua assinatura</b> com a chave de publicação do BackupZit e a soma de verificação do pacote, instala a consola, cria a base de dados com uma palavra-passe aleatória, grava <code>/etc/backupzit/server.env</code>, ativa as atualizações de segurança automáticas, abre a porta 8443 no firewalld ou ufw se estiverem ativos, inicia a consola e mostra o seu endereço e a palavra-passe inicial de admin. Opções (depois de <code>sh -s --</code>):</p>
 <table>
   <tr><th>Opção</th><th>Efeito</th></tr>
   <tr><td><code>--version 0.32.0</code></td><td>instalar esta versão em vez da mais recente</td></tr>
-  <tr><td><code>--source URL</code></td><td>transferir de um espelho organizado como <code>https://github.com/Max-Zit/backupzit/releases</code> (o padrão) ou de uma pasta local com os ficheiros da versão</td></tr>
+  <tr><td><code>--source URL</code></td><td>transferir de um espelho organizado como <code>https://github.com/gtawelt/backupzit/releases</code> (o padrão) ou de uma pasta local com os ficheiros da versão</td></tr>
   <tr><td><code>--db postgres://user:pw@host:5432/db</code></td><td>usar uma base de dados PostgreSQL existente em vez de um local</td></tr>
   <tr><td><code>--hosts backup.example.local,10.0.0.10</code></td><td>nomes e endereços para o certificado da consola (predefinição: o endereço e o nome do servidor)</td></tr>
   <tr><td><code>--no-auto-updates</code></td><td>deixar as atualizações de segurança automáticas como estão</td></tr>
@@ -113,7 +114,7 @@ BACKUPZIT_TLS_HOSTS=backup.example.local,10.0.0.10</pre>
 <pre>systemctl start backupzit-server</pre>
 
 <h2 id="docker">5. Docker</h2>
-<p>A consola também está disponível como imagem de contentor, <code>ghcr.io/max-zit/backupzit</code>, construída com o mesmo pacote de servidor assinado das outras formas e executada junto com o PostgreSQL pelo Docker Compose. Transfira <a href="https://github.com/Max-Zit/backupzit/tree/main/packaging/docker">docker-compose.yml e .env.example</a> para uma pasta, copie <code>.env.example</code> para <code>.env</code>, defina uma palavra-passe da base de dados (letras e dígitos) e o endereço da consola, depois:</p>
+<p>A consola também está disponível como imagem de contentor, <code>ghcr.io/gtawelt/backupzit</code>, construída com o mesmo pacote de servidor assinado das outras formas e executada junto com o PostgreSQL pelo Docker Compose. Transfira <a href="https://github.com/gtawelt/backupzit/tree/main/packaging/docker">docker-compose.yml e .env.example</a> para uma pasta, copie <code>.env.example</code> para <code>.env</code>, defina uma palavra-passe da base de dados (letras e dígitos) e o endereço da consola, depois:</p>
 <pre>docker compose up -d
 docker compose exec backupzit backupzit-server --initial-password</pre>
 <p>Abra <code>https://&lt;host&gt;:8443</code> e entre como <code>admin</code> com essa palavra-passe. A base de dados e os dados da consola (chave de segredos, certificado, instaladores dos agentes) ficam nos volumes <code>db</code> e <code>data</code>; faça cópia de segurança de ambos ou use <a href="#console-backup">a cópia de segurança da consola</a>. Os agentes são instalados nos computadores como sempre e ligam-se à porta 8443 do host. A consola mostra os horários e executa os agendamentos no fuso horário <code>TZ</code> do <code>.env</code> (padrão UTC): Definições → Rede só é gerido no appliance. Para um certificado confiável em Definições → Certificado, publique também as portas 80 e 443: descomente <code>80:80</code> e <code>443:443</code> em <code>docker-compose.yml</code>. Destinos <i>Caminho local / montado</i> são pastas na máquina do agente; o contentor da consola não precisa de acesso a eles.</p>
@@ -172,8 +173,8 @@ backupzit-server --set-admin-password 'NEW-PASSWORD'</pre>
 <p>A consola também se liga diretamente ao armazenamento para testá-lo, para localizar cópias de segurança nele e para permitir navegar em ficheiros dentro de imagens de disco e cópias de segurança de VM (e transferi-los), por isso precisa do mesmo acesso ao armazenamento que os agentes. O armazenamento que só os agentes alcançam, por exemplo um NAS na rede de um cliente enquanto a consola corre em outro lugar, pode ser marcado como <a href="/docs/storage#agents-only">acessível somente pelos agentes</a>: os agentes passam então a testá-lo e pesquisá-lo, e a consola nunca se liga a ele.</p>
 
 <h2>Atualizar o BackupZit</h2>
-<p>Por predefinição a consola obtém as atualizações das versões oficiais do BackupZit no GitHub (<code>https://github.com/Max-Zit/backupzit/releases</code>). Em <a href="/settings/updates">Definições → Atualizações</a> pode indicar outra <b>origem de atualizações</b> — o seu próprio espelho HTTPS ou uma pasta no servidor. Seja qual for a origem, cada versão tem de ter uma assinatura válida do BackupZit. A consola verifica a cada 6 horas se há novas versões e envia aos administradores um único e-mail por cada nova versão. Para instalá-la, clique em <b>Instalar</b>:</p>
-<p><b>Versões candidatas:</b> cada versão é publicada primeiro como <i>pré-lançamento</i> e testada; só depois torna-se a versão oficial, com os mesmos ficheiros. A fonte de atualizações <code>https://github.com/Max-Zit/backupzit/releases/download/testing</code> contém sempre a candidata mais recente — use-a apenas numa consola de teste, pois uma candidata ainda pode ser substituída por uma corrigida. Consolas com a fonte padrão recebem apenas versões aprovadas. Desde a 0.60, <b>Instalar</b> consulta a fonte de novo primeiro: se ela oferecer outra versão nesse meio-tempo (um candidato mais novo), essa versão é mostrada com as suas notas em vez de o download falhar.</p>
+<p>Por predefinição a consola obtém as atualizações das versões oficiais do BackupZit no GitHub (<code>https://github.com/gtawelt/backupzit/releases</code>). Em <a href="/settings/updates">Definições → Atualizações</a> pode indicar outra <b>origem de atualizações</b> — o seu próprio espelho HTTPS ou uma pasta no servidor. Seja qual for a origem, cada versão tem de ter uma assinatura válida do BackupZit. A consola verifica a cada 6 horas se há novas versões e envia aos administradores um único e-mail por cada nova versão. Para instalá-la, clique em <b>Instalar</b>:</p>
+<p><b>Versões candidatas:</b> cada versão é publicada primeiro como <i>pré-lançamento</i> e testada; só depois torna-se a versão oficial, com os mesmos ficheiros. A fonte de atualizações <code>https://github.com/gtawelt/backupzit/releases/download/testing</code> contém sempre a candidata mais recente — use-a apenas numa consola de teste, pois uma candidata ainda pode ser substituída por uma corrigida. Consolas com a fonte padrão recebem apenas versões aprovadas. Desde a 0.60, <b>Instalar</b> consulta a fonte de novo primeiro: se ela oferecer outra versão nesse meio-tempo (um candidato mais novo), essa versão é mostrada com as suas notas em vez de o download falhar.</p>
 <ol>
   <li>A consola verifica a assinatura da versão e a soma de verificação do pacote, e recusa-se a iniciar a atualização enquanto houver uma cópia de segurança ou um restauro em curso; instale-a quando eles tiverem terminado.</li>
   <li>Um serviço do sistema (<code>backupzit-update</code>, executado como root) volta a verificar a assinatura com as chaves de publicação incorporadas no BackupZit. Nem mesmo uma consola comprometida consegue fazer instalar outro pacote.</li>

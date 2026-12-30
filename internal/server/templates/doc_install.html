@@ -29,6 +29,7 @@
   <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/backupzit-appliance-vhdx.zip">backupzit-appliance-vhdx.zip</a></td><td>VM image for Hyper-V (unzip; generation 1)</td></tr>
   <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/backupzit-appliance.iso">backupzit-appliance.iso</a></td><td>appliance installer ISO</td></tr>
   <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/install.sh">install.sh</a></td><td>install script for an existing Linux server</td></tr>
+  <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/install-repo.sh">install-repo.sh</a></td><td>install script for a hardened repository server</td></tr>
   <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/SHA256SUMS">SHA256SUMS</a></td><td>checksums of the images and the ISO</td></tr>
 </table>
 <p>The packages (<code>backupzit-server_X_amd64.deb</code>, <code>backupzit-server-X.x86_64.rpm</code>, agents) are listed on the release page. The images are about 1.5 GB each. Check a download with <code>sha256sum -c SHA256SUMS --ignore-missing</code> (Linux) or <code>Get-FileHash file -Algorithm SHA256</code> (Windows).</p>
@@ -113,7 +114,7 @@ BACKUPZIT_TLS_HOSTS=backup.example.local,10.0.0.10</pre>
 <pre>systemctl start backupzit-server</pre>
 
 <h2 id="docker">5. Docker</h2>
-<p>The console is also available as a container image, <code>ghcr.io/max-zit/backupzit</code>, built from the same signed server package as the other ways and run together with PostgreSQL by Docker Compose. Download <a href="https://github.com/gtawelt/backupzit/tree/main/packaging/docker">docker-compose.yml and .env.example</a> into a folder, copy <code>.env.example</code> to <code>.env</code>, set a database password (letters and digits) and the console's address, then:</p>
+<p>The console is also available as a container image, <code>ghcr.io/gtawelt/backupzit</code>, built from the same signed server package as the other ways and run together with PostgreSQL by Docker Compose. Download <a href="https://github.com/gtawelt/backupzit/tree/main/packaging/docker">docker-compose.yml and .env.example</a> into a folder, copy <code>.env.example</code> to <code>.env</code>, set a database password (letters and digits) and the console's address, then:</p>
 <pre>docker compose up -d
 docker compose exec backupzit backupzit-server --initial-password</pre>
 <p>Open <code>https://&lt;host&gt;:8443</code> and sign in as <code>admin</code> with that password. The database and the console's data (secrets key, certificate, agent installers) live in the volumes <code>db</code> and <code>data</code>; back up both, or use <a href="#console-backup">the console backup</a>. Agents are installed on the computers as usual and connect to the host's port 8443. The console shows times and runs schedules in the time zone <code>TZ</code> from <code>.env</code> (default UTC): Settings → Network is managed only on the appliance. For a trusted certificate under Settings → Certificate, also publish ports 80 and 443: uncomment <code>80:80</code> and <code>443:443</code> in <code>docker-compose.yml</code>. <i>Local / mounted path</i> targets are folders on the agent machine; the console container needs no access to them.</p>

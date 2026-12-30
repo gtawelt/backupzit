@@ -29,6 +29,7 @@
   <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/backupzit-appliance-vhdx.zip">backupzit-appliance-vhdx.zip</a></td><td>适用于 Hyper-V 的虚拟机映像（解压；第 1 代）</td></tr>
   <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/backupzit-appliance.iso">backupzit-appliance.iso</a></td><td>设备安装 ISO</td></tr>
   <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/install.sh">install.sh</a></td><td>用于现有 Linux 服务器的安装脚本</td></tr>
+  <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/install-repo.sh">install-repo.sh</a></td><td>加固存储库服务器的安装脚本</td></tr>
   <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/SHA256SUMS">SHA256SUMS</a></td><td>映像和 ISO 的校验和</td></tr>
 </table>
 <p>软件包（<code>backupzit-server_X_amd64.deb</code>、<code>backupzit-server-X.x86_64.rpm</code>、代理）列在发布页面上。每个映像约 1.5 GB。使用 <code>sha256sum -c SHA256SUMS --ignore-missing</code>（Linux）或 <code>Get-FileHash file -Algorithm SHA256</code>（Windows）校验下载文件。</p>
@@ -113,7 +114,7 @@ BACKUPZIT_TLS_HOSTS=backup.example.local,10.0.0.10</pre>
 <pre>systemctl start backupzit-server</pre>
 
 <h2 id="docker">5. Docker</h2>
-<p>控制台也提供容器镜像 <code>ghcr.io/max-zit/backupzit</code>，由与其他方式相同的已签名服务器软件包构建，并通过 Docker Compose 与 PostgreSQL 一起运行。将 <a href="https://github.com/gtawelt/backupzit/tree/main/packaging/docker">docker-compose.yml 和 .env.example</a> 下载到一个文件夹，把 <code>.env.example</code> 复制为 <code>.env</code>，设置数据库密码（字母和数字）和控制台地址，然后：</p>
+<p>控制台也提供容器镜像 <code>ghcr.io/gtawelt/backupzit</code>，由与其他方式相同的已签名服务器软件包构建，并通过 Docker Compose 与 PostgreSQL 一起运行。将 <a href="https://github.com/gtawelt/backupzit/tree/main/packaging/docker">docker-compose.yml 和 .env.example</a> 下载到一个文件夹，把 <code>.env.example</code> 复制为 <code>.env</code>，设置数据库密码（字母和数字）和控制台地址，然后：</p>
 <pre>docker compose up -d
 docker compose exec backupzit backupzit-server --initial-password</pre>
 <p>打开 <code>https://&lt;主机&gt;:8443</code>，使用该密码以 <code>admin</code> 登录。数据库和控制台数据（密钥、证书、代理安装程序）位于卷 <code>db</code> 和 <code>data</code> 中；请备份两者，或使用 <a href="#console-backup">控制台备份</a>。代理照常安装在计算机上，并连接到主机的 8443 端口。控制台按 <code>TZ</code> 时区（在 <code>.env</code> 中设置，默认 UTC）显示时间并运行计划：设置 → 网络只在设备上管理。若要在设置 → 证书下使用受信任的证书，还需发布 80 和 443 端口：取消注释 <code>80:80</code> 和 <code>443:443</code>（在 <code>docker-compose.yml</code> 中）。<i>本地 / 挂载路径</i> 类型的存储目标是 agent 机器上的文件夹，控制台容器无需访问它们。</p>

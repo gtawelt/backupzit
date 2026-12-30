@@ -110,7 +110,8 @@ func (l *SystemLayout) DiskOf(device string) string {
 	for i := range l.Disks {
 		d := &l.Disks[i]
 		for _, p := range d.Partitions {
-			if isLV && p.Content == "lvm" && p.VG == vg || !isLV && d.PartName(p) == device {
+			// "cciss/c0d0p1" of an old RAID controller is a partition too.
+			if d.PartName(p) == device || isLV && p.Content == "lvm" && p.VG == vg {
 				return d.Name
 			}
 		}

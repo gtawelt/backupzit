@@ -29,6 +29,7 @@
   <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/backupzit-appliance-vhdx.zip">backupzit-appliance-vhdx.zip</a></td><td>obraz VM pro Hyper-V (rozbalit; generace 1)</td></tr>
   <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/backupzit-appliance.iso">backupzit-appliance.iso</a></td><td>instalační ISO appliance</td></tr>
   <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/install.sh">install.sh</a></td><td>instalační skript pro existující linuxový server</td></tr>
+  <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/install-repo.sh">install-repo.sh</a></td><td>instalační skript pro server zabezpečeného úložiště</td></tr>
   <tr><td><a href="https://github.com/gtawelt/backupzit/releases/latest/download/SHA256SUMS">SHA256SUMS</a></td><td>kontrolní součty obrazů a ISO</td></tr>
 </table>
 <p>Balíčky (<code>backupzit-server_X_amd64.deb</code>, <code>backupzit-server-X.x86_64.rpm</code>, agenti) jsou uvedeny na stránce vydání. Obrazy mají každý zhruba 1,5 GB. Stažený soubor ověřte příkazem <code>sha256sum -c SHA256SUMS --ignore-missing</code> (Linux) nebo <code>Get-FileHash file -Algorithm SHA256</code> (Windows).</p>
@@ -113,7 +114,7 @@ BACKUPZIT_TLS_HOSTS=backup.example.local,10.0.0.10</pre>
 <pre>systemctl start backupzit-server</pre>
 
 <h2 id="docker">5. Docker</h2>
-<p>Konzole je k dispozici i jako obraz kontejneru, <code>ghcr.io/max-zit/backupzit</code>, sestavený ze stejného podepsaného serverového balíčku jako ostatní způsoby a spouštěný spolu s PostgreSQL přes Docker Compose. Stáhněte <a href="https://github.com/gtawelt/backupzit/tree/main/packaging/docker">docker-compose.yml a .env.example</a> do složky, zkopírujte <code>.env.example</code> do <code>.env</code>, nastavte heslo databáze (písmena a číslice) a adresu konzole a pak:</p>
+<p>Konzole je k dispozici i jako obraz kontejneru, <code>ghcr.io/gtawelt/backupzit</code>, sestavený ze stejného podepsaného serverového balíčku jako ostatní způsoby a spouštěný spolu s PostgreSQL přes Docker Compose. Stáhněte <a href="https://github.com/gtawelt/backupzit/tree/main/packaging/docker">docker-compose.yml a .env.example</a> do složky, zkopírujte <code>.env.example</code> do <code>.env</code>, nastavte heslo databáze (písmena a číslice) a adresu konzole a pak:</p>
 <pre>docker compose up -d
 docker compose exec backupzit backupzit-server --initial-password</pre>
 <p>Otevřete <code>https://&lt;host&gt;:8443</code> a přihlaste se jako <code>admin</code> tímto heslem. Databáze a data konzole (klíč tajemství, certifikát, instalátory agentů) jsou ve svazcích <code>db</code> a <code>data</code>; zálohujte oba, nebo použijte <a href="#console-backup">zálohu konzole</a>. Agenty instalujete na počítače jako obvykle; připojují se k portu 8443 hostitele. Konzole zobrazuje časy a spouští plány v časovém pásmu <code>TZ</code> ze souboru <code>.env</code> (výchozí UTC): Nastavení → Síť se spravuje jen na appliance. Pro důvěryhodný certifikát v Nastavení → Certifikát zveřejněte také porty 80 a 443: odkomentujte <code>80:80</code> a <code>443:443</code> v <code>docker-compose.yml</code>. Cíle <i>Místní / připojená cesta</i> jsou složky na počítači agenta; kontejner konzole k nim nepotřebuje přístup.</p>

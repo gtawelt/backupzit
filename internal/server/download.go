@@ -145,9 +145,21 @@ func (s *Server) downloadConfirmed(r *http.Request) bool {
 // browser of a run need confirmDownload: a system backup holds a whole
 // machine, a VM backup's containers their whole root file systems (0.73
 // review M1), and so do copies of them (#167). Files of ordinary file
-// backups do not.
+// backups do not. A copy nobody knows the source of any more may be one of a
+// system backup and counts as that.
 func (s *Server) fileDownloadStepUp(ctx context.Context, run Run) bool {
-	return run.Kind == api.KindSystemBackup || containerFiles(run) || s.store.copyOfSystem(ctx, run)
+	return run.Kind == api.KindSystemBackup || containerFiles(run) || s.store.copyOfSystem(ctx, run) || s.store.copyUnclear(ctx, run)
+}
+
+// confirmSystemFiles makes the user confirm before files of run are
+// downloaded or restored into a folder, when it holds a whole machine: files
+// restored into the folder of an ordinary files job could be downloaded from
+// its next backup.
+func (s *Server) confirmSystemFiles(r *http.Request, run Run) error {
+	if !s.fileDownloadStepUp(r.Context(), run) {
+		return nil
+	}
+	return s.confirmDownload(r)
 }
 
 // abortDownload ends a response whose body has started: the connection is
@@ -246,6 +258,7 @@ func (s *Server) handleImageDownload(w http.ResponseWriter, r *http.Request, _ s
 	// Bounded like the restore walks (P6): a damaged or crafted NTFS can nest
 	// folders without end or contain a folder in itself.
 	seen := imaging.Visited{}
+	var missing []string
 	var add func(e imaging.Entry, depth int) error
 	add = func(e imaging.Entry, depth int) error {
 		if err := r.Context().Err(); err != nil {
@@ -279,16 +292,19 @@ func (s *Server) handleImageDownload(w http.ResponseWriter, r *http.Request, _ s
 		if !consoleConfigOK && consoleSet.isVolumePath(e.Path) {
 			return nil // administrators only
 		}
-		rd, _, err := v.ReadFile(e.Path)
+		rd, size, err := v.ReadFile(e.Path)
 		if err != nil {
-			return err
+			if r.Context().Err() != nil {
+				return err
+			}
+			missing = append(missing, e.Path+": "+err.Error())
+			return nil
 		}
 		zf, err := zw.CreateHeader(&zip.FileHeader{Name: rel, Method: zip.Deflate, Modified: e.ModTime})
 		if err != nil {
 			return err
 		}
-		_, err = io.Copy(zf, rd)
-		return err
+		return copyWhole(zf, rd, size)
 	}
 	for _, e := range entries {
 		seen = imaging.Visited{}
@@ -296,7 +312,30 @@ func (s *Server) handleImageDownload(w http.ResponseWriter, r *http.Request, _ s
 			s.abortDownload("image archive", err)
 		}
 	}
-	if err := zw.Close(); err != nil {
+	if err := errors.Join(noteMissing(zw, missing), zw.Close()); err != nil {
 		s.abortDownload("image archive", err)
 	}
+}
+
+// copyWhole copies a file into an archive; one that ends early is an error.
+func copyWhole(w io.Writer, rd io.Reader, size int64) error {
+	n, err := io.Copy(w, rd)
+	if err == nil && n != size {
+		err = fmt.Errorf("read %d of %d bytes", n, size)
+	}
+	return err
+}
+
+// noteMissing tells in the archive itself what files are not in it: the
+// browser shows no message with a download.
+func noteMissing(zw *zip.Writer, missing []string) error {
+	if len(missing) == 0 {
+		return nil
+	}
+	f, err := zw.CreateHeader(&zip.FileHeader{Name: "NOT IN THIS ARCHIVE.txt", Method: zip.Deflate, Modified: time.Now()})
+	if err != nil {
+		return err
+	}
+	_, err = io.WriteString(f, "These files could not be read from the backup:\r\n\r\n"+strings.Join(missing, "\r\n")+"\r\n")
+	return err
 }

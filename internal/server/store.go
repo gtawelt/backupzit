@@ -147,38 +147,49 @@ type Target = targetstore.Target
 // only anyway; the option is for network storage.
 var errAgentsOnlyLocal = errors.New("a local or USB disk is always reached by its agent only; the option is for network storage")
 
-func (s *Store) CreateTarget(ctx context.Context, t Target) (int64, error) {
-	if t.Encrypted && t.RecoveryKey == "" {
-		t.RecoveryKey = NewRecoveryKey()
-	}
+var errTargetExists = errors.New("a storage target with that name already exists")
+
+// checkTarget validates a storage target to add and brings its fields into
+// the form they are stored in.
+func checkTarget(t *Target) error {
 	if !t.Encrypted {
 		t.RecoveryKey = ""
 	}
 	t.Name = strings.TrimSpace(t.Name)
 	t.URL = strings.TrimRight(strings.TrimSpace(t.URL), "/")
 	if t.Name == "" || t.URL == "" {
-		return 0, errors.New("name and location are required")
+		return errors.New("name and location are required")
 	}
 	if t.Kind != "s3" {
 		t.S3LockDays = 0
 	}
 	var err error
 	if t.Uploads, err = checkUploads(t.Kind, t.Uploads); err != nil {
-		return 0, err
+		return err
 	}
-	if localTarget(t) {
+	if localTarget(*t) {
 		t.AgentsOnly = false
 	}
-	if err := storagecfg.CheckTarget(t.Kind, t.URL, targetStorageCredentials(t)); err != nil {
+	return storagecfg.CheckTarget(t.Kind, t.URL, targetStorageCredentials(*t))
+}
+
+// CreateTarget adds a storage target. An encrypted one without a key gets a
+// new recovery key.
+func (s *Store) CreateTarget(ctx context.Context, t Target) (int64, error) {
+	if err := checkTarget(&t); err != nil {
 		return 0, err
 	}
+	if t.Encrypted && t.RecoveryKey == "" {
+		t.RecoveryKey = NewRecoveryKey()
+	}
+	var err error
 	s.encryptTarget(&t)
 	var id int64
 	err = s.db.QueryRow(ctx, `INSERT INTO storage_targets(name,kind,url,sftp_password,sftp_key,sftp_host_key,s3_access_key,s3_secret_key,s3_region,smb_password,smb_domain,encrypted,repo_password,s3_lock_days,hardened_key,hardened_fingerprint,azure_key,azure_sas,agents_only,uploads,warn_bytes)
 		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21) RETURNING id`,
 		t.Name, t.Kind, t.URL, t.SFTPPassword, t.SFTPKey, strings.TrimSpace(t.SFTPHostKey), strings.TrimSpace(t.S3AccessKey), t.S3SecretKey, strings.TrimSpace(t.S3Region), t.SMBPassword, strings.TrimSpace(t.SMBDomain), t.Encrypted, t.RecoveryKey, t.S3LockDays, t.HardenedKey, t.HardenedFingerprint, t.AzureKey, t.AzureSAS, t.AgentsOnly, t.Uploads, t.WarnBytes).Scan(&id)
 	if err != nil && strings.Contains(err.Error(), "duplicate key") {
-		return 0, errors.New("a storage target with that name already exists")
+		return 0, errTargetExists
 	}
 	return id, err
 }

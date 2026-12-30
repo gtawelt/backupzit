@@ -313,6 +313,7 @@ func (s *Server) handleVMDownload(w http.ResponseWriter, r *http.Request, user s
 	// A folder already in the archive (a loop in a damaged or crafted file
 	// system) is not walked again (P6).
 	seen := vmfs.Visited{}
+	var missing []string
 	var agentCfg, consoleCfg vmfs.AgentConfigCheck // of the ticked path being added
 	var add func(e vmfs.Entry, depth int) error
 	add = func(e vmfs.Entry, depth int) error {
@@ -351,16 +352,19 @@ func (s *Server) handleVMDownload(w http.ResponseWriter, r *http.Request, user s
 		if !consoleConfigOK && consoleCfg.Entry(e) {
 			return nil // administrators only
 		}
-		rd, _, err := f.ReadFile(e.Path)
+		rd, size, err := f.ReadFile(e.Path)
 		if err != nil {
-			return err
+			if r.Context().Err() != nil {
+				return err
+			}
+			missing = append(missing, e.Path+": "+err.Error())
+			return nil
 		}
 		zf, err := zw.CreateHeader(&zip.FileHeader{Name: rel, Method: zip.Deflate, Modified: e.ModTime})
 		if err != nil {
 			return err
 		}
-		_, err = io.Copy(zf, rd)
-		return err
+		return copyWhole(zf, rd, size)
 	}
 	for i, sp := range sel {
 		e, err := f.Stat(sp)
@@ -374,7 +378,7 @@ func (s *Server) handleVMDownload(w http.ResponseWriter, r *http.Request, user s
 			s.abortDownload("guest archive", err)
 		}
 	}
-	if err := zw.Close(); err != nil {
+	if err := errors.Join(noteMissing(zw, missing), zw.Close()); err != nil {
 		s.abortDownload("guest archive", err)
 	}
 }
@@ -393,6 +397,10 @@ func (s *Server) handleVMFilesRestore(w http.ResponseWriter, r *http.Request, _ 
 		return
 	}
 	if err := s.checkRestoreDestination(r, p.run.ID, formID(r, "agent_id")); err != nil {
+		redirectErr(w, r, back, err)
+		return
+	}
+	if err := s.confirmDownload(r); err != nil {
 		redirectErr(w, r, back, err)
 		return
 	}

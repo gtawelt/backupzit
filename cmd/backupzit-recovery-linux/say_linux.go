@@ -5,6 +5,8 @@ package main
 import (
 	"fmt"
 	"io"
+	"strings"
+	"unicode"
 )
 
 // sayTexts are the texts of bz-recovery-start, the start script of the
@@ -20,7 +22,7 @@ var sayTexts = map[string]struct {
 }{
 	"header": {1, func() string { return t("BackupZit-Linux-Wiederherstellung - %s", "BackupZit Linux recovery - %s") }},
 	"recovery-json": {1, func() string {
-		return t("recovery.json von %s wird verwendet", "Using recovery.json from %s")
+		return t("recovery.json auf %s gefunden", "Found recovery.json on %s")
 	}},
 	"keep-mounted": {3, func() string {
 		return t("%s bleibt schreibgeschützt unter %s eingehängt: Dort liegt ein BackupZit-Repository (%s)",
@@ -62,8 +64,21 @@ func say(w io.Writer, name string, args []string) error {
 	}
 	a := make([]any, len(args))
 	for i, v := range args {
-		a[i] = v
+		a[i] = printable(v)
 	}
 	_, err := fmt.Fprintf(w, s.text()+"\n", a...)
 	return err
+}
+
+// printable replaces what is not a printable character: the names of folders
+// on the disks of the computer are anybody's, and control characters in them
+// could change or hide what the screen says. Line breaks and tabs stay, the
+// script passes some (the name of the medium).
+func printable(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '\n' || r == '\t' || unicode.IsPrint(r) {
+			return r
+		}
+		return '?'
+	}, s)
 }

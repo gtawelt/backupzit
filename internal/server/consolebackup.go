@@ -212,6 +212,12 @@ func (s *Server) BackupConsole(ctx context.Context) error {
 		return errConsoleBackupRunning
 	}
 	defer s.consoleBackupMu.Unlock()
+	// Counted before the look: the update holds the starts before it counts.
+	s.consoleBackups.Add(1)
+	defer s.consoleBackups.Add(-1)
+	if s.store.startsHeld() {
+		return errConsoleBackupHeld
+	}
 	cfg := s.consoleBackupSettings(ctx)
 	err := s.backupConsole(ctx, &cfg)
 	cfg.LastAt = time.Now().UTC()
@@ -233,6 +239,8 @@ func (s *Server) BackupConsole(ctx context.Context) error {
 	s.auditLogged(ctx, "", "console.backup", detail, "")
 	return err
 }
+
+var errConsoleBackupHeld = errors.New("the console is about to restart for an update; try again after it")
 
 var errConsoleBackupRunning = errors.New("a console backup is running already; try again when it has finished")
 
@@ -373,7 +381,7 @@ func (s *Server) consoleBackupLoop(ctx context.Context) {
 		cfg := s.consoleBackupSettings(ctx)
 		now := time.Now()
 		due := time.Date(now.Year(), now.Month(), now.Day(), cfg.Hour, 0, 0, 0, now.Location())
-		if !cfg.Enabled || now.Before(due) || cfg.LastAt.After(due) && cfg.LastAt.Before(now.Add(clockSlack)) {
+		if s.store.startsHeld() || !cfg.Enabled || now.Before(due) || cfg.LastAt.After(due) && cfg.LastAt.Before(now.Add(clockSlack)) {
 			continue
 		}
 		if err := s.BackupConsole(ctx); err != nil {
@@ -651,7 +659,7 @@ func dropPendingWork(ctx context.Context, pool *pgxpool.Pool) (int64, error) {
 	for _, q := range []struct{ sql, note string }{
 		{`UPDATE runs SET status='cancelled', finished_at=now(), message=$1, notified=true, chat_notified=true WHERE status='queued'`, noteRestoredQueued},
 		{`UPDATE runs SET status='failed', stale_failed=true, finished_at=now(), message=$1, notified=true, chat_notified=true WHERE status='running'`, noteRestoredRunning},
-		{`UPDATE approvals SET status='cancelled', decided_at=now(), note=$1, payload=CASE WHEN action='job.update' THEN payload-'m365_secret' ELSE payload END WHERE status='pending'`, noteRestoredRequest},
+		{`UPDATE approvals SET status='cancelled', decided_at=now(), note=$1, ` + approvalWithoutSecrets + ` WHERE status='pending'`, noteRestoredRequest},
 	} {
 		ct, err := pool.Exec(ctx, q.sql, q.note)
 		if err != nil {

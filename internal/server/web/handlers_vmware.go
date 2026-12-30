@@ -35,6 +35,12 @@ func (d Deps) VMwareCreate(w http.ResponseWriter, r *http.Request, user string) 
 		d.RedirectErr(w, r, "/agents#vmware", errors.New("enter the ESXi host's address, a user and its password"))
 		return
 	}
+	// A host of their own would let a stolen session restore whole VMs to it:
+	// confirmed, as adding storage is.
+	if err := d.ConfirmAdmin(r); err != nil {
+		d.RedirectErr(w, r, "/agents#vmware", err)
+		return
+	}
 	if id := webFormID(r, "proxy_agent_id"); id > 0 {
 		a, err := d.Store.GetAgent(r.Context(), id)
 		if err != nil {

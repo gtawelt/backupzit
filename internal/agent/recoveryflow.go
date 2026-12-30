@@ -78,6 +78,7 @@ func RecoveryFlow(ctx context.Context, opts RecoveryFlowOptions) error {
 	a := New(cfg, slog.New(slog.NewTextHandler(out, &slog.HandlerOptions{Level: slog.LevelInfo})), opts.Version)
 	a.OnDisksChanged = opts.OnDisksChanged
 	a.VSS = false
+	a.Recovery = true // the jobs' commands of the original machine do not run here
 	a.InventoryInterval = time.Minute
 	a.Run(ctx)
 	return nil

@@ -45,15 +45,19 @@ ip -4 -br addr | grep -v "^lo"
 # recovery program finds the repository there by the ID in the access
 # package (without one, by the end of its path), nothing on it can be
 # changed, and a mounted disk is never offered as the target.
-mkdir -p /mnt/recovery/backupzit
+# Any user of this computer could have put such files on its disks: links
+# there are not followed, an access package opens only with its passphrase,
+# and the agent uses only a recovery.json on the medium this system was
+# started from without a question.
 mkdir -p /run/backupzit-recovery/backupzit
 pkgno=0
 for dev in $(lsblk -rpno NAME,FSTYPE | awk '$2 ~ /vfat|exfat|ntfs|ext[234]|xfs|iso9660/ {print $1}'); do
-    mp="/mnt/$(basename "$dev")"
+    name=$(basename "$dev")
+    mp="/mnt/$name"
     mkdir -p "$mp"
-    if mount -o ro "$dev" "$mp" 2>/dev/null; then
+    if mount -o ro,nosuid,nodev,noexec "$dev" "$mp" 2>/dev/null; then
         for pkg in "$mp"/backupzit/*.bzaccess; do
-            [ -f "$pkg" ] || continue
+            [ ! -L "$mp/backupzit" ] && [ ! -L "$pkg" ] && [ -f "$pkg" ] || continue
             [ "$pkgno" -lt 16 ] || break
             size=$(wc -c < "$pkg" 2>/dev/null || echo 0)
             [ "$size" -le 1048576 ] || continue
@@ -61,8 +65,10 @@ for dev in $(lsblk -rpno NAME,FSTYPE | awk '$2 ~ /vfat|exfat|ntfs|ext[234]|xfs|i
             dst="/run/backupzit-recovery/backupzit/$pkgno-$(basename "$pkg")"
             cp "$pkg" "$dst" && chmod 600 "$dst"
         done
-        if [ -f "$mp/backupzit/recovery.json" ] && [ ! -f /mnt/recovery/backupzit/recovery.json ]; then
-            cp "$mp/backupzit/recovery.json" /mnt/recovery/backupzit/recovery.json
+        f="$mp/backupzit/recovery.json"
+        if [ ! -L "$mp/backupzit" ] && [ ! -L "$f" ] && [ -f "$f" ]; then
+            mkdir -p "/mnt/recovery-$name/backupzit"
+            head -c 65536 "$f" > "/mnt/recovery-$name/backupzit/recovery.json"
             say recovery-json "$dev"
         fi
         # A repository: a folder with a "config" file and a "snapshots"
@@ -70,6 +76,7 @@ for dev in $(lsblk -rpno NAME,FSTYPE | awk '$2 ~ /vfat|exfat|ntfs|ext[234]|xfs|i
         repo=$(find "$mp" -maxdepth 5 -type f -name config -exec sh -c 'test -d "${1%/config}/snapshots"' _ {} \; -print -quit 2>/dev/null)
         if [ -n "$repo" ]; then
             say keep-mounted "$dev" "$mp" "${repo%/config}"
+            rm -rf "/mnt/recovery-$name" # it is found on the disk itself
             continue
         fi
         umount "$mp" 2>/dev/null
