@@ -219,6 +219,12 @@ func (d Deps) VMwareMethod(w http.ResponseWriter, r *http.Request, _ string) {
 	}
 	d.Audit(r, "vmware.method", "%s: %q, now %s", h.Name, h.Method, c.Method)
 	if c.SSHError != nil {
+		// Kept for the page: a key that is not confirmed is accepted there.
+		_ = d.SaveVMwareSSHError(r.Context(), id, c)
+		if errors.As(c.SSHError, new(*vmware.SSHKeyError)) {
+			d.RedirectErr(w, r, "/agents#vmware", errors.New(d.Translate(r, "%s now uses SSH. Its SSH host key is not confirmed yet: accept it in the host's row.", h.Name)))
+			return
+		}
 		d.RedirectErr(w, r, "/agents#vmware", errors.New(d.Translate(r, "%s now uses SSH, but SSH is not reachable: %v", h.Name, c.SSHError)))
 		return
 	}

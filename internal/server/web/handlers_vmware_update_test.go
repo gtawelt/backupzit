@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/max-zit/backupzit/internal/server/core"
+	"github.com/max-zit/backupzit/internal/vmware"
 )
 
 // VMware create: an invalid address is refused before any connection.
@@ -194,5 +195,32 @@ func TestVMwareTrustChanges(t *testing.T) {
 		if post(x.bad); redirErr == nil || len(did)+len(asked) != 0 {
 			t.Errorf("%s with another fingerprint: %q, asked %q, %v", name, did, asked, redirErr)
 		}
+	}
+}
+
+// A host switched to SSH whose key nobody confirmed keeps the key it showed,
+// so that the page can offer it.
+func TestVMwareMethodKeepsSeenSSHKey(t *testing.T) {
+	var redirErr error
+	var saved ProbeResult
+	d := Deps{
+		GetVMwareHost: func(context.Context, int64) (core.VMwareHost, error) {
+			return core.VMwareHost{ID: 3, Name: "esx"}, nil
+		},
+		ProbeVMware: func(context.Context, core.VMwareHost) (ProbeResult, error) {
+			return ProbeResult{SSHHostKey: "SHA256:seen", SSHError: &vmware.SSHKeyError{}}, nil
+		},
+		UpdateVMwareMethod: func(context.Context, int64, string, bool, bool) error { return nil },
+		SaveVMwareSSHError: func(_ context.Context, _ int64, c ProbeResult) error { saved = c; return nil },
+		Translate:          func(_ *http.Request, s string, _ ...any) string { return s },
+		Audit:              func(*http.Request, string, string, ...any) {},
+		RedirectErr:        func(_ http.ResponseWriter, _ *http.Request, _ string, err error) { redirErr = err },
+	}
+	r := httptest.NewRequest(http.MethodPost, "/vmware/3/method", strings.NewReader("method=ssh"))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	r.SetPathValue("id", "3")
+	d.VMwareMethod(httptest.NewRecorder(), r, "admin")
+	if saved.SSHHostKey != "SHA256:seen" || redirErr == nil || !strings.Contains(redirErr.Error(), "not confirmed yet") {
+		t.Errorf("saved %+v, %v", saved, redirErr)
 	}
 }
