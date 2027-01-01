@@ -55,6 +55,7 @@ func (a *Agent) snapshotDelete(ctx context.Context, run api.Run) api.RunResult {
 		there[sn.ID.String()] = true
 	}
 	var out api.RunResult
+	url, immutable := removedURL(run.Repository.URL), backend.ImmutableLocation(run.Repository.URL, run.Repository.S3LockDays)
 	for _, id := range run.RemoveSnapshots {
 		sid, err := repo.ParseID(id)
 		switch {
@@ -73,11 +74,14 @@ func (a *Agent) snapshotDelete(ctx context.Context, run api.Run) api.RunResult {
 			out.Forgotten = append(out.Forgotten, id)
 			continue
 		}
-		if err := r.RemoveSnapshot(ctx, sid); err != nil {
+		if err := r.RemoveSnapshotOrGone(ctx, sid, immutable); err != nil {
 			out.Errors = append(out.Errors, fmt.Sprintf("restore point %s not deleted: %v", sid.Short(), err))
 			continue
 		}
 		out.Forgotten = append(out.Forgotten, id)
+		// Freeing the space can take hours: an agent that stops meanwhile
+		// tells the console with its next run there.
+		a.noteRemoved(url, id)
 	}
 	if len(out.Forgotten) == 0 {
 		out.Status, out.Message = api.StatusFailed, "no restore point was deleted"
