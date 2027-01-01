@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/max-zit/backupzit/internal/api"
+	"github.com/max-zit/backupzit/internal/backend"
 	"github.com/max-zit/backupzit/internal/checker"
 	"github.com/max-zit/backupzit/internal/repo"
 )
@@ -186,7 +188,7 @@ func (a *Agent) repoRepair(ctx context.Context, run api.Run) api.RunResult {
 				}
 				continue
 			}
-			if err := r.RemoveSnapshot(ctx, sn.ID); err != nil {
+			if err := r.RemoveSnapshotOrGone(ctx, sn.ID, backend.ImmutableLocation(run.Repository.URL, run.Repository.S3LockDays)); err != nil {
 				notRemoved++
 				if len(out.Errors) < maxCheckErrors {
 					out.Errors = append(out.Errors, fmt.Sprintf("%s needs lost data and was not removed: %v", describe(sn), err))
@@ -194,6 +196,7 @@ func (a *Agent) repoRepair(ctx context.Context, run api.Run) api.RunResult {
 				continue
 			}
 			out.Forgotten = append(out.Forgotten, sn.ID.String())
+			a.noteRemoved(removedURL(run.Repository.URL), sn.ID.String())
 		}
 		out.Message = rebuilt + fmt.Sprintf("Took %d damaged data packs (%d blocks) out of the index: the next backups store that data again. Removed %d of the %d backups that needed the lost data",
 			rep.Packs, rep.Blobs, len(out.Forgotten), len(rep.Snapshots))
@@ -204,6 +207,17 @@ func (a *Agent) repoRepair(ctx context.Context, run api.Run) api.RunResult {
 				break
 			}
 			out.Errors = append(out.Errors, describe(sn)+" needs lost data")
+		}
+		copies := 0
+		for _, sn := range rep.Snapshots {
+			if slices.ContainsFunc(sn.Tags, func(t string) bool { return strings.HasPrefix(t, repo.CopyOfTag) }) {
+				copies++
+			}
+		}
+		if copies > 0 {
+			// The copy job goes by the backups that are there: it would never
+			// bring their data again.
+			out.Message += fmt.Sprintf(". %d of the affected backups are copies: a copy job does not copy them again while they are listed. Repair with \"also remove the backups that need the lost data\" (or delete them), and the next run of the copy job brings them back from the original storage", copies)
 		}
 	}
 	if n := len(rep.Unchecked); n > 0 {

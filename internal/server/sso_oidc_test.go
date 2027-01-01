@@ -1,6 +1,7 @@
 package server_test
 
 import (
+	"cmp"
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/json"
@@ -26,6 +27,11 @@ type fakeOIDC struct {
 	down   bool // userinfo answers 503
 	nonce  string
 	groups []string
+	sub    string // "" = u-123
+	name   string // "" = alice
+	email  string // "" = alice@example.com
+	authAt any    // auth_time, nil = not sent
+	aud    string // "" = console
 }
 
 func newFakeOIDC(t *testing.T, groups ...string) *fakeOIDC {
@@ -41,7 +47,7 @@ func newFakeOIDC(t *testing.T, groups ...string) *fakeOIDC {
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"issuer": u, "authorization_endpoint": u + "/authorize", "token_endpoint": u + "/token",
 			"userinfo_endpoint": u + "/userinfo", "jwks_uri": u + "/jwks",
-			"scopes_supported":                      []string{"openid", "profile", "email", "groups", "offline_access"},
+			"claims_parameter_supported": true, "scopes_supported": []string{"openid", "profile", "email", "groups", "offline_access"},
 			"id_token_signing_alg_values_supported": []string{"RS256"},
 		})
 	})
@@ -50,15 +56,19 @@ func newFakeOIDC(t *testing.T, groups ...string) *fakeOIDC {
 	})
 	mux.HandleFunc("POST /token", func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
-		nonce := f.nonce
+		nonce, aud, sub, name, email, authAt := f.nonce, cmp.Or(f.aud, "console"), cmp.Or(f.sub, "u-123"), cmp.Or(f.name, "alice"), cmp.Or(f.email, "alice@example.com"), f.authAt
 		f.mu.Unlock()
 		signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key}, (&jose.SignerOptions{}).WithType("JWT").WithHeader("kid", "k1"))
 		if err != nil {
 			http.Error(w, err.Error(), 500)
 			return
 		}
-		claims, _ := json.Marshal(map[string]any{"iss": f.ts.URL, "sub": "u-123", "aud": "console", "exp": time.Now().Add(time.Hour).Unix(),
-			"iat": time.Now().Unix(), "nonce": nonce, "preferred_username": "alice", "email": "alice@example.com"})
+		m := map[string]any{"iss": f.ts.URL, "sub": sub, "aud": aud, "exp": time.Now().Add(time.Hour).Unix(),
+			"iat": time.Now().Unix(), "nonce": nonce, "preferred_username": name, "email": email}
+		if authAt != nil {
+			m["auth_time"] = authAt
+		}
+		claims, _ := json.Marshal(m)
 		jws, err := signer.Sign(claims)
 		if err != nil {
 			http.Error(w, err.Error(), 500)
@@ -81,7 +91,10 @@ func newFakeOIDC(t *testing.T, groups ...string) *fakeOIDC {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"sub": "u-123", "groups": f.groups})
+		f.mu.Lock()
+		sub := cmp.Or(f.sub, "u-123")
+		f.mu.Unlock()
+		_ = json.NewEncoder(w).Encode(map[string]any{"sub": sub, "groups": f.groups})
 	})
 	f.ts = httptest.NewTLSServer(mux)
 	t.Cleanup(f.ts.Close)
@@ -230,4 +243,21 @@ func TestOIDCUserInfoDown(t *testing.T) {
 	if s, body := signIn("c2"); s != http.StatusUnauthorized || !strings.Contains(body, "did not answer") || role() != "admin" {
 		t.Errorf("provider down: %d, role %s: %.300s", s, role(), body)
 	}
+}
+
+// visit starts a sign-in at start ("/login/sso..." or "/account/confirm...")
+// and brings the provider's answer back. It returns the address the console
+// sent the browser to and the answer to the callback.
+func (f *fakeOIDC) visit(t *testing.T, c *client, start string) (auth *url.URL, status int, loc, body string) {
+	t.Helper()
+	_, to, _ := c.do("GET", start, nil)
+	auth, err := url.Parse(to)
+	if err != nil || !strings.HasPrefix(to, f.ts.URL+"/authorize") {
+		t.Fatalf("%s does not go to the provider: %q %v", start, to, err)
+	}
+	f.mu.Lock()
+	f.nonce = auth.Query().Get("nonce")
+	f.mu.Unlock()
+	status, loc, body = c.do("GET", "/login/sso/callback?code=c1&state="+url.QueryEscape(auth.Query().Get("state")), nil)
+	return auth, status, loc, body
 }

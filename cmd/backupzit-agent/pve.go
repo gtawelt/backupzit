@@ -44,7 +44,11 @@ func cmdPVE(ctx context.Context, args []string) error {
 		rf.addVMBlockSizeFlag(fs)
 		ids := fs.String("vmid", "", "comma-separated guest IDs (default: all guests on this node)")
 		excl := fs.String("exclude", "", "comma-separated guest IDs to skip when backing up all guests")
+		temp := fs.String("temp-storage", "", "storage for the temporary data of running VMs on storage without snapshots (default: the local storage with the most free space)")
 		_ = fs.Parse(args[1:])
+		if err := noArguments(fs, "choose guests with --vmid"); err != nil {
+			return err
+		}
 		var sel []int
 		if *ids != "" {
 			s, err := parseInts(*ids)
@@ -68,7 +72,8 @@ func cmdPVE(ctx context.Context, args []string) error {
 		}
 		defer lock.Unlock()
 		sn, err := pve.Backup(ctx, r, pve.BackupOptions{VMIDs: sel, Exclude: ex, Version: version, Progress: progressPrinter("read"),
-			Log: func(msg string, kv ...any) { fmt.Println(append([]any{" ", msg}, kv...)...) }})
+			TempStorage: *temp,
+			Log:         func(msg string, kv ...any) { fmt.Println(append([]any{" ", msg}, kv...)...) }})
 		if err != nil {
 			return err
 		}
@@ -114,6 +119,7 @@ func cmdPVE(ctx context.Context, args []string) error {
 		overwrite := fs.Bool("overwrite", false, "replace an existing guest with the same ID (it is stopped and deleted after all disks are restored)")
 		removeFirst := fs.Bool("remove-first", false, "with --overwrite: delete the existing guest before the disks are written (room for one copy only; no guest if the restore fails)")
 		start := fs.Bool("start", false, "start the guest after the restore")
+		keepHost := fs.Bool("keep-host-settings", false, "keep all settings that act on the host (hook script, args, passed-through devices, raw LXC keys); otherwise only those the guest has on this node now")
 		fs.Usage = func() {
 			fmt.Fprintln(os.Stderr, "Usage: backupzit-agent pve restore [options] --vmid N <snapshot-id|latest>")
 			fs.PrintDefaults()
@@ -138,7 +144,7 @@ func cmdPVE(ctx context.Context, args []string) error {
 			return err
 		}
 		res, err := pve.Restore(ctx, r, sn, pve.RestoreOptions{VMID: *vmid, NewVMID: *newID, Name: *name, Storage: *storage,
-			Overwrite: *overwrite, RemoveFirst: *removeFirst, Start: *start, Progress: progressPrinter("written"),
+			Overwrite: *overwrite, RemoveFirst: *removeFirst, Start: *start, KeepHostKeys: *keepHost, Progress: progressPrinter("written"),
 			Log: func(msg string, kv ...any) { fmt.Println(append([]any{" ", msg}, kv...)...) }})
 		if err != nil {
 			return err

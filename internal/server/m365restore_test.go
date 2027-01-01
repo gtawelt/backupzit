@@ -160,6 +160,35 @@ func TestM365RestoreIntoTenant(t *testing.T) {
 	if _, loc, _ = admin.do("POST", path, form); !strings.Contains(loc, "0.80.0") {
 		t.Errorf("old agent: %s", loc)
 	}
+	// Agents before 0.86 find the original account by its address only: the
+	// page says so, and only a named destination goes to them.
+	files := fmt.Sprintf("/runs/%d/files", rid)
+	for _, v := range []string{"0.80.0", "0.85.0", "0.80.0-gws.1"} {
+		_, _ = e.pool.Exec(ctx, `UPDATE agents SET version=$1`, v)
+		if _, loc, _ = admin.do("POST", path, form); !strings.Contains(loc, "0.86.0") || !strings.Contains(loc, "err=") {
+			t.Errorf("agent %s to the original account: %s", v, loc)
+		}
+		if _, _, b := admin.do("GET", files, nil); !strings.Contains(b, "only to another account or site") || !strings.Contains(b, `value="own" disabled`) ||
+			!strings.Contains(b, `value="other" checked`) || !strings.Contains(b, "update an agent to 0.86.0") {
+			t.Errorf("agent %s: the page does not say what it can do", v)
+		}
+	}
+	named, err := e.store.QueueM365Restore(ctx, rid, agents[0].ID, api.M365Restore{Client: testRestoreApp, Paths: []string{file}, Destination: "eve@contoso.test"})
+	if err != nil {
+		t.Errorf("an old agent to a named account: %v", err)
+	} else if _, err := e.srv.APIRun(ctx, named); err != nil {
+		t.Errorf("an old agent to a named account: %v", err)
+	}
+	// Queued before the console was updated: refused when the agent asks.
+	_, _ = e.pool.Exec(ctx, `UPDATE runs SET vm_restore=vm_restore-'destination' WHERE id=$1`, named)
+	if _, err := e.srv.APIRun(ctx, named); err == nil || !strings.Contains(err.Error(), "0.86.0") {
+		t.Errorf("queued for an old agent: %v", err)
+	}
+	_, _ = e.pool.Exec(ctx, `DELETE FROM runs WHERE id=$1`, named)
+	_, _ = e.pool.Exec(ctx, `UPDATE agents SET version='0.86.0-dev'`)
+	if _, _, b := admin.do("GET", files, nil); !strings.Contains(b, `value="own" checked`) || strings.Contains(b, "only to another account or site") {
+		t.Error("a development version of 0.86 counts as older")
+	}
 	_, _ = e.pool.Exec(ctx, `UPDATE agents SET version='test'`)
 
 	_, loc, _ = admin.do("POST", path, form)
@@ -240,6 +269,19 @@ func TestM365RestoreIntoTenant(t *testing.T) {
 	}
 	if _, _, b := admin.do("GET", fmt.Sprintf("/runs/%d/files", rid), nil); !strings.Contains(b, `value="`+testRestoreApp+`"`) {
 		t.Error("the restore app is not remembered")
+	}
+	// Mail goes by address: the console tells the agent who has it now, and
+	// an address nobody has any more.
+	form["sel"] = []string{"ana@contoso.test/Mail/Inbox", "left@contoso.test"}
+	_, loc, _ = admin.do("POST", path, form)
+	if _, err := fmt.Sscanf(strings.TrimPrefix(loc, "/runs/"), "%d", &restore); err != nil {
+		t.Fatal(loc)
+	}
+	var holders string
+	_ = e.pool.QueryRow(ctx, `SELECT vm_restore->>'holders' FROM runs WHERE id=$1`, restore).Scan(&holders)
+	var who map[string]string
+	if json.Unmarshal([]byte(holders), &who) != nil || len(who) != 2 || who["ana@contoso.test"] != "u1" || who["left@contoso.test"] != "" {
+		t.Errorf("who has the addresses: %s", holders)
 	}
 	// Nothing secret in the database or the agent's log.
 	var hits int

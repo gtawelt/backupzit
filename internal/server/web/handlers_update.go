@@ -62,6 +62,14 @@ func (u UpdateSettings) PreUpgradeKept() int {
 
 func humanBytes(b uint64) string { return units.Bytes(b, false) }
 
+// sourceOf is the update source, also when it is left empty.
+func sourceOf(c UpdateSettings) string {
+	if c.Source == "" {
+		return DefaultUpdateSource
+	}
+	return c.Source
+}
+
 // UpdateSettingsPost serves POST /settings/updates.
 func (d Deps) UpdateSettingsPost(w http.ResponseWriter, r *http.Request, _ string) {
 	const back = "/settings/updates"
@@ -108,6 +116,14 @@ func (d Deps) UpdateSettingsPost(w http.ResponseWriter, r *http.Request, _ strin
 			return
 		}
 		*f.dst = &n
+	}
+	// Without updates known holes stay open, and another source decides which
+	// (signed) release is offered: a stolen session must not be enough.
+	if sourceOf(cfg) != sourceOf(old) || old.AutoInstall && !cfg.AutoInstall || old.Notify && !cfg.Notify {
+		if err := d.ConfirmAdmin(r); err != nil {
+			d.RedirectErr(w, r, back, err)
+			return
+		}
 	}
 	if err := d.SaveUpdateSettings(r.Context(), cfg); err != nil {
 		d.ServerError(w, err)
@@ -269,6 +285,10 @@ func (d Deps) OSAction(w http.ResponseWriter, r *http.Request, user string) {
 	case "auto-on":
 		action, enable, msg = update.ActionOSAuto, true, "Switching on automatic security updates."
 	case "auto-off":
+		if err := d.ConfirmAdmin(r); err != nil {
+			d.RedirectErr(w, r, back, err)
+			return
+		}
 		action, msg = update.ActionOSAuto, "Switching off automatic security updates."
 	case "upgrade":
 		action, msg = update.ActionOSUpgrade, "Installing all operating system updates; this can take a few minutes."

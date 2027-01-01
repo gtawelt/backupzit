@@ -6,6 +6,7 @@ import (
 	"errors"
 	"math"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -83,6 +84,14 @@ type Agent struct {
 func (a Agent) Name() string {
 	if a.DisplayName != "" {
 		return a.DisplayName
+	}
+	return a.Hostname
+}
+
+// Label is the name with the reported host name when they differ.
+func (a Agent) Label() string {
+	if a.DisplayName != "" && !strings.EqualFold(a.DisplayName, a.Hostname) {
+		return a.DisplayName + " (" + a.Hostname + ")"
 	}
 	return a.Hostname
 }
@@ -331,6 +340,7 @@ type VMwareHost struct {
 	SSHHostKey   string
 	Method       string
 	ProxyAgentID *int64
+	ExtraProxies []int64
 	HotAdd       bool
 	ViaProxy     bool
 	RepoDir      string
@@ -339,6 +349,9 @@ type VMwareHost struct {
 	APIWrites    bool
 	SSHOK        bool
 	LastError    string
+	// NewSSHKey is the SSH host key the host presented that nobody confirmed
+	// yet ("" = none).
+	NewSSHKey string
 }
 
 var certChangedRe = regexp.MustCompile(`certificate changed \((SHA256:[A-Za-z0-9+/=]{43,44}), expected`)

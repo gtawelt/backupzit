@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/max-zit/backupzit/internal/agentcap"
@@ -24,21 +25,46 @@ import (
 // The console shows the code for the sign-in on the run's page to users who
 // may restore, and nowhere else: not in the API, a log or the database.
 
+// m365OtherOnly: the agent restores to a named account or site only. A test
+// build such as 0.80.0-gws.1 counts by its number, 0.86.0-dev as 0.86.0.
+func m365OtherOnly(a Agent) bool {
+	a.Version, _, _ = strings.Cut(a.Version, "-")
+	return agentOlder(a, agentcap.M365RestoreOwn)
+}
+
+// m365RestoreVersionErr refuses an agent that cannot do the restore o.
+func m365RestoreVersionErr(a Agent, o api.M365Restore) error {
+	if agentOlder(a, agentcap.M365Restore) {
+		return fmt.Errorf("the agent on %s (%s) cannot restore into Microsoft 365 yet; update it to %s or newer (Agents page)", a.Hostname, a.Version, agentcap.M365Restore)
+	}
+	if strings.TrimSpace(o.Destination) == "" && m365OtherOnly(a) {
+		return fmt.Errorf("the agent on %s (%s) finds the original accounts and sites by their address only, and that may belong to somebody else by now; update it to %s or newer (Agents page), or choose another account or site and enter where to restore to", a.Hostname, a.Version, agentcap.M365RestoreOwn)
+	}
+	return nil
+}
+
 // settingM365RestoreClients remembers the restore app's client ID by tenant.
 const settingM365RestoreClients = "m365_restore_clients"
 
 // maxM365RestorePaths bounds the ticked folders and files of one restore.
 const maxM365RestorePaths = 1000
 
-// m365RestoreAgents are the agents that can restore into Microsoft 365.
-func m365RestoreAgents(agents []Agent) []Agent {
-	var out []Agent
+// m365RestoreAgent is an agent the page offers for a restore.
+type m365RestoreAgent struct {
+	Agent
+	OtherOnly bool // only to another account or site
+}
+
+// m365RestoreAgents are the agents that can restore into Microsoft 365; own:
+// one of them can to the original accounts and sites.
+func m365RestoreAgents(agents []Agent) (out []m365RestoreAgent, own bool) {
 	for _, a := range agents {
 		if !a.Recovery && !agentOlder(a, agentcap.M365Restore) {
-			out = append(out, a)
+			x := m365RestoreAgent{a, m365OtherOnly(a)}
+			out, own = append(out, x), own || !x.OtherOnly
 		}
 	}
-	return out
+	return out, own
 }
 
 // m365RestoreClient is the restore app last used for a tenant.
@@ -92,8 +118,8 @@ func (s *Store) checkM365Restore(ctx context.Context, b Run, agentID int64, o *a
 	if err != nil || a.Recovery {
 		return errors.New("unknown agent")
 	}
-	if agentOlder(a, agentcap.M365Restore) {
-		return fmt.Errorf("the agent on %s (%s) cannot restore into Microsoft 365 yet; update it to %s or newer (Agents page)", a.Hostname, a.Version, agentcap.M365Restore)
+	if err := m365RestoreVersionErr(a, *o); err != nil {
+		return err
 	}
 	if o.Tenant = s.m365Tenant(ctx, b); o.Tenant == "" {
 		return errM365TenantUnknown
@@ -179,16 +205,15 @@ func m365RestoreOptions(run Run) *api.M365Restore {
 
 // addM365Restore attaches the options for the agent.
 func (s *Server) addM365Restore(ctx context.Context, run *Run, ar *api.Run) error {
-	if a, err := s.store.GetAgent(ctx, run.AgentID); err != nil {
+	a, err := s.store.GetAgent(ctx, run.AgentID)
+	if err != nil {
 		return err
-	} else if agentOlder(a, agentcap.M365Restore) {
-		return fmt.Errorf("the agent on %s (%s) cannot restore into Microsoft 365 yet; update it to %s or newer (Agents page)", a.Hostname, a.Version, agentcap.M365Restore)
 	}
 	ar.SnapshotID = run.SnapshotID
 	if ar.M365Restore = m365RestoreOptions(*run); ar.M365Restore == nil {
 		return errors.New("the options of the restore are missing")
 	}
-	return nil
+	return m365RestoreVersionErr(a, *ar.M365Restore)
 }
 
 // handleM365Restore serves POST /runs/{id}/files-m365-restore: the ticked
@@ -227,6 +252,7 @@ func (s *Server) handleM365Restore(w http.ResponseWriter, r *http.Request, _ str
 		redirectErr(w, r, back, err)
 		return
 	}
+	o.Holders = s.m365Holders(r.Context(), run, o)
 	rid, err := s.store.QueueM365Restore(r.Context(), run.ID, agent, o)
 	if err != nil {
 		redirectErr(w, r, back, err)
@@ -243,6 +269,60 @@ func (s *Server) handleM365Restore(w http.ResponseWriter, r *http.Request, _ str
 	redirectMsg(w, r, fmt.Sprintf("/runs/%d", rid), "Restore queued. The code for the sign-in at Microsoft appears on this page in a moment.")
 }
 
+// m365HoldersTimeout bounds the look-up of the addresses of a restore.
+var m365HoldersTimeout = 15 * time.Second
+
+// m365Holders looks up which accounts have the addresses now whose mail goes
+// back to the original place: the address of somebody who left may have been
+// given to somebody else, and the restore app may not read accounts. The app of
+// the backup may. What cannot be looked up (no internet access, the job is gone)
+// is left out; the agent then says so.
+func (s *Server) m365Holders(ctx context.Context, run Run, o api.M365Restore) map[string]string {
+	j, ok := s.store.sourceJob(ctx, run)
+	if !ok || j.Kind != JobM365 || o.Destination != "" || !strings.EqualFold(j.Options.M365Tenant, o.Tenant) {
+		return nil
+	}
+	secret, err := s.store.m365Secret(j.Options)
+	if err != nil {
+		return nil
+	}
+	var names []string
+	for _, p := range o.Paths {
+		c := snapshotComps(p)
+		if len(c) > 0 && c[0] != m365.SharePointDir && (len(c) == 1 || c[1] == m365.MailDir) && !slices.Contains(names, c[0]) {
+			names = append(names, c[0])
+		}
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, m365HoldersTimeout)
+	defer cancel()
+	c := m365.NewClient(m365.Credentials{Tenant: j.Options.M365Tenant, Client: j.Options.M365Client, Secret: secret})
+	out := map[string]string{}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, 8)
+	for _, n := range names {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			id, err := c.Holder(ctx, n)
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil {
+				s.log.Warn("look up who has an address of a Microsoft 365 restore", "address", n, "err", err)
+				return
+			}
+			out[n] = id
+		}()
+	}
+	wg.Wait()
+	return out
+}
+
 // m365RestoreForm is what the file browser needs to offer the restore.
 func (s *Server) m365RestoreForm(ctx context.Context, run Run, agents []Agent, data map[string]any) {
 	if !s.store.isM365Run(ctx, run) {
@@ -253,7 +333,8 @@ func (s *Server) m365RestoreForm(ctx context.Context, run Run, agents []Agent, d
 		data["M365NoTenant"] = errM365TenantUnknown.Error()
 		return
 	}
-	data["M365Agents"], data["M365RestoreClient"], data["M365Tenant"] = m365RestoreAgents(agents), s.store.m365RestoreClient(ctx, tenant), tenant
+	data["M365Agents"], data["M365Own"] = m365RestoreAgents(agents)
+	data["M365RestoreClient"], data["M365Tenant"] = s.store.m365RestoreClient(ctx, tenant), tenant
 }
 
 // signInCodeRE is what Microsoft's user codes look like.

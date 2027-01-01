@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -60,7 +61,7 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request, user str
 		}
 	}
 	s.render(w, r, "settings", pageData{Title: "Settings", Nav: "settings", User: user, Data: map[string]any{
-		"Tab": tab, "History": hist, "Chat": s.store.chatSettings(r.Context()), "Tests": s.store.restoreTestSettings(r.Context()), "SecretKeyID": s.store.SecretKeyID(), "Approvers": s.approvers(r.Context()), "SecretKeyFile": filepath.Join(filepath.Dir(s.DistDir), SecretKeyFile), "Email": e, "HasPassword": e.Password != "", "Sessions": s.sessionSettings(r.Context()),
+		"Tab": tab, "History": hist, "Chat": s.store.chatSettings(r.Context()), "Tests": s.store.restoreTestSettings(r.Context()), "NeverChecked": s.neverCheckedJobs(r.Context(), tab), "SecretKeyID": s.store.SecretKeyID(), "Approvers": s.approvers(r.Context()), "SecretKeyFile": filepath.Join(filepath.Dir(s.DistDir), SecretKeyFile), "Email": e, "HasPassword": e.Password != "", "Sessions": s.sessionSettings(r.Context()),
 		"Protection": s.guard.settings(r.Context()), "Blocks": blocks, "ClientIP": s.guard.ClientIP(r), "ProxyHint": s.unsetProxyHint(r.Context()),
 		"LDAP": ldapForPage(r.Context(), s.store), "ADFilter": adUserFilter, "LDAPFilter": ldapUserFilter,
 		"Cert": certForPage(s.certSettings(r.Context())), "CertInfo": webInfo, "CertErr": webErr, "WebAddress": webAddr, "ConsoleFingerprint": s.CertFingerprint, "Updates": s.updatePageData(r.Context()), "OS": s.osPageData(), "ConsoleBackup": s.consoleBackupPage(r.Context()), "Network": s.networkPageData(r.Context()), "WebAccess": s.webAccess(r.Context()), "WebPort": s.webPortActive(), "SSO": s.ssoPage(r), "AuditSyslog": s.auditSyslogSettings(r.Context()), "RestoreElsewhere": s.store.restoreElsewhereRole(r.Context()), "Diag": s.diagnosticsPage(r.Context()), "Connections": connections, "Pairs": pairs, "MailRefused": refusedRecipients(),
@@ -128,6 +129,23 @@ func emailAudit(old, cur EmailSettings) string {
 	return out
 }
 
+// emailQuieter tells whether a change of the email settings may keep emails
+// from somebody who gets them now: turned off, a recipient or a kind of
+// result gone, another server, account or sender.
+func emailQuieter(old, cur EmailSettings) bool {
+	if !old.Enabled {
+		return false
+	}
+	for _, a := range old.To {
+		if !slices.ContainsFunc(cur.To, func(b string) bool { return strings.EqualFold(a, b) }) {
+			return true
+		}
+	}
+	return !cur.Enabled || !strings.EqualFold(old.Host, cur.Host) || old.Port != cur.Port || old.Security != cur.Security ||
+		old.Username != cur.Username || old.Password != cur.Password || old.From != cur.From ||
+		old.OnFailure && !cur.OnFailure || old.OnWarning && !cur.OnWarning || old.DailyReport && !cur.DailyReport
+}
+
 func splitAddrs(s string) []string {
 	var out []string
 	for _, f := range strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ';' || r == '\n' || r == ' ' }) {
@@ -170,7 +188,18 @@ func (s *Server) handleSettingsEmail(w http.ResponseWriter, r *http.Request, _ s
 		return
 	}
 	var before EmailSettings
-	_ = s.store.GetSetting(r.Context(), settingEmail, &before)
+	if err := s.store.GetSetting(r.Context(), settingEmail, &before); err != nil {
+		s.serverError(w, err)
+		return
+	}
+	// A stolen session must not silence the emails about approvals and
+	// failed backups.
+	if emailQuieter(before, e) {
+		if err := s.confirmAdmin(r); err != nil {
+			redirectErr(w, r, "/settings/email", err)
+			return
+		}
+	}
 	if err := s.store.SetSetting(r.Context(), settingEmail, e); err != nil {
 		s.serverError(w, err)
 		return

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -18,6 +19,18 @@ import (
 
 // EnableUpdateHelper pretends the root update helper is installed (tests).
 func (s *Server) EnableUpdateHelper() { s.upd.helper = true }
+
+// UseLocalAddrs replaces the addresses of this machine's network cards.
+func UseLocalAddrs(ips ...string) func() {
+	saved := localAddrs
+	localAddrs = func() (out []net.Addr, _ error) {
+		for _, ip := range ips {
+			out = append(out, &net.IPNet{IP: net.ParseIP(ip), Mask: net.CIDRMask(24, 32)})
+		}
+		return out, nil
+	}
+	return func() { localAddrs = saved }
+}
 
 // PackageFormat is the package type the update installs on this machine.
 var PackageFormat = packageFormat
@@ -474,4 +487,73 @@ func (s *Server) SetRepoVersionForTest(id int64, v string) { s.repoVersions.set(
 // CancelRequestsOfForTest is cancelRequestsOf.
 func CancelRequestsOfForTest(s *Store, ctx context.Context, id int64) error {
 	return s.cancelRequestsOf(ctx, id)
+}
+
+// ResumeCleanupsAtOnce lets clean-ups go on right after the start.
+func ResumeCleanupsAtOnce(t interface{ Cleanup(func()) }) {
+	after, wait := cleanupResumeAfter, cleanupResumeWait
+	cleanupResumeAfter, cleanupResumeWait = 0, 0
+	t.Cleanup(func() { cleanupResumeAfter, cleanupResumeWait = after, wait })
+}
+
+// CleanRunNumbersForTest looks through the stored runs, batch IDs at a time,
+// and tells where it was when it stopped.
+func (s *Store) CleanRunNumbersForTest(ctx context.Context, batch int64) (below int64, done bool, err error) {
+	old := runNumbersBatch
+	runNumbersBatch = batch
+	defer func() { runNumbersBatch = old }()
+	err = s.cleanRunNumbers(ctx)
+	var st runNumbers
+	if e := s.GetSetting(context.Background(), settingRunNumbers, &st); e != nil {
+		return 0, false, e
+	}
+	return st.Below, st.Done, err
+}
+
+// CleanupStillWantedForTest is what a clean-up asks once it has the
+// repository for itself.
+func (s *Store) CleanupStillWantedForTest(ctx context.Context, id int64) error {
+	return s.cleanupWanted(ctx, id)
+}
+
+// DeleteSnapshotsForTest removes restore points as deleteInBackground does,
+// without what follows once the space is freed.
+func (s *Server) DeleteSnapshotsForTest(ctx context.Context, t Target, url string, ids []string) (string, []string) {
+	detail, removed, _ := s.deleteSnapshots(ctx, t, url, ids)
+	return detail, removed
+}
+
+// ToAPIRunForTest is what the agent gets for a run.
+func (s *Server) ToAPIRunForTest(ctx context.Context, id int64) (*api.Run, error) {
+	run, err := s.store.GetRun(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return s.toAPIRun(ctx, &run)
+}
+
+// SQLRestorePointsForTest is sqlRestorePoints.
+func (s *Store) SQLRestorePointsForTest(ctx context.Context, full Run) []SQLRestorePoint {
+	return s.sqlRestorePoints(ctx, full)
+}
+
+// ScanTargetForTest counts the backups in folders of enrolled agents that a
+// search on t offers.
+func (s *Server) ScanTargetForTest(ctx context.Context, t Target) (offered int, err error) {
+	res, err := s.scanTarget(ctx, t)
+	for _, f := range res.Enrolled {
+		offered += f.Backups
+	}
+	return offered, err
+}
+
+// DirectorySignIn is the sign-in of a person of a directory or provider.
+func (s *Store) DirectorySignIn(ctx context.Context, source, id, name, email, role string) error {
+	_, _, err := s.directoryUser(ctx, source, directoryPerson{ID: id, Typed: name, Email: email, Role: role}, nil)
+	return err
+}
+
+// EndDirectorySessions is endDirectorySessions for tests.
+func (s *Store) EndDirectorySessions(ctx context.Context, source string) error {
+	return s.endDirectorySessions(ctx, source)
 }

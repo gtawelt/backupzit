@@ -1,18 +1,56 @@
 package server
 
 import (
+	"context"
+	"fmt"
 	"net/http"
 	"sync"
 	"sync/atomic"
 	"time"
 
-	"context"
+	"github.com/max-zit/backupzit/internal/vmware"
 )
 
 // The VMware host handlers live in internal/server/web (plan 05-08);
 // these wrappers keep the routes and package-internal tests unchanged.
 // The periodic inventory refresh below stays here: it is a Store
 // behaviour of the server, not a web handler.
+
+// storeVMwareDirect connects to a host with its confirmed fingerprints and
+// stores it with what it read there. sshErr: SSH does not work.
+func (s *Server) storeVMwareDirect(ctx context.Context, h VMwareHost) (_ VMwareHost, c *vmware.Client, sshErr, err error) {
+	inv, c, sshErr, err := probeVMware(ctx, h)
+	if err != nil {
+		return h, nil, nil, fmt.Errorf("cannot connect to %s: %v", h.Address, err)
+	}
+	// The SSH host key stays the confirmed one: one seen only now (SSH was
+	// off a moment ago) is confirmed on the Agents page.
+	h.Thumbprint, h.Version, h.APIWrites, h.SSHOK, h.Inventory = c.Thumbprint, c.Version, c.APIWrites, sshErr == nil, inv
+	h.RepoDir = newVMwareRepoDir(h.Name)
+	if h.ID, err = s.store.CreateVMwareHost(ctx, h); err != nil {
+		return h, nil, nil, err
+	}
+	if sshErr != nil {
+		_ = s.store.saveVMwareInventory(ctx, h.ID, nil, "", h.APIWrites, false, c.SSHHostKey, "SSH: "+sshErr.Error())
+	}
+	return h, c, sshErr, nil
+}
+
+// acceptVMwareSSHKey pins the confirmed SSH host key and checks the host
+// with it; the result of the check shows in the host's row.
+func (s *Server) acceptVMwareSSHKey(ctx context.Context, h VMwareHost, key string) error {
+	if err := s.store.confirmVMwareSSHKey(ctx, h.ID, key); err != nil {
+		return err
+	}
+	h.SSHHostKey = key
+	if h.ViaProxy {
+		_, _ = s.store.db.Exec(ctx, `UPDATE vmware_hosts SET last_error='' WHERE id=$1`, h.ID)
+		_, _ = s.store.queueVMwareProbe(ctx, h, "manual")
+		return nil
+	}
+	_ = s.store.RefreshVMwareHost(ctx, h)
+	return nil
+}
 
 var (
 	vmwareRefreshing atomic.Bool
@@ -97,6 +135,10 @@ func (s *Server) handleVMwareMethod(w http.ResponseWriter, r *http.Request, user
 
 func (s *Server) handleVMwareCertificate(w http.ResponseWriter, r *http.Request, user string) {
 	s.webDeps().VMwareCertificate(w, r, user)
+}
+
+func (s *Server) handleVMwareSSHKey(w http.ResponseWriter, r *http.Request, user string) {
+	s.webDeps().VMwareSSHKey(w, r, user)
 }
 
 func (s *Server) handleVMwareProxy(w http.ResponseWriter, r *http.Request, user string) {

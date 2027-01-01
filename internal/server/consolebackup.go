@@ -332,21 +332,31 @@ func (s *Server) backupConsole(ctx context.Context, cfg *ConsoleBackupSettings) 
 }
 
 // keepNewestConsoleBackups removes the console backups beyond the newest
-// keep and frees their space.
+// keep and the newest of each of the last keep days with backups, and frees
+// their space.
 func keepNewestConsoleBackups(ctx context.Context, r *repo.Repository, keep int) error {
-	sns, err := r.ListSnapshots(ctx)
+	old := func() ([]*repo.Snapshot, error) {
+		sns, err := r.ListSnapshots(ctx)
+		if err != nil {
+			return nil, err
+		}
+		var mine []*repo.Snapshot
+		for _, x := range sns {
+			for _, tag := range x.Tags {
+				if tag == consoleTag {
+					mine = append(mine, x)
+				}
+			}
+		}
+		// Also the newest one of each of the last days: many backups in a row
+		// (Back up now) do not push out the older ones.
+		_, remove := repo.ApplyPolicy(mine, repo.RetentionPolicy{KeepLast: keep, KeepDaily: keep}, time.Local)
+		return remove, nil
+	}
+	remove, err := old()
 	if err != nil {
 		return err
 	}
-	var mine []*repo.Snapshot
-	for _, x := range sns {
-		for _, tag := range x.Tags {
-			if tag == consoleTag {
-				mine = append(mine, x)
-			}
-		}
-	}
-	_, remove := repo.ApplyPolicy(mine, repo.RetentionPolicy{KeepLast: keep}, time.Local)
 	if len(remove) > 0 {
 		lock, err := r.Lock(ctx, true, 10*time.Minute)
 		if err != nil {
@@ -357,6 +367,13 @@ func keepNewestConsoleBackups(ctx context.Context, r *repo.Repository, keep int)
 		// backups stay until repair has run (prune refuses as well).
 		if bad := r.DamagedIndexFiles(); len(bad) > 0 {
 			return fmt.Errorf("the new backup is stored, but the older console backups were kept: the repository has %d damaged index files; run repair on it", len(bad))
+		}
+		// Listed again: some may have gone while this waited for the lock.
+		if remove, err = old(); err != nil {
+			return err
+		}
+		if len(remove) == 0 {
+			return nil
 		}
 		for _, x := range remove {
 			if err := r.RemoveSnapshot(ctx, x.ID); err != nil {
@@ -638,6 +655,36 @@ func importConsoleDB(ctx context.Context, dbURL, root string, meta consoleMeta, 
 	if n > 0 {
 		logf("%d runs and requests that were pending when the backup was made were cancelled", n)
 	}
+	return dropOldAccess(ctx, pool, logf)
+}
+
+// dropOldAccess ends the access a restored database brings back although it
+// may have been revoked after the backup: sessions, codes for new agents and
+// for FullZit. API tokens and FullZit connections stay, as scripts and
+// monitoring use them, and are listed for the administrator to check.
+func dropOldAccess(ctx context.Context, pool *pgxpool.Pool, logf func(string, ...any)) error {
+	for _, q := range []string{`DELETE FROM sessions`, `DELETE FROM enrollment_tokens`, `DELETE FROM fullzit_connect_codes`} {
+		if _, err := pool.Exec(ctx, q); err != nil {
+			return fmt.Errorf("end the sessions and codes of the backup: %w", err)
+		}
+	}
+	logf("everybody signs in again; enrollment and recovery codes from before the restore no longer work: create new ones, also for recovery media that carry a code")
+	rows, err := pool.Query(ctx, `SELECT 'API token ' || quote_literal(t.name) || ' of ' || u.username FROM api_tokens t JOIN users u ON u.id=t.user_id
+			WHERE t.connection_id IS NULL AND (t.expires_at IS NULL OR t.expires_at > now())
+		UNION ALL SELECT 'FullZit connection ' || quote_literal(c.origin) FROM fullzit_connections c ORDER BY 1`)
+	if err != nil {
+		return fmt.Errorf("list the API tokens: %w", err)
+	}
+	list, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return fmt.Errorf("list the API tokens: %w", err)
+	}
+	if len(list) > 0 {
+		logf("these work again as when the backup was made; revoke in the console what was revoked since then:")
+		for _, x := range list {
+			logf("  %s", x)
+		}
+	}
 	return nil
 }
 
@@ -667,8 +714,9 @@ func dropPendingWork(ctx context.Context, pool *pgxpool.Pool) (int64, error) {
 		}
 		n += ct.RowsAffected()
 	}
-	// The uninstalls these removals waited for will not run.
-	_, err := pool.Exec(ctx, `DELETE FROM agent_removals`)
+	// The uninstalls these removals waited for will not run, and what an
+	// old console was deleting is not deleted now.
+	_, err := pool.Exec(ctx, `DELETE FROM agent_removals; DELETE FROM repo_cleanups`)
 	return n, err
 }
 

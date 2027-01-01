@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"syscall"
 	"text/tabwriter"
 	"time"
 
@@ -177,6 +178,10 @@ func (rf *repoFlags) register(fs *flag.FlagSet, p, env string) {
 	fs.StringVar(&rf.opts.SMBDomain, p+"smb-domain", os.Getenv(env+"SMB_DOMAIN"), "SMB domain")
 	fs.StringVar(&rf.opts.AzureKey, p+"azure-key", os.Getenv(env+"AZURE_KEY"), "Azure storage account key (prefer the environment variable)")
 	fs.StringVar(&rf.opts.AzureSAS, p+"azure-sas", os.Getenv(env+"AZURE_SAS"), "Azure SAS token (prefer the environment variable)")
+	// -h prints the default of every flag: never a secret from the environment.
+	for _, n := range []string{"password", "sftp-password", "s3-access-key", "s3-secret-key", "hardened-key", "smb-password", "azure-key", "azure-sas"} {
+		fs.Lookup(p + n).DefValue = ""
+	}
 }
 
 func (rf *repoFlags) backend(ctx context.Context) (backend.Backend, error) {
@@ -217,8 +222,26 @@ func (rf *repoFlags) open(ctx context.Context) (*repo.Repository, error) {
 	return r, nil
 }
 
+// noArguments refuses what a command would silently ignore: "pve backup 100"
+// backs up all guests, not guest 100.
+func noArguments(fs *flag.FlagSet, hint string) error {
+	if fs.NArg() > 0 {
+		return fmt.Errorf("unexpected argument %q; %s", fs.Arg(0), hint)
+	}
+	return nil
+}
+
+// stopSignals end a command in an orderly way: a backup removes its snapshot.
+// The service has its own handling.
+func stopSignals(args []string) []os.Signal {
+	if len(args) > 0 && args[0] == "service" {
+		return []os.Signal{os.Interrupt}
+	}
+	return []os.Signal{os.Interrupt, syscall.SIGTERM}
+}
+
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := signal.NotifyContext(context.Background(), stopSignals(os.Args[1:])...)
 	defer stop()
 	if err := run(ctx, os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)

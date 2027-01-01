@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/max-zit/backupzit/internal/api"
+	"github.com/max-zit/backupzit/internal/jobopts"
 )
 
 // maxResourceBytes bounds a reported size (1 EiB): larger is not a disk.
@@ -57,7 +58,7 @@ func cleanResources(r *api.AgentResources) *api.AgentResources {
 // pveStorageName and pveStorageType are what Proxmox VE allows as a
 // storage ID and type; a reported storage that differs is dropped.
 var (
-	pveStorageName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_.-]{0,63}$`)
+	pveStorageName = jobopts.PVEStorageName
 	pveStorageType = regexp.MustCompile(`^[a-z][a-z0-9]{0,31}$`)
 )
 

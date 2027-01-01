@@ -289,6 +289,11 @@ func (s *Server) toAPIRun(ctx context.Context, run *Run) (*api.Run, error) {
 		ar := &api.Run{ID: run.ID, Kind: run.Kind}
 		return ar, s.addReplica(ctx, run, ar)
 	}
+	if run.Kind == api.KindVerify {
+		if err := s.store.refreshVerify(ctx, run); err != nil {
+			return nil, err
+		}
+	}
 	if run.TargetID == nil {
 		return nil, errors.New("storage target was deleted")
 	}
@@ -347,6 +352,7 @@ func (s *Server) toAPIRun(ctx context.Context, run *Run) (*api.Run, error) {
 		}
 	case api.KindBackup:
 		s.addRetention(ctx, run, ar)
+		ar.CountSource = s.countSource(ctx, *run)
 		ar.Paths, ar.Excludes = run.Paths, run.Excludes
 		if err := s.addNAS(ctx, run, ar); err != nil {
 			return nil, err
@@ -402,6 +408,7 @@ func (s *Server) toAPIRun(ctx context.Context, run *Run) (*api.Run, error) {
 		}
 	case api.KindSystemBackup:
 		s.addRetention(ctx, run, ar)
+		ar.CountSource = s.countSource(ctx, *run)
 		ar.Paths, ar.Excludes = run.Paths, run.Excludes
 	case api.KindSystemRestore:
 		ar.SnapshotID = run.SnapshotID
@@ -429,6 +436,7 @@ func (s *Server) toAPIRun(ctx context.Context, run *Run) (*api.Run, error) {
 					ar.VMExcludeDisks = j.Options.ExcludeDisks
 				}
 				ar.VMCrashConsistentOK = j.Options.CrashConsistentOK
+				ar.VMTempStorage = j.Options.PVETempStorage
 				if j.Options.VMwareNoQuiesce {
 					if a, err := s.store.GetAgent(ctx, run.AgentID); err == nil && strings.Count(a.Version, ".") == 2 && update.Newer(agentcap.NoQuiesce, a.Version) {
 						return nil, fmt.Errorf("the agent on %s (%s) cannot take snapshots without quiescing yet and would quiesce the guests; update it to %s or newer (Agents page)", a.Hostname, a.Version, agentcap.NoQuiesce)
@@ -553,6 +561,9 @@ func (s *Server) handleRunFinish(w http.ResponseWriter, r *http.Request) {
 	}
 	s.log.Info("run finished", "run", id, "status", res.Status, "agent", a.Hostname)
 	s.finishM365Restore(ctx, id, res, remoteIP(r))
+	if err := s.store.noteSSHKey(ctx, id, res); err != nil {
+		s.log.Error("remember the SSH host key of the ESXi host", "run", id, "err", err)
+	}
 	if res.Status == api.StatusFailed && res.Message == api.AgentStoppedMessage {
 		// The agent stopped in the middle of the run (shutdown, reboot,
 		// service stop) and said so: the most common cut-off backup of a

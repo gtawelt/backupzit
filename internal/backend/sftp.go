@@ -1,6 +1,7 @@
 package backend
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -280,9 +282,14 @@ func (s *SFTP) saveOnce(name string, data []byte) error {
 		_ = client.Remove(tmp)
 		return fmt.Errorf("sftp write %s: %w", tmp, err)
 	}
-	// Best effort: on the disk before the rename makes the file visible
-	// (servers without the fsync extension skip it).
-	_ = f.Sync()
+	// On the disk before the rename makes the file visible. Servers without
+	// the fsync extension skip it; one that has it and reports a failure (a
+	// disk error, a full quota) has not stored the data.
+	if err := f.Sync(); err != nil && syncFailed(client, err) {
+		_ = f.Close()
+		_ = client.Remove(tmp)
+		return fmt.Errorf("sftp fsync %s: %w", tmp, err)
+	}
 	if err := f.Close(); err != nil {
 		_ = client.Remove(tmp)
 		return fmt.Errorf("sftp close %s: %w", tmp, err)
@@ -290,30 +297,26 @@ func (s *SFTP) saveOnce(name string, data []byte) error {
 	// A handle this backend keeps open would block the rename on servers
 	// that refuse to move an open file (Windows SFTP servers do).
 	s.forget(name)
-	if err := client.PosixRename(tmp, p); err != nil {
+	if err := sftpPosixRename(client, tmp, p); err != nil {
 		// Server without posix-rename: plain rename fails if target exists.
-		if err2 := client.Rename(tmp, p); err2 != nil {
+		if err2 := sftpRename(client, tmp, p); err2 != nil {
 			if st, statErr := client.Stat(p); statErr == nil {
-				if contentAddressed(name) && st.Size() == int64(len(data)) {
-					// The name is the hash of the content: the existing
-					// file holds the same data. One of another size is a
-					// cut-off copy (a crash on a server without atomic
-					// renames) and is replaced below.
+				if strings.HasPrefix(name, "locks/") {
 					_ = client.Remove(tmp)
-					return nil
+					return overwriteInPlace(client, p, st.Size(), data)
 				}
-				// A lock being refreshed: the file must exist, complete, at
-				// every moment. Removing it first left a gap in which another
-				// host's prune saw no lock; so the new content goes over the
-				// old one in place (see rewriteInPlace).
-				if strings.HasPrefix(name, "locks/") && rewriteInPlace(client, p, data) == nil {
+				if contentAddressed(name) && st.Size() == int64(len(data)) && sftpHolds(client, p, data) {
+					// The name is the hash of the content and the file still
+					// holds it. A cut-off copy (a crash on a server without
+					// atomic renames) or one damaged on the disk, which a
+					// repair wants stored again, is replaced below.
 					_ = client.Remove(tmp)
 					return nil
 				}
 				// Any other file that is rewritten: keeping the old one would
 				// let it go stale, so it is replaced.
 				if err3 := client.Remove(p); err3 == nil {
-					if err2 = client.Rename(tmp, p); err2 == nil {
+					if err2 = sftpRename(client, tmp, p); err2 == nil {
 						return nil
 					}
 				}
@@ -339,33 +342,57 @@ func padLock(name string, data []byte) []byte {
 	return append(append(make([]byte, 0, lockFileSize), data...), strings.Repeat(" ", lockFileSize-len(data))...)
 }
 
-// rewriteInPlace writes data over the existing file p without ever making it
-// shorter or removing it: JSON, as a lock file is, ends in spaces up to the
-// old length when the new content is shorter. One write of a few hundred
-// bytes is one request, so a reader sees the old or the new content whole.
-func rewriteInPlace(client *sftp.Client, p string, data []byte) error {
+// How files get their final name (tests stand in for servers without
+// posix-rename).
+var (
+	sftpPosixRename = func(c *sftp.Client, from, to string) error { return c.PosixRename(from, to) }
+	sftpRename      = func(c *sftp.Client, from, to string) error { return c.Rename(from, to) }
+)
+
+// overwriteInPlace refreshes a lock file of size bytes on a server that cannot
+// replace a file. Deleting it first would leave a moment without a lock, and
+// with the connection cut there much longer: another client could prune what a
+// running backup has stored. The new content goes over the old one in a single
+// write, never shorter than it (JSON ends with any number of spaces), so the
+// file is whole at every moment.
+func overwriteInPlace(client *sftp.Client, p string, size int64, data []byte) error {
+	if n := int(min(size, 32<<10)) - len(data); n > 0 {
+		data = append(slices.Clip(data), bytes.Repeat([]byte(" "), n)...)
+	}
 	f, err := client.OpenFile(p, os.O_WRONLY)
 	if err != nil {
-		return err
+		return fmt.Errorf("sftp open %s: %w", p, err)
 	}
-	st, err := f.Stat()
-	if err != nil {
+	if _, err := f.WriteAt(data, 0); err != nil {
 		_ = f.Close()
-		return err
-	}
-	buf := data
-	if n := st.Size(); n > int64(len(data)) && n <= 1<<20 {
-		buf = append(append(make([]byte, 0, n), data...), strings.Repeat(" ", int(n)-len(data))...)
-	}
-	if _, err := f.Write(buf); err != nil {
-		_ = f.Close()
-		return err
+		return fmt.Errorf("sftp write %s: %w", p, err)
 	}
 	return f.Close()
 }
 
 // contentAddressed tells whether a repository file is named by the hash of
 // its content (it never changes once written).
+// syncFailed tells a real failure of fsync from a server or file system that
+// has none.
+func syncFailed(c *sftp.Client, err error) bool {
+	if _, ok := c.HasExtension("fsync@openssh.com"); !ok {
+		return false
+	}
+	var st *sftp.StatusError
+	return errors.As(err, &st) && st.FxCode() == sftp.ErrSSHFxFailure
+}
+
+// sftpHolds tells whether the file p holds data.
+func sftpHolds(c *sftp.Client, p string, data []byte) bool {
+	f, err := c.Open(p)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, int64(len(data))+1))
+	return err == nil && bytes.Equal(b, data)
+}
+
 func contentAddressed(name string) bool {
 	for _, d := range []string{"data/", "index/", "snapshots/", "keys/", "recover/"} {
 		if strings.HasPrefix(name, d) {

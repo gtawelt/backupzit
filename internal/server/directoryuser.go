@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/crewjam/saml"
 	"github.com/go-ldap/ldap/v3"
 	"github.com/jackc/pgx/v5"
 )
@@ -229,7 +230,8 @@ func (s *Store) directoryUser(ctx context.Context, source string, p directoryPer
 	if err != nil {
 		return User{}, nil, err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE users SET display_name=$2, email=$3, role=$4 WHERE id=$1`, id, p.Display, p.Email, p.Role); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE users SET display_name=$2, role=$4,
+		email_changed_at=CASE WHEN email<>'' AND lower(trim(email))<>lower(trim($3)) THEN now() ELSE email_changed_at END, email=$3 WHERE id=$1`, id, p.Display, p.Email, p.Role); err != nil {
 		return User{}, nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -371,17 +373,19 @@ func linkDirectoryUser(ctx context.Context, tx pgx.Tx, source string, p director
 	return keep.ID, closed, err
 }
 
-// sameDirectory tells whether two identifiers can come from one directory: a
-// single sign-on identifier begins with its provider.
+// sameDirectory tells whether the identifier a of an account and b of a person
+// can come from one directory: a single sign-on identifier begins with its
+// provider. An account that a SAML provider identified by more than the name
+// does not go back to the bare name, which a new person may have by now.
 func sameDirectory(a, b string) bool {
-	if strings.HasPrefix(a, "oidc:") && strings.HasPrefix(b, "oidc:") {
-		pa, _, _ := strings.Cut(a[5:], ":")
-		pb, _, _ := strings.Cut(b[5:], ":")
+	ka, va, _ := strings.Cut(a, ":")
+	kb, vb, _ := strings.Cut(b, ":")
+	if ka == kb && (ka == "oidc" || ka == "samlid") {
+		pa, _, _ := strings.Cut(va, ":")
+		pb, _, _ := strings.Cut(vb, ":")
 		return pa == pb
 	}
-	ka, _, _ := strings.Cut(a, ":")
-	kb, _, _ := strings.Cut(b, ":")
-	return ka == kb
+	return ka == kb || ka == "samlid" && kb == "saml"
 }
 
 // oidcPersonID is the identifier of a user of an OpenID Connect provider.
@@ -391,9 +395,89 @@ func oidcPersonID(issuer, client, subject string) string {
 	return "oidc:" + hex.EncodeToString(h[:8]) + ":" + subject
 }
 
-// samlPersonID: a SAML response names the user by the configured attribute
-// only, so the name is the identifier.
-func samlPersonID(name string) string { return "saml:" + strings.ToLower(name) }
+// samlPersonID is the identifier of a user of a SAML provider: the persistent
+// NameID, which stays when the user is renamed and is never given to somebody
+// else (SAML 2.0 Core, 8.3.7), when the provider sends one (0.86). Otherwise
+// the response names the user by the configured attribute only, and byName is
+// all there is; accounts from before 0.86 have that one.
+func samlPersonID(accounts string, id *saml.NameID, name string) (personID, byName string) {
+	byName = "saml:" + strings.ToLower(name)
+	if id == nil || id.Format != string(saml.PersistentNameIDFormat) {
+		return byName, byName
+	}
+	v := strings.TrimSpace(id.Value)
+	if v == "" || len(v) > 256 { // the longest one the standard allows
+		return byName, byName
+	}
+	return accounts + v, byName
+}
+
+// samlAccounts begins the identifiers of a provider's persistent NameIDs. They
+// may differ for every service provider, so the console's own name counts.
+func samlAccounts(sp *saml.ServiceProvider) string {
+	h := sha256.Sum256([]byte(sp.IDPMetadata.EntityID + "\n" + sp.EntityID))
+	return "samlid:" + hex.EncodeToString(h[:8]) + ":"
+}
+
+// saveSSO saves the settings of single sign-on. With SAML, accounts (see
+// samlAccounts) begins the identifiers that hold from now on: accounts linked
+// to another provider, or to another name of the console, link again by the
+// user name at the next sign-in, also when the new provider sends no
+// persistent NameID. Those of an unchanged provider stay linked.
+func (s *Store) saveSSO(ctx context.Context, c SSOSettings, accounts string) error {
+	var old SSOSettings
+	if err := s.GetSetting(ctx, settingSSO, &old); err != nil {
+		return err
+	}
+	if err := s.SetSetting(ctx, settingSSO, c); err != nil {
+		return err
+	}
+	if old.Protocol != "" && old.provider() != c.provider() {
+		if err := s.endDirectorySessions(ctx, "sso"); err != nil {
+			return err
+		}
+	}
+	if c.Protocol != "saml" || accounts == "" {
+		return nil
+	}
+	_, err := s.db.Exec(ctx, `UPDATE users SET directory_id='' WHERE source='sso' AND starts_with(directory_id, 'samlid:') AND NOT starts_with(directory_id, $1)`, accounts)
+	return err
+}
+
+// provider names who vouches for the people that sign in ("" when off).
+func (c SSOSettings) provider() string {
+	switch c.Protocol {
+	case "oidc":
+		return "oidc " + strings.TrimRight(c.Issuer, "/")
+	case "saml":
+		return "saml " + c.MetadataURL + " " + c.MetadataXML
+	}
+	return ""
+}
+
+// saveLDAP saves the settings of the directory.
+func (s *Store) saveLDAP(ctx context.Context, l LDAPSettings) error {
+	var old LDAPSettings
+	if err := s.GetSetting(ctx, settingLDAP, &old); err != nil {
+		return err
+	}
+	if err := s.SetSetting(ctx, settingLDAP, l); err != nil {
+		return err
+	}
+	if old.Enabled && !l.Enabled {
+		return s.endDirectorySessions(ctx, "ldap")
+	}
+	return nil
+}
+
+// endDirectorySessions signs out everybody whose account comes from a
+// directory or identity provider that was turned off or exchanged: it is
+// often turned off because it can no longer be trusted, and their sessions
+// would go on for days.
+func (s *Store) endDirectorySessions(ctx context.Context, source string) error {
+	_, err := s.db.Exec(ctx, `DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE source=$1)`, source)
+	return err
+}
 
 // ldapUser finds or creates the account of a person who signed in with LDAP.
 func (s *Server) ldapUser(ctx context.Context, l LDAPSettings, typed string, res *LDAPResult) (User, error) {

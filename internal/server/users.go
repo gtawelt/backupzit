@@ -58,6 +58,10 @@ type User struct {
 	// pwHash is the stored password hash the user was authenticated with
 	// (userWithPassword): a session is made only while it is still the one.
 	pwHash string
+
+	// ConfirmURL is where a single sign-on user confirms, for the pages;
+	// "" while a confirmation counts (set by render).
+	ConfirmURL string `json:"-"`
 }
 
 func (u *User) Can(p string) bool {
@@ -166,6 +170,7 @@ func (s *Store) UpdateUser(ctx context.Context, u User) error {
 		}
 	}
 	_, err := s.db.Exec(ctx, `UPDATE users SET display_name=$2, email=$3, role=$4, disabled=$5,
+		email_changed_at=CASE WHEN lower(trim(email))<>lower($3) THEN now() ELSE email_changed_at END,
 		directory_id=CASE WHEN NOT $5 AND directory_id LIKE '`+closedAccount+`%' THEN '' ELSE directory_id END WHERE id=$1`,
 		u.ID, strings.TrimSpace(u.DisplayName), u.Email, u.Role, u.Disabled)
 	if err == nil && u.Disabled {
@@ -650,8 +655,16 @@ func (s *Server) handleUserUpdate(w http.ResponseWriter, r *http.Request, _ stri
 	}
 	// More rights for a user (a higher role, or enabling the account) need
 	// the current password: a stolen session could raise an account it
-	// knows the password of (M-N1).
-	if raisesRights(old, u) {
+	// knows the password of (M-N1). So does taking them away, which ends the
+	// sessions, tokens and requests of another administrator, and another
+	// e-mail address, where notices about the account go. No second person: a
+	// misused account must be stopped at once.
+	newEmail := strings.TrimSpace(u.Email) != strings.TrimSpace(old.Email)
+	if newEmail && old.Source != "local" {
+		redirectErr(w, r, back, errors.New("The email address of this account comes from the directory or the identity provider. Change it there; the console takes it over at the next sign-in."))
+		return
+	}
+	if raisesRights(old, u) || u.Role != old.Role || u.Disabled != old.Disabled || newEmail {
 		if err := s.confirmAdmin(r); err != nil {
 			redirectErr(w, r, back, err)
 			return
@@ -667,7 +680,11 @@ func (s *Server) handleUserUpdate(w http.ResponseWriter, r *http.Request, _ stri
 		redirectErr(w, r, back, err)
 		return
 	}
-	s.audit(r, "user.update", "%s: role %s→%s, disabled %v", u.Username, old.Role, u.Role, u.Disabled)
+	detail := ""
+	if newEmail {
+		detail = fmt.Sprintf(", email %q→%q", old.Email, strings.TrimSpace(u.Email))
+	}
+	s.audit(r, "user.update", "%s: role %s→%s, disabled %v%s", u.Username, old.Role, u.Role, u.Disabled, detail)
 	redirectMsg(w, r, back, "User saved.")
 }
 

@@ -10,6 +10,7 @@ import (
 	"github.com/max-zit/backupzit/internal/server/core"
 	"github.com/max-zit/backupzit/internal/server/web"
 	"github.com/max-zit/backupzit/internal/update"
+	"github.com/max-zit/backupzit/internal/vmware"
 )
 
 // Web wiring (plan 05-08): the network/VMware/update handlers live in
@@ -23,7 +24,7 @@ func serverVMware(h core.VMwareHost) VMwareHost {
 	return VMwareHost{
 		ID: h.ID, Name: h.Name, Address: h.Address, Username: h.Username,
 		Password: h.Password, Thumbprint: h.Thumbprint, SSHHostKey: h.SSHHostKey,
-		Method: h.Method, ProxyAgentID: h.ProxyAgentID, HotAdd: h.HotAdd,
+		Method: h.Method, ProxyAgentID: h.ProxyAgentID, ExtraProxies: h.ExtraProxies, HotAdd: h.HotAdd,
 		ViaProxy: h.ViaProxy, RepoDir: h.RepoDir, Inventory: h.Inventory,
 		Version: h.Version, APIWrites: h.APIWrites, SSHOK: h.SSHOK, LastError: h.LastError,
 	}
@@ -33,9 +34,18 @@ func coreVMware(h VMwareHost) core.VMwareHost {
 	return core.VMwareHost{
 		ID: h.ID, Name: h.Name, Address: h.Address, Username: h.Username,
 		Password: h.Password, Thumbprint: h.Thumbprint, SSHHostKey: h.SSHHostKey,
-		Method: h.Method, ProxyAgentID: h.ProxyAgentID, HotAdd: h.HotAdd,
+		Method: h.Method, ProxyAgentID: h.ProxyAgentID, ExtraProxies: h.ExtraProxies, HotAdd: h.HotAdd,
 		ViaProxy: h.ViaProxy, RepoDir: h.RepoDir, Inventory: h.Inventory,
 		Version: h.Version, APIWrites: h.APIWrites, SSHOK: h.SSHOK, LastError: h.LastError,
+		NewSSHKey: h.NewSSHKey(),
+	}
+}
+
+func webProbe(c *vmware.Client, sshErr error) web.ProbeResult {
+	return web.ProbeResult{
+		Thumbprint: c.Thumbprint, SSHHostKey: c.SSHHostKey,
+		Version: c.Version, Method: c.Method(), APIWrites: c.APIWrites,
+		VCenter: c.VCenter, SSHError: sshErr,
 	}
 }
 
@@ -79,11 +89,8 @@ func (s *Server) webDeps() web.Deps {
 			h, err := s.store.GetVMwareHost(ctx, id)
 			return coreVMware(h), err
 		},
-		CreateVMwareHost: func(ctx context.Context, h core.VMwareHost) (int64, error) {
-			return s.store.CreateVMwareHost(ctx, serverVMware(h))
-		},
-		SaveVMwareInventory: func(ctx context.Context, id int64, apiWrites, sshOK bool, lastErr string) error {
-			return s.store.saveVMwareInventory(ctx, id, nil, "", apiWrites, sshOK, "", lastErr)
+		SaveVMwareSSHError: func(ctx context.Context, id int64, c web.ProbeResult) error {
+			return s.store.saveVMwareInventory(ctx, id, nil, "", c.APIWrites, false, c.SSHHostKey, "SSH: "+c.SSHError.Error())
 		},
 		RefreshVMwareHost: func(ctx context.Context, h core.VMwareHost) error {
 			return s.store.RefreshVMwareHost(ctx, serverVMware(h))
@@ -91,14 +98,21 @@ func (s *Server) webDeps() web.Deps {
 		UpdateVMwareMethod: func(ctx context.Context, id int64, method string, apiWrites, sshOK bool) error {
 			return s.store.UpdateVMwareMethod(ctx, id, method, apiWrites, sshOK)
 		},
-		UpdateVMwareThumbprint: func(ctx context.Context, id int64, fp string) error {
-			return s.store.UpdateVMwareThumbprint(ctx, id, fp)
+		AcceptVMwareCertificate: func(ctx context.Context, h core.VMwareHost, fp string) error {
+			return s.acceptVMwareCertificate(ctx, serverVMware(h), fp)
 		},
-		ClearVMwareLastError: func(ctx context.Context, id int64) {
-			_, _ = s.store.db.Exec(ctx, `UPDATE vmware_hosts SET last_error='' WHERE id=$1`, id)
+		AcceptVMwareSSHKey: func(ctx context.Context, h core.VMwareHost, key string) error {
+			return s.acceptVMwareSSHKey(ctx, serverVMware(h), key)
 		},
-		UpdateVMwareProxy: func(ctx context.Context, id, agentID int64) error {
-			return s.store.UpdateVMwareProxy(ctx, id, agentID)
+		CheckVMwareProxy: func(ctx context.Context, agentID int64) error {
+			a, err := s.store.GetAgent(ctx, agentID)
+			if err != nil {
+				return errors.New("unknown agent")
+			}
+			return s.checkVMwareProxy(ctx, a)
+		},
+		ChangeVMwareProxy: func(ctx context.Context, h core.VMwareHost, agentID int64) (probeErr, err error) {
+			return s.changeVMwareProxy(ctx, serverVMware(h), agentID)
 		},
 		UpdateVMwareHotAdd: func(ctx context.Context, id int64, on bool) error {
 			return s.store.UpdateVMwareHotAdd(ctx, id, on)
@@ -118,15 +132,18 @@ func (s *Server) webDeps() web.Deps {
 			return run.Status, run.Message, done
 		},
 		ProbeVMware: func(ctx context.Context, h core.VMwareHost) (web.ProbeResult, error) {
-			inv, c, sshErr, err := probeVMware(ctx, serverVMware(h))
+			_, c, sshErr, err := probeVMware(ctx, serverVMware(h))
 			if err != nil {
 				return web.ProbeResult{}, err
 			}
-			return web.ProbeResult{
-				Inventory: inv, Thumbprint: c.Thumbprint, SSHHostKey: c.SSHHostKey,
-				Version: c.Version, Method: c.Method(), APIWrites: c.APIWrites,
-				VCenter: c.VCenter, SSHError: sshErr,
-			}, nil
+			return webProbe(c, sshErr), nil
+		},
+		StoreVMwareDirect: func(ctx context.Context, h core.VMwareHost) (core.VMwareHost, web.ProbeResult, error) {
+			sh, c, sshErr, err := s.storeVMwareDirect(ctx, serverVMware(h))
+			if err != nil {
+				return h, web.ProbeResult{}, err
+			}
+			return coreVMware(sh), webProbe(c, sshErr), nil
 		},
 		ConfirmVMware: func(w http.ResponseWriter, r *http.Request, user string, h core.VMwareHost, fp, sfp string) {
 			sh := serverVMware(h)
@@ -152,7 +169,20 @@ func (s *Server) webDeps() web.Deps {
 		NeedsApproval: func(w http.ResponseWriter, r *http.Request, back, action string, id int64, name string) bool {
 			return s.needsApproval(w, r, back, action, id, name, nil)
 		},
-		AgentRepoDir: agentRepoDir,
+		StepUp: s.stepUp,
+		NewVMwareNeedsApproval: func(w http.ResponseWriter, r *http.Request, h core.VMwareHost) bool {
+			return s.newVMwareNeedsApproval(w, r, serverVMware(h))
+		},
+		VMwareNeedsApproval: func(w http.ResponseWriter, r *http.Request, action string, h core.VMwareHost, c web.VMwareChange) bool {
+			p := vmwareRequest{Address: h.Address, Thumbprint: c.Thumbprint, SSHHostKey: c.SSHHostKey}
+			if c.Thumbprint != "" {
+				p.Before = h.Thumbprint
+			}
+			if c.Proxy != nil {
+				p.Proxies, p.Had = []vmwareProxyRef{{c.Proxy.ID, c.Proxy.Hostname}}, proxiesNow(serverVMware(h))
+			}
+			return s.needsApproval(w, r, "/agents#vmware", action, h.ID, h.Name, p)
+		},
 
 		Version:     s.Version,
 		MaxKeep:     maxKeep,

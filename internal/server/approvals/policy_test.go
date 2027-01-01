@@ -101,6 +101,9 @@ func TestChangeKey(t *testing.T) {
 	if got, want := ChangeKey("storage.create", "Office NAS", nil), "office nas"; got != want {
 		t.Errorf("storage.create: got %q, want %q", got, want)
 	}
+	if got, want := ChangeKey("vmware.create", "ESX-01", nil), "esx-01"; got != want {
+		t.Errorf("vmware.create: got %q, want %q", got, want)
+	}
 	if got, want := ChangeKey("user.create", "Bob@Example.COM", nil), "bob@example.com"; got != want {
 		t.Errorf("user.create: got %q, want %q", got, want)
 	}
@@ -122,6 +125,11 @@ func TestTitle(t *testing.T) {
 		"job.release_hold":      {"Resume retention after a suspicious backup", "jobs"},
 		"agent.delete":          {"Remove agent", "agents"},
 		"vmware.delete":         {"Remove ESXi host", "agents"},
+		"vmware.create":         {"Add ESXi host or vCenter", "storage"},
+		"vmware.proxy":          {"Change the proxy agent of a VMware host", "storage"},
+		"vmware.proxies":        {"Change the further proxies of a vCenter", "storage"},
+		"vmware.certificate":    {"Accept the new certificate of a VMware host", "storage"},
+		"vmware.ssh_key":        {"Accept the SSH host key of a VMware host", "storage"},
 		"storage.create":        {"Add storage target", "storage"},
 		"storage.delete":        {"Remove storage target", "storage"},
 		"user.delete":           {"Delete user", "users"},

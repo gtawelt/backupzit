@@ -355,18 +355,21 @@ func attachmentDisposition(name string) string {
 
 // Notifier sends run alerts and daily reports.
 type Notifier struct {
-	store     *Store
-	log       *slog.Logger
-	publicURL func() string
-	mu        sync.Mutex // one pass of alerts at a time
-	reportMu  sync.Mutex // one pass of reports at a time
-	send      func(ctx context.Context, e EmailSettings, subject, body string) error
-	sendWith  func(ctx context.Context, e EmailSettings, subject, body string, atts []attachment) error
+	chatFailed time.Time // since when the chat channels cannot be read
+	store      *Store
+	log        *slog.Logger
+	publicURL  func() string
+	mu         sync.Mutex // one pass of alerts at a time
+	reportMu   sync.Mutex // one pass of reports at a time
+	send       func(ctx context.Context, e EmailSettings, subject, body string) error
+	sendWith   func(ctx context.Context, e EmailSettings, subject, body string, atts []attachment) error
 	// sendRun sends a run alert with its X-BackupZit headers and, when its
 	// job asks for it, the report of the run (runAttachments).
 	sendRun func(ctx context.Context, e EmailSettings, subject, body string, atts []attachment, hdr []mailHeader) error
 	// refusedRuns are the runs whose mail the server refused (runAlerts).
 	refusedRuns map[int64]refusedRun
+	// unreadRuns are the runs the database could not hand out (runAlerts).
+	unreadRuns map[int64]refusedRun
 }
 
 func NewNotifier(store *Store, log *slog.Logger, publicURL func() string) *Notifier {
@@ -403,13 +406,26 @@ func (n *Notifier) Alerts(ctx context.Context, now time.Time) {
 		n.log.Error("load email settings", "err", err)
 		return
 	}
+	chat, err := n.store.readChatSettings(ctx)
+	if err != nil {
+		n.log.Error("load the chat channels", "err", err)
+		if n.chatFailed.IsZero() {
+			n.chatFailed = now
+		}
+		if now.Sub(n.chatFailed) < 10*time.Minute {
+			return // nothing is marked as sent; the next round tries again
+		}
+		// It stays so: the emails must not wait for it.
+	} else {
+		n.chatFailed = time.Time{}
+	}
 	l := notifyLanguage(e)
-	n.runAlerts(ctx, l, e, n.store.chatSettings(ctx))
-	n.rpoAlerts(ctx, l, e, n.store.chatSettings(ctx), now)
-	n.leftoverAlerts(ctx, l, e, n.store.chatSettings(ctx), now)
-	n.sizeAlerts(ctx, l, e, n.store.chatSettings(ctx), now)
-	n.scheduleMissAlerts(ctx, l, e, n.store.chatSettings(ctx))
-	n.copyStallAlerts(ctx, l, e, n.store.chatSettings(ctx))
+	n.runAlerts(ctx, l, e, chat)
+	n.rpoAlerts(ctx, l, e, chat, now)
+	n.leftoverAlerts(ctx, l, e, chat, now)
+	n.sizeAlerts(ctx, l, e, chat, now)
+	n.scheduleMissAlerts(ctx, l, e, chat)
+	n.copyStallAlerts(ctx, l, e, chat)
 }
 
 // Reports sends the scheduled reports and the daily one when they are due. It
@@ -457,9 +473,11 @@ type refusedRun struct {
 }
 
 // waitingRuns are the runs whose mail is not to be tried yet.
-func (n *Notifier) waitingRuns(now time.Time) []int64 {
+func (n *Notifier) waitingRuns(now time.Time) []int64 { return waiting(n.refusedRuns, now) }
+
+func waiting(runs map[int64]refusedRun, now time.Time) []int64 {
 	out := []int64{}
-	for id, r := range n.refusedRuns {
+	for id, r := range runs {
 		if now.Before(r.next) {
 			out = append(out, id)
 		}
@@ -467,14 +485,16 @@ func (n *Notifier) waitingRuns(now time.Time) []int64 {
 	return out
 }
 
-func (n *Notifier) noteRefusedRun(id int64, now time.Time) {
-	if n.refusedRuns == nil {
-		n.refusedRuns = map[int64]refusedRun{}
+func (n *Notifier) noteRefusedRun(id int64, now time.Time) { postpone(&n.refusedRuns, id, now) }
+
+func postpone(runs *map[int64]refusedRun, id int64, now time.Time) {
+	if *runs == nil {
+		*runs = map[int64]refusedRun{}
 	}
-	r := n.refusedRuns[id]
+	r := (*runs)[id]
 	r.tries++
 	r.next = now.Add(min(time.Minute<<min(r.tries, 10), 12*time.Hour))
-	n.refusedRuns[id] = r
+	(*runs)[id] = r
 }
 
 // repeatedLocalFailure tells whether run is one more failure of a job started
@@ -494,7 +514,8 @@ func (n *Notifier) runAlerts(ctx context.Context, l *language, e EmailSettings, 
 	// Runs whose chat alerts are still due come first: a backlog of emails
 	// waiting for a broken mail server must not hold them back.
 	rows, err := n.store.db.Query(ctx, `SELECT id, chat_notified FROM runs WHERE NOT notified AND finished_at IS NOT NULL
-		AND NOT (chat_notified AND id = ANY($1)) ORDER BY chat_notified, finished_at LIMIT 100`, n.waitingRuns(time.Now()))
+		AND NOT (chat_notified AND id = ANY($1)) AND NOT id = ANY($2) ORDER BY chat_notified, finished_at LIMIT 100`,
+		n.waitingRuns(time.Now()), waiting(n.unreadRuns, time.Now()))
 	if err != nil {
 		n.log.Error("pending notifications", "err", err)
 		return
@@ -514,8 +535,15 @@ func (n *Notifier) runAlerts(ctx context.Context, l *language, e EmailSettings, 
 	for _, p := range list {
 		run, err := n.store.GetRun(ctx, p.ID)
 		if err != nil {
+			// Tried again later: a run that cannot be read must not take the
+			// place of the others (at most 100 a pass).
+			if ctx.Err() == nil {
+				n.log.Error("read a run to notify about", "run", p.ID, "err", err)
+				postpone(&n.unreadRuns, p.ID, time.Now())
+			}
 			continue
 		}
+		delete(n.unreadRuns, p.ID)
 		mailDone := true
 		repeated := n.store.repeatedLocalFailure(ctx, run)
 		if !repeated && e.Enabled && (wants(e, run.Status) || (run.Anomaly != "" && e.OnFailure)) {

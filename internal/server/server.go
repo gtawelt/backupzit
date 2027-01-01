@@ -190,14 +190,15 @@ var funcs = template.FuncMap{
 	"zone": func() string { return time.Now().Format("MST, UTC-07:00") },
 	// clock, ago, ts, nextrun: English here; langFuncs replaces them with
 	// the page language's (datetime.go).
-	"clock":     func() map[string]any { return clockData(languages[0]) },
-	"ago":       func(t any) string { return agoText(languages[0], t) },
-	"canDecide": canDecide,
-	"ts":        func(t any) string { return tsText(languages[0], t) },
-	"bytes":     humanBytes,
-	"twice":     func(n uint64) uint64 { return 2 * n },
-	"ratio":     compressionRatio,
-	"saved":     dedupSaved,
+	"clock":      func() map[string]any { return clockData(languages[0]) },
+	"ago":        func(t any) string { return agoText(languages[0], t) },
+	"canDecide":  canDecide,
+	"samePerson": samePerson,
+	"ts":         func(t any) string { return tsText(languages[0], t) },
+	"bytes":      humanBytes,
+	"twice":      func(n uint64) uint64 { return 2 * n },
+	"ratio":      compressionRatio,
+	"saved":      dedupSaved,
 	"signedbytes": func(f float64) string {
 		if f < 0 {
 			return "−" + humanBytes(uint64(-f))
@@ -525,6 +526,7 @@ func (s *Server) handler(main bool) http.Handler {
 	// Accepting a changed certificate decides where the vCenter/ESXi
 	// password goes next (U2): the storage permission's, like adding hosts.
 	mux.HandleFunc("POST /vmware/{id}/certificate", s.ui(PermStorage, s.handleVMwareCertificate))
+	mux.HandleFunc("POST /vmware/{id}/ssh-key", s.ui(PermStorage, s.handleVMwareSSHKey))
 	mux.HandleFunc("POST /vmware/{id}/delete", s.ui(PermAgents, s.handleVMwareDelete))
 	mux.HandleFunc("GET /targets", s.ui(PermView, s.handleTargets))
 	mux.HandleFunc("POST /targets", s.ui(PermStorage, s.handleTargetCreate))
@@ -627,6 +629,7 @@ func (s *Server) handler(main bool) http.Handler {
 	mux.HandleFunc("GET /audit", s.ui(PermUsers, s.handleAudit))
 	mux.HandleFunc("POST /audit/verify", s.ui(PermUsers, s.handleAuditVerify))
 	mux.HandleFunc("GET /account", s.ui("", s.handleAccount))
+	mux.HandleFunc("GET /account/confirm", s.ui("", s.handleSSOConfirm))
 	mux.HandleFunc("POST /account/password", s.ui("", s.handleAccountPassword))
 	mux.HandleFunc("POST /account/tokens", s.ui(PermView, s.handleTokenCreate))
 	mux.HandleFunc("POST /account/tokens/{id}/delete", s.ui(PermView, s.handleTokenDelete))
@@ -900,6 +903,9 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, page string, d p
 	d.Flash, d.Error = lang.T(d.Flash), lang.T(d.Error)
 	if d.Me == nil {
 		d.Me = currentUser(r)
+	}
+	if d.Me != nil && d.Me.Source == "sso" && !s.ssoConfirmed(r, ssoFreshSignIn) {
+		d.Me.ConfirmURL = ssoConfirmURL(returnPath(r))
 	}
 	if d.Me != nil && (page == "browse" || page == "vmbrowse" || page == "filebrowse") {
 		d.DownloadOK = s.downloadConfirmed(r)

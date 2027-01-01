@@ -243,6 +243,10 @@ func (s *Store) adoptBackups(ctx context.Context, agentID, removedID int64, rest
 			return false, err
 		}
 	}
+	// Backups that were still to be deleted stay (cleanupRepo looks).
+	if _, err := tx.Exec(ctx, `DELETE FROM repo_cleanups c USING runs r WHERE r.agent_id=$1 AND r.target_id=c.target_id AND r.repo_url=c.repo_url`, removedID); err != nil {
+		return false, err
+	}
 	if _, err := tx.Exec(ctx, `UPDATE runs SET agent_id=$1 WHERE agent_id=$2`, agentID, removedID); err != nil {
 		return false, err
 	}
@@ -656,6 +660,96 @@ func (s *Server) completeAgentRemoval(ctx context.Context, a Agent, backups, by,
 	if backups == removeKeepBackups || len(repos) == 0 {
 		return nil
 	}
+	var pending []repoCleanup
+	for _, x := range repos {
+		c := repoCleanup{Repo: x, Agent: a.Hostname, Backups: backups, By: by}
+		if err := s.store.db.QueryRow(ctx, `INSERT INTO repo_cleanups(agent, target_id, repo_url, backups, requested_by) VALUES($1,$2,$3,$4,$5) RETURNING id`,
+			c.Agent, x.TargetID, x.URL, backups, by).Scan(&c.ID); err != nil { // only a restart would lose it
+			s.log.Error("note the backups to delete", "agent", a.Hostname, "repo", x.URL, "err", err)
+		}
+		pending = append(pending, c)
+	}
+	s.cleanupRepos(pending, remote)
+	return nil
+}
+
+// repoCleanup is a repository in which the console deletes the backups of a
+// removed agent (table repo_cleanups).
+type repoCleanup struct {
+	ID      int64
+	Repo    agentRepo
+	Agent   string
+	Backups string // removeKeepLast or removeAllBackups
+	By      string
+	// Since is when a clean-up that goes on after a restart was asked for
+	// (zero: just now).
+	Since time.Time
+}
+
+// cleanupResumeAfter is how long after its start the console goes on with
+// clean-ups: the network and the agents (whose clocks matter) are there by
+// then. cleanupResumeWait is how long it waits for the repository: the lock
+// of the console that stopped counts for half an hour. Variables for tests.
+var (
+	cleanupResumeAfter = 2 * time.Minute
+	cleanupResumeWait  = 45 * time.Minute
+)
+
+// cleanupWanted tells whether the clean-up is still to be done: Connect
+// (adoptBackups) takes its entry away.
+func (s *Store) cleanupWanted(ctx context.Context, id int64) error {
+	if id == 0 { // it could not be noted
+		return nil
+	}
+	var ok bool
+	if err := s.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM repo_cleanups WHERE id=$1)`, id).Scan(&ok); err != nil {
+		return err
+	}
+	if !ok {
+		return errors.New("the backups were connected to another agent meanwhile")
+	}
+	return nil
+}
+
+// usedSince tells whether a current agent works in the repository again:
+// then nothing in it is deleted because of what was asked for before.
+func (s *Store) usedSince(ctx context.Context, x agentRepo, since time.Time) error {
+	var used bool
+	if err := s.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM runs r JOIN agents a ON a.id=r.agent_id WHERE r.target_id=$1 AND r.repo_url=$2
+		AND r.queued_at > $3 AND a.removed_at IS NULL)`, x.TargetID, x.URL, since).Scan(&used); err != nil {
+		return err
+	}
+	if used {
+		return errors.New("the repository is in use again since the console restarted")
+	}
+	return nil
+}
+
+// ResumeCleanups goes on deleting the backups of removed agents where the
+// console stopped in the middle of it.
+func (s *Server) ResumeCleanups(ctx context.Context) {
+	rows, err := s.store.db.Query(ctx, `SELECT c.id, c.agent, c.backups, c.requested_by, c.target_id, t.name, t.kind, c.repo_url, c.created_at
+		FROM repo_cleanups c JOIN storage_targets t ON t.id=c.target_id ORDER BY c.id`)
+	var list []repoCleanup
+	if err == nil {
+		list, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (repoCleanup, error) {
+			var c repoCleanup
+			err := r.Scan(&c.ID, &c.Agent, &c.Backups, &c.By, &c.Repo.TargetID, &c.Repo.TargetName, &c.Repo.TargetKind, &c.Repo.URL, &c.Since)
+			return c, err
+		})
+	}
+	if err != nil {
+		s.log.Error("read the backups still to delete", "err", err)
+		return
+	}
+	if len(list) > 0 {
+		s.log.Info("deleting the backups of removed agents goes on", "repositories", len(list))
+		s.cleanupRepos(list, "")
+	}
+}
+
+// cleanupRepos works through the repositories in the background.
+func (s *Server) cleanupRepos(list []repoCleanup, remote string) {
 	s.cleanups.Add(1)
 	s.background.Add(1)
 	go func() { // #nosec G118 -- background work that outlives the request on purpose
@@ -663,8 +757,12 @@ func (s *Server) completeAgentRemoval(ctx context.Context, a Agent, backups, by,
 		defer s.background.Add(-1)
 		cctx, cancel := context.WithTimeout(context.Background(), 12*time.Hour)
 		defer cancel()
-		for _, x := range repos {
-			detail, removed, gone := s.cleanupRepo(cctx, x, backups)
+		if len(list) > 0 && !list[0].Since.IsZero() {
+			time.Sleep(cleanupResumeAfter)
+		}
+		for _, c := range list {
+			x := c.Repo
+			detail, removed, gone := s.cleanupRepo(cctx, c)
 			// By repository, not by agent: further proxies of a vCenter
 			// connection stored their parts there too, under their own agent
 			// (HIGH 3); those restore points are gone just the same.
@@ -674,11 +772,56 @@ func (s *Server) completeAgentRemoval(ctx context.Context, a Agent, backups, by,
 			case len(removed) > 0:
 				s.store.expireTargetSnapshots(cctx, x.TargetID, x.URL, removed)
 			}
-			s.appendAudit(cctx, by, "agent.backups", fmt.Sprintf("%s, %s on %s: %s", a.Hostname, x.URL, x.TargetName, detail), remote)
-			s.log.Info("backups of a removed agent", "agent", a.Hostname, "repo", x.URL, "result", detail)
+			s.appendAudit(cctx, c.By, "agent.backups", fmt.Sprintf("%s, %s on %s: %s", c.Agent, x.URL, x.TargetName, detail), remote)
+			s.log.Info("backups of a removed agent", "agent", c.Agent, "repo", x.URL, "result", detail)
+			if !gone && s.retryCleanup(cctx, c) {
+				continue
+			}
+			_, _ = s.store.db.Exec(cctx, `DELETE FROM repo_cleanups WHERE id=$1`, c.ID)
 		}
 	}()
-	return nil
+}
+
+// cleanupRetryEvery and cleanupGiveUp: a clean-up whose storage does not
+// answer is tried again this often and for this long. Variables for tests.
+var (
+	cleanupRetryEvery = time.Hour
+	cleanupGiveUp     = 7 * 24 * time.Hour
+)
+
+// retryCleanup keeps a clean-up that failed because its storage does not
+// answer (also after a power cut that took both down) and tries it again
+// later; without it, backups that are already half deleted would stay listed
+// as restore points.
+func (s *Server) retryCleanup(ctx context.Context, c repoCleanup) bool {
+	if c.ID == 0 || s.store.cleanupWanted(ctx, c.ID) != nil || !s.storageDown(ctx, c.Repo) {
+		return false
+	}
+	if c.Since.IsZero() {
+		c.Since = time.Now()
+	}
+	if time.Since(c.Since) > cleanupGiveUp {
+		return false
+	}
+	time.AfterFunc(cleanupRetryEvery, func() { s.cleanupRepos([]repoCleanup{c}, "") })
+	return true
+}
+
+// storageDown tells whether the storage of a repository does not answer now.
+func (s *Server) storageDown(ctx context.Context, x agentRepo) bool {
+	t, err := s.store.GetTarget(ctx, x.TargetID)
+	if err != nil || x.Local() || t.SFTPKey != "" || t.AgentsOnly {
+		return false
+	}
+	cctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	be, err := backend.Open(cctx, x.URL, consoleBackendOptions(t))
+	if err != nil {
+		return true
+	}
+	defer be.Close()
+	_, err = be.Size(cctx, "config")
+	return err != nil && !errors.Is(err, backend.ErrNotFound)
 }
 
 // removalBlocked says why the agent's backups must not be deleted now (nil:
@@ -723,7 +866,8 @@ func (s *Server) agentUninstalled(ctx context.Context, a Agent, runID int64, res
 // cleanupRepo deletes backups of a removed agent in one repository and
 // describes the outcome: the IDs of the backups deleted, or gone when the
 // whole repository was deleted.
-func (s *Server) cleanupRepo(ctx context.Context, x agentRepo, mode string) (detail string, removed []string, gone bool) {
+func (s *Server) cleanupRepo(ctx context.Context, c repoCleanup) (detail string, removed []string, gone bool) {
+	x, mode, since := c.Repo, c.Backups, c.Since
 	if x.Local() {
 		return "not deleted: the storage is a disk of the agent's computer", nil, false
 	}
@@ -755,9 +899,23 @@ func (s *Server) cleanupRepo(ctx context.Context, x agentRepo, mode string) (det
 	defer be.Close()
 	// Looked at again once nobody else works in the repository: a restore
 	// point may have been locked while it waited.
-	locked := func() error { return s.store.lockedIn(ctx, x.TargetID, x.URL, nil) }
+	wait := 2 * time.Minute
+	if !since.IsZero() {
+		wait = cleanupResumeWait
+	}
+	locked := func() error {
+		if err := s.store.cleanupWanted(ctx, c.ID); err != nil {
+			return err
+		}
+		if !since.IsZero() {
+			if err := s.store.usedSince(ctx, x, since); err != nil {
+				return err
+			}
+		}
+		return s.store.lockedIn(ctx, x.TargetID, x.URL, nil)
+	}
 	if mode == removeAllBackups {
-		detail, gone = deleteAllBackups(ctx, be, t.RecoveryKey, 2*time.Minute, locked)
+		detail, gone = deleteAllBackups(ctx, be, t.RecoveryKey, wait, locked)
 		if gone && backend.ImmutableLocation(x.URL, t.S3LockDays) {
 			// Deleting there only hides the files (#86).
 			detail += "; the storage frees the space when the locks end"
@@ -775,7 +933,9 @@ func (s *Server) cleanupRepo(ctx context.Context, x agentRepo, mode string) (det
 	if err != nil {
 		return "not deleted: " + err.Error(), nil, false
 	}
-	detail, removed = keepNewestBackups(ctx, r, x.URL, t.S3LockDays, foreign, s.store.tagOrigins, locked)
+	detail, removed = keepNewestBackups(ctx, r, x.URL, t.S3LockDays, foreign, s.store.tagOrigins, wait, locked, func(id string) {
+		s.store.expireTargetSnapshots(ctx, x.TargetID, x.URL, []string{id})
+	})
 	return detail, removed, false
 }
 
@@ -884,9 +1044,10 @@ func deleteRepository(ctx context.Context, be backend.Backend, lock *repo.Lock) 
 
 // keepNewestBackups keeps the newest backup of each job (of each part of a
 // split VMware job; with the database logs it needs), frees the space of the others and returns their IDs.
-// location and lockDays tell how the storage frees space (backend.FreedText).
-func keepNewestBackups(ctx context.Context, r *repo.Repository, location string, lockDays int, foreign []string, origins func(ctx context.Context, tag string) (*repo.Origins, error), locked func() error) (string, []string) {
-	lock, err := r.Lock(ctx, true, 2*time.Minute)
+// location and lockDays tell how the storage frees space (backend.FreedText);
+// gone is told each backup as soon as it is removed: freeing takes long.
+func keepNewestBackups(ctx context.Context, r *repo.Repository, location string, lockDays int, foreign []string, origins func(ctx context.Context, tag string) (*repo.Origins, error), wait time.Duration, locked func() error, gone func(id string)) (string, []string) {
+	lock, err := r.Lock(ctx, true, wait)
 	if err != nil {
 		return "not deleted: " + err.Error(), nil
 	}
@@ -951,6 +1112,7 @@ func keepNewestBackups(ctx context.Context, r *repo.Repository, location string,
 			}
 			removed++
 			ids = append(ids, sn.ID.String())
+			gone(sn.ID.String())
 		}
 	}
 	if removed == 0 {

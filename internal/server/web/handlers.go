@@ -51,19 +51,22 @@ type Deps struct {
 	UserModeJobErr func(a core.Agent) error // for VM jobs (server JobVM)
 	FourEyes       func(ctx context.Context) bool
 
-	GetVMwareHost          func(ctx context.Context, id int64) (core.VMwareHost, error)
-	CreateVMwareHost       func(ctx context.Context, h core.VMwareHost) (int64, error)
-	SaveVMwareInventory    func(ctx context.Context, id int64, apiWrites, sshOK bool, lastErr string) error
-	RefreshVMwareHost      func(ctx context.Context, h core.VMwareHost) error
-	UpdateVMwareMethod     func(ctx context.Context, id int64, method string, apiWrites, sshOK bool) error
-	UpdateVMwareThumbprint func(ctx context.Context, id int64, thumbprint string) error
-	ClearVMwareLastError   func(ctx context.Context, id int64)
-	UpdateVMwareProxy      func(ctx context.Context, id, agentID int64) error
-	UpdateVMwareHotAdd     func(ctx context.Context, id int64, on bool) error
-	DeleteVMwareHost       func(ctx context.Context, id int64) error
-	QueueVMwareProbe       func(ctx context.Context, h core.VMwareHost, trigger string) (int64, error)
-	WaitProbe              func(ctx context.Context, runID int64, d time.Duration) (status, message string, done bool)
-	ProbeVMware            func(ctx context.Context, h core.VMwareHost) (ProbeResult, error)
+	GetVMwareHost           func(ctx context.Context, id int64) (core.VMwareHost, error)
+	SaveVMwareSSHError      func(ctx context.Context, id int64, c ProbeResult) error
+	RefreshVMwareHost       func(ctx context.Context, h core.VMwareHost) error
+	UpdateVMwareMethod      func(ctx context.Context, id int64, method string, apiWrites, sshOK bool) error
+	AcceptVMwareCertificate func(ctx context.Context, h core.VMwareHost, fp string) error
+	AcceptVMwareSSHKey      func(ctx context.Context, h core.VMwareHost, key string) error
+	CheckVMwareProxy        func(ctx context.Context, agentID int64) error
+	// ChangeVMwareProxy: probeErr tells that the VM list cannot be read
+	// through the new proxy.
+	ChangeVMwareProxy  func(ctx context.Context, h core.VMwareHost, agentID int64) (probeErr, err error)
+	UpdateVMwareHotAdd func(ctx context.Context, id int64, on bool) error
+	DeleteVMwareHost   func(ctx context.Context, id int64) error
+	QueueVMwareProbe   func(ctx context.Context, h core.VMwareHost, trigger string) (int64, error)
+	WaitProbe          func(ctx context.Context, runID int64, d time.Duration) (status, message string, done bool)
+	ProbeVMware        func(ctx context.Context, h core.VMwareHost) (ProbeResult, error)
+	StoreVMwareDirect  func(ctx context.Context, h core.VMwareHost) (core.VMwareHost, ProbeResult, error)
 
 	// ConfirmVMware shows and stores the pending confirmation;
 	// CreateVMwareViaProxy/AddVMwareViaProxy run the proxy flows.
@@ -72,7 +75,13 @@ type Deps struct {
 	AddVMwareViaProxy    func(w http.ResponseWriter, r *http.Request, h core.VMwareHost)
 	TakePendingVMware    func(id, user string) (h core.VMwareHost, prints []string, via, ok bool)
 	NeedsApproval        func(w http.ResponseWriter, r *http.Request, back, action string, id int64, name string) bool
-	AgentRepoDir         func(name, uuid string) string
+	// StepUp asks for a confirmation with password or code; the change goes
+	// on when it is true.
+	StepUp func(w http.ResponseWriter, r *http.Request, user, heading, text, back string, keep ...string) bool
+	// NewVMwareNeedsApproval and VMwareNeedsApproval record the request of a
+	// change that waits for a second user, and tell whether the handler stops.
+	NewVMwareNeedsApproval func(w http.ResponseWriter, r *http.Request, h core.VMwareHost) bool
+	VMwareNeedsApproval    func(w http.ResponseWriter, r *http.Request, action string, h core.VMwareHost, c VMwareChange) bool
 
 	// Console self-update (handlers_update.go).
 	Version            string
@@ -97,7 +106,6 @@ var ErrProbeQueued = errors.New("the proxy agent checks the host already")
 
 // ProbeResult is what a direct host probe learned (server probeVMware).
 type ProbeResult struct {
-	Inventory  []byte
 	Thumbprint string
 	SSHHostKey string
 	Version    string
@@ -105,6 +113,14 @@ type ProbeResult struct {
 	APIWrites  bool
 	VCenter    bool
 	SSHError   error // SSH unreachable (nil on the API method)
+}
+
+// VMwareChange is what a change hands the password of a VMware host to: its
+// new certificate, its SSH host key or another proxy agent.
+type VMwareChange struct {
+	Thumbprint string
+	SSHHostKey string
+	Proxy      *core.Agent
 }
 
 func webPathID(r *http.Request) (int64, error) {
@@ -124,6 +140,12 @@ func (d Deps) NetworkSettings(w http.ResponseWriter, r *http.Request, user strin
 	c := netcfg.Config{DHCP: r.FormValue("mode") == "dhcp", Address: r.FormValue("address"), Gateway: r.FormValue("gateway"),
 		DNS: strings.FieldsFunc(r.FormValue("dns"), func(r rune) bool { return r == ',' || r == ' ' }), Hostname: strings.TrimSpace(r.FormValue("hostname"))}
 	if err := c.Validate(); err != nil {
+		d.RedirectErr(w, r, back, err)
+		return
+	}
+	// Another address or DNS server cuts the agents off or sends the
+	// console elsewhere: not with a stolen session alone.
+	if err := d.ConfirmAdmin(r); err != nil {
 		d.RedirectErr(w, r, back, err)
 		return
 	}

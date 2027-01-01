@@ -269,6 +269,13 @@ type checkpointInfo struct {
 // new recovery checkpoint appeared (MED 13a).
 const ambiguousCheckpoint = "recovery checkpoint ambiguous"
 
+// lateMark is in the ledger name of a checkpoint that may still appear.
+const lateMark = "-late"
+
+// checkpointNotFound is the error of recoveryScript when Hyper-V finished the
+// job but the checkpoint did not appear.
+const checkpointNotFound = "recovery checkpoint not found"
+
 // recoveryScript creates a recovery checkpoint (the checkpoint type backup
 // applications use; it switches on Resilient Change Tracking of the disks)
 // with the given consistency level (1 application, 2 crash), names it and
@@ -301,7 +308,7 @@ for ($i = 0; $i -lt 600 -and $new.Count -eq 0; $i++) {
     $new = @(Get-VMSnapshot -VM $v | Where-Object { $before -notcontains $_.Id -and "$($_.SnapshotType)" -eq 'Recovery' })
     if ($new.Count -eq 0) { Start-Sleep -Milliseconds 100 }
 }
-if ($new.Count -eq 0) { throw "recovery checkpoint not found" }
+if ($new.Count -eq 0) { throw "` + checkpointNotFound + `" }
 if ($new.Count -gt 1) { throw ("` + ambiguousCheckpoint + `: " + $new.Count) }
 $s = $new[0]
 try { Rename-VMSnapshot -VMSnapshot $s -NewName $name } catch { Remove-VMSnapshot -VMSnapshot $s; throw }
@@ -331,13 +338,16 @@ func takeCheckpoint(ctx context.Context, vm vmInfo, name string, requireApp, cra
 	defer cancel()
 	stop := context.AfterFunc(ctx, func() { time.AfterFunc(checkpointGrace, cancel) })
 	defer stop()
-	ci, consistency, rct, warns, err = createCheckpoint(ctx, run, vm, name, requireApp, crashOK)
+	// The checkpoints that are there now belong to others: the clean-up of one
+	// that Hyper-V finishes late never touches them.
+	known := checkpointIDs(run, vm)
+	ci, consistency, rct, warns, err = createCheckpoint(ctx, run, vm, name, known, requireApp, crashOK)
 	if err != nil && ctx.Err() != nil && run.Err() != nil {
 		// The grace ran out while PowerShell created it: Hyper-V may still
 		// add the checkpoint under its default name. The ledger item says
 		// so; the agent's janitor removes it (S-2).
 		it := checkpointItem(vm, name)
-		it.Pending = true
+		it.Pending, it.Ended, it.Known = true, time.Now().UTC(), known
 		leftover.Add(ctx, it)
 		warns = append(warns, fmt.Sprintf("the backup was cancelled while Hyper-V created a checkpoint, which did not finish within %s; the agent removes it when it appears (the dashboard lists it until then)", checkpointGrace))
 		return ci, consistency, rct, warns, err
@@ -352,14 +362,6 @@ func takeCheckpoint(ctx context.Context, vm vmInfo, name string, requireApp, cra
 		} else if errors.Is(rerr, errMoved) {
 			leftover.Done(checkpointItem(vm, name))
 		}
-		if err != nil && strings.Contains(err.Error(), "recovery checkpoint not found") {
-			// Hyper-V finished the job without listing the checkpoint yet: it
-			// may still appear under its default name. The ledger item says
-			// so; the agent's janitor removes it (S-2).
-			it := checkpointItem(vm, name)
-			it.Pending = true
-			leftover.Add(ctx, it)
-		}
 		if err == nil {
 			err = ctx.Err()
 		}
@@ -368,9 +370,19 @@ func takeCheckpoint(ctx context.Context, vm vmInfo, name string, requireApp, cra
 	return ci, consistency, rct, warns, nil
 }
 
+// checkpointIDs are the IDs of a VM's checkpoints (nil when they cannot be
+// listed; the clean-up then goes by the time alone).
+var checkpointIDs = func(ctx context.Context, vm vmInfo) []string {
+	out, err := ps(ctx, `Get-VMSnapshot -VM (Get-VM -Id `+psq(vm.ID)+` -ErrorAction Stop) | ForEach-Object { "$($_.Id)" }`)
+	if err != nil {
+		return nil
+	}
+	return strings.Fields(string(out))
+}
+
 // createCheckpoint does the work of takeCheckpoint. PowerShell runs under
 // run; ctx only stops it from starting another attempt.
-func createCheckpoint(ctx, run context.Context, vm vmInfo, name string, requireApp, crashOK bool) (ci checkpointInfo, consistency string, rct bool, warns []string, err error) {
+func createCheckpoint(ctx, run context.Context, vm vmInfo, name string, known []string, requireApp, crashOK bool) (ci checkpointInfo, consistency string, rct bool, warns []string, err error) {
 	vars := `$id = ` + psq(vm.ID) + `; $name = ` + psq(name) + `; `
 	levels := []string{"1", "2"}
 	if requireApp {
@@ -388,7 +400,17 @@ func createCheckpoint(ctx, run context.Context, vm vmInfo, name string, requireA
 		if err := ctx.Err(); err != nil {
 			return ci, "", false, warns, err
 		}
+		began := time.Now().UTC()
 		out, err := ps(run, vars+`$level = `+level+"\n"+recoveryScript)
+		if err != nil && strings.Contains(err.Error(), checkpointNotFound) {
+			// Hyper-V finished the job without listing the checkpoint yet: it
+			// may still appear under its default name, also when the next
+			// attempt makes another one. An item of its own in the ledger says
+			// so; the agent's janitor removes it (S-2).
+			it := checkpointItem(vm, name+lateMark+level)
+			it.Detail, it.Pending, it.Created, it.Ended, it.Known = "", true, began, time.Now().UTC(), known
+			leftover.Add(ctx, it)
+		}
 		if err == nil && json.Unmarshal(out, &ci) == nil && len(ci.Disks) > 0 {
 			if off {
 				return ci, "VM was off, disks read from a recovery checkpoint", true, warns, nil

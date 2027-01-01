@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode"
@@ -14,7 +15,10 @@ import (
 	"github.com/max-zit/backupzit/internal/repo"
 )
 
-// JobOptions are optional settings of a job.
+// PVEStorageName is what Proxmox VE allows as the name of a storage.
+var PVEStorageName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_.-]{0,63}$`)
+
+// Options are optional settings of a job.
 type Options struct {
 	// LimitMBps limits the upload speed to the storage (MB/s; 0 = no
 	// limit), between LimitFrom and LimitTo o'clock on the agent (equal:
@@ -59,6 +63,10 @@ type Options struct {
 	// CrashConsistentOK: Hyper-V VMs (names or patterns) that cannot prepare
 	// a checkpoint themselves; a crash-consistent one is no warning for them.
 	CrashConsistentOK []string `json:"crash_consistent_ok,omitempty"`
+	// PVETempStorage: Proxmox VE storage for the temporary data while a
+	// running VM on storage without snapshots is backed up (#221; "": chosen
+	// by the agent).
+	PVETempStorage string `json:"pve_temp_storage,omitempty"`
 	// VMwareNoQuiesce: VMware VM jobs take their snapshots without VMware
 	// Tools quiescing (crash-consistent), for guests whose quiescing fails
 	// or misbehaves (#59). Off by default: application-consistent.
@@ -196,6 +204,9 @@ func (o Options) Validate() error {
 		if len(p) > 1000 || strings.ContainsFunc(p, unicode.IsControl) {
 			return fmt.Errorf("%q is not a disk file or pattern (one per line)", p)
 		}
+	}
+	if o.PVETempStorage != "" && !PVEStorageName.MatchString(o.PVETempStorage) {
+		return errors.New("the storage for temporary data must be the name of a Proxmox VE storage, e.g. local-lvm")
 	}
 	if len(o.CrashConsistentOK) > 200 {
 		return errors.New("list at most 200 VMs that may be crash-consistent")

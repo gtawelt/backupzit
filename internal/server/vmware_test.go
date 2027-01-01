@@ -237,6 +237,9 @@ func TestCertificateSettings(t *testing.T) {
 		"acme_email": {"a@example.com"}, "challenge": {"cloudflare"}}); !strings.Contains(loc, "err=") || !strings.Contains(loc, "Cloudflare") {
 		t.Errorf("Let's Encrypt without token accepted: %s", loc)
 	}
+	if _, loc, _ := admin.do("POST", "/settings/certificate", url.Values{"mode": {"self"}, "unconfirmed": {"1"}}); !strings.Contains(unflash(loc), "to confirm") {
+		t.Errorf("certificate changed without the password: %s", loc)
+	}
 	if _, loc, _ := admin.do("POST", "/settings/certificate", url.Values{"mode": {"self"}}); !strings.Contains(loc, "msg=") {
 		t.Errorf("self mode: %s", loc)
 	}
@@ -272,7 +275,7 @@ func TestConsoleUpdate(t *testing.T) {
 	e.srv.EnableUpdateHelper()
 	admin := newClient(t, e)
 	admin.login("admin", "admin-pass-123")
-	if _, loc, _ := admin.do("POST", "/settings/updates", url.Values{"source": {src}, "notify": {"on"}, "auto_agents": {"on"}}); !strings.Contains(loc, "msg=") {
+	if _, loc, _ := admin.do("POST", "/settings/updates", url.Values{"source": {src}, "notify": {"on"}, "auto_agents": {"on"}, "reauth_password": {"admin-pass-123"}}); !strings.Contains(loc, "msg=") {
 		t.Fatalf("save source: %s", loc)
 	}
 	if _, _, body := admin.do("GET", "/settings/updates", nil); !strings.Contains(body, "BackupZit 9.9.9 is available") || !strings.Contains(body, "Better everything.") {
@@ -406,6 +409,14 @@ func TestConsoleBackupRestore(t *testing.T) {
 		INSERT INTO api_tokens(user_id, name, token_hash, role, scope, connection_id) SELECT u.id, 'FullZit x', '\x02', 'operator', 'actions', c.id FROM users u, c WHERE u.username='ana'`); err != nil {
 		t.Fatal(err)
 	}
+	// A token of a script and a code for new agents (0.86): the first is
+	// named after the restore, the code and the sessions end.
+	if _, err := e.pool.Exec(ctx, `INSERT INTO api_tokens(user_id, name, token_hash, role) SELECT id, 'monitoring', '\x03', 'viewer' FROM users WHERE username='ana'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := e.store.CreateEnrollmentToken(ctx, time.Hour); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := e.store.CreateReportSchedule(ctx, server.ReportSchedule{Name: "Customer", Frequency: "weekly", Tag: "Kunde A"}); err != nil {
 		t.Fatal(err)
 	}
@@ -455,10 +466,18 @@ func TestConsoleBackupRestore(t *testing.T) {
 	e.pool.Exec(ctx, `DELETE FROM sessions`)
 	e.pool.Exec(ctx, `DELETE FROM users WHERE username='ana'`)
 	fresh := t.TempDir()
-	if _, err := server.RestoreConsole(ctx, e.pool.Config().ConnString(), fresh, r, "latest", t.Logf); err != nil {
+	var said strings.Builder
+	if _, err := server.RestoreConsole(ctx, e.pool.Config().ConnString(), fresh, r, "latest", func(f string, a ...any) { fmt.Fprintf(&said, f+"\n", a...) }); err != nil {
 		t.Fatal(err)
 	}
 	var n int
+	e.pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM sessions) + (SELECT count(*) FROM enrollment_tokens) + (SELECT count(*) FROM fullzit_connect_codes)`).Scan(&n)
+	if n != 0 {
+		t.Errorf("%d sessions and codes of the backup work again", n)
+	}
+	if s := said.String(); !strings.Contains(s, "API token 'monitoring' of ana") || !strings.Contains(s, "FullZit connection 'https://fullzit.example.com'") {
+		t.Errorf("the restore does not name the access that works again:\n%s", s)
+	}
 	e.pool.QueryRow(ctx, `SELECT count(*) FROM users WHERE username IN ('admin','ana')`).Scan(&n)
 	if n != 2 {
 		t.Errorf("%d users after restore, want 2", n)
@@ -584,12 +603,12 @@ func TestInstantRecovery(t *testing.T) {
 	if _, err := e.pool.Exec(ctx, `UPDATE agents SET recovery=false WHERE id=$1`, a.ID); err != nil {
 		t.Fatal(err)
 	}
-	ir, err := e.store.QueueVMInstant(ctx, backupRun, a.ID, api.VMRestore{VMID: 100, NewVMID: -1, Name: "web-instant"})
+	ir, err := e.store.QueueVMInstant(ctx, backupRun, a.ID, api.VMRestore{VMID: 100, NewVMID: -1, Name: "web-instant", KeepHostKeys: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	r := poll()
-	if r == nil || r.ID != ir || r.Kind != api.KindVMInstant || r.SnapshotID != snap || r.VMRestore == nil || r.VMRestore.VMID != 100 || r.Repository.URL == "" {
+	if r == nil || r.ID != ir || r.Kind != api.KindVMInstant || r.SnapshotID != snap || r.VMRestore == nil || r.VMRestore.VMID != 100 || !r.VMRestore.KeepHostKeys || r.Repository.URL == "" {
 		t.Fatalf("instant run: %+v", r)
 	}
 	if _, err := e.store.QueueInstantEnd(ctx, ir, false, ""); err == nil {

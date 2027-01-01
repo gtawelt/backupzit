@@ -108,6 +108,12 @@ const (
 	SourceCheck = "0.81.0"
 	// UsualBytes applies the accepted amount of new data (#204) itself.
 	UsualBytes = "0.83.0"
+	// M365RestoreOwn restores to the original accounts and sites by their
+	// IDs. Older ones go by the address, which may belong to somebody else
+	// by now, and tell nobody.
+	M365RestoreOwn = "0.86.0"
+	// CountSource counts the files beside a first backup (#223).
+	CountSource = "0.87.0"
 )
 
 // Version is a parsed version ("0.65.0") in comparable form.

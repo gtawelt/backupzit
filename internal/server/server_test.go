@@ -1119,7 +1119,8 @@ func newClient(t *testing.T, e *env) *client {
 func (c *client) do(method, p string, form url.Values) (int, string, string) {
 	c.t.Helper()
 	asks := strings.HasPrefix(p, "/approvals/") && strings.HasSuffix(p, "/approve") ||
-		strings.HasPrefix(p, "/users/") && (strings.HasSuffix(p, "/delete") || strings.HasSuffix(p, "/2fa-reset")) || p == "/settings/ssh" || p == "/targets" ||
+		strings.HasPrefix(p, "/users/") && (strings.HasSuffix(p, "/delete") || strings.HasSuffix(p, "/2fa-reset")) || p == "/settings/ssh" || p == "/settings/network" || p == "/settings/certificate" || p == "/settings/email" || p == "/settings/chat" || p == "/targets" ||
+		strings.HasPrefix(p, "/vmware/") && (strings.HasSuffix(p, "/proxy") || strings.HasSuffix(p, "/proxies") || strings.HasSuffix(p, "/certificate") || strings.HasSuffix(p, "/ssh-key")) ||
 		strings.HasPrefix(p, "/targets/") && strings.Count(p, "/") == 3 && strings.HasSuffix(p, "/delete")
 	if method == "POST" && asks && form.Get("reauth_password") == "" && form.Get("reauth_code") == "" && !form.Has("unconfirmed") {
 		// The user confirms, as the page asks.
@@ -1285,7 +1286,7 @@ func TestUsersAndRoles(t *testing.T) {
 	}
 
 	// Disabling a user ends its session immediately.
-	if _, loc, _ := admin.do("POST", fmt.Sprintf("/users/%d", viewerID), url.Values{"role": {"viewer"}, "disabled": {"on"}}); !strings.Contains(loc, "msg=") {
+	if _, loc, _ := admin.do("POST", fmt.Sprintf("/users/%d", viewerID), url.Values{"role": {"viewer"}, "disabled": {"on"}, "reauth_password": {"admin-pass-123"}}); !strings.Contains(loc, "msg=") {
 		t.Fatalf("disable: %s", loc)
 	}
 	if code, loc, _ := viewer.do("GET", "/", nil); code != http.StatusSeeOther || loc != "/login" {
@@ -1840,7 +1841,7 @@ func TestRESTAPI(t *testing.T) {
 	users, _ := e.store.ListUsers(ctx)
 	for _, u := range users {
 		if u.Username == "mon" {
-			admin.do("POST", fmt.Sprintf("/users/%d", u.ID), url.Values{"role": {"viewer"}, "disabled": {"on"}})
+			admin.do("POST", fmt.Sprintf("/users/%d", u.ID), url.Values{"role": {"viewer"}, "disabled": {"on"}, "reauth_password": {"admin-pass-123"}})
 		}
 	}
 	if code, _, _ := call(viewTok, "GET", "/api/v1/status"); code != 401 {

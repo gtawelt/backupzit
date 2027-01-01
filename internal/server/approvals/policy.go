@@ -11,7 +11,8 @@
 //
 // Four-eyes approval (optional, off by default): with it on, deleting
 // jobs, agents, ESXi hosts, storage targets and users, adding a
-// storage target, shortening a job's retention, resuming retention after a suspicious backup and
+// storage target or a VMware host (and what hands out its password: another
+// proxy, certificate or SSH host key), shortening a job's retention, resuming retention after a suspicious backup and
 // turning the approval off again only take effect when a second user
 // approves them. A single stolen or misused account then cannot remove
 // the backups' configuration or let retention delete them.
@@ -48,6 +49,11 @@ var Actions = map[string]ActionInfo{
 	"settings.console":        {"Turn off or reduce the backup of the console", "settings"},
 	"agent.delete":            {"Remove agent", "agents"},
 	"vmware.delete":           {"Remove ESXi host", "agents"},
+	"vmware.create":           {"Add ESXi host or vCenter", "storage"},
+	"vmware.proxy":            {"Change the proxy agent of a VMware host", "storage"},
+	"vmware.proxies":          {"Change the further proxies of a vCenter", "storage"},
+	"vmware.certificate":      {"Accept the new certificate of a VMware host", "storage"},
+	"vmware.ssh_key":          {"Accept the SSH host key of a VMware host", "storage"},
 	"storage.create":          {"Add storage target", "storage"},
 	"storage.delete":          {"Remove storage target", "storage"},
 	"user.delete":             {"Delete user", "users"},
@@ -120,7 +126,7 @@ func ChangeKey(action, objectName string, payload json.RawMessage) string {
 	case "storage.backup_delete", "storage.vm_delete", "storage.repo_delete":
 		h := sha256.Sum256(payload)
 		return hex.EncodeToString(h[:])
-	case "user.create", "storage.create":
+	case "user.create", "storage.create", "vmware.create":
 		return strings.ToLower(objectName)
 	case "job.from_template":
 		// One pending request per template and agent (the object is the

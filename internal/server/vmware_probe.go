@@ -2,8 +2,6 @@ package server
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,13 +13,15 @@ import (
 
 	"github.com/max-zit/backupzit/internal/agentcap"
 	"github.com/max-zit/backupzit/internal/api"
+	"github.com/max-zit/backupzit/internal/pve"
 	runstore "github.com/max-zit/backupzit/internal/server/runs"
 )
 
 // VMware connections through the proxy agent (V-3, #51): the proxy checks
 // the credentials and reads the VM list, version and license (vmware-probe
 // runs), and reports the certificate and SSH key it saw; the console pins
-// them the first time and stores the VM list. The console then needs no
+// the certificate the first time (an SSH key only after a confirmation) and
+// stores the VM list. The console then needs no
 // route to the host, like the backups and restores, which always ran on the
 // proxy.
 
@@ -59,7 +59,7 @@ func (s *Store) queueVMwareProbe(ctx context.Context, h VMwareHost, trigger stri
 }
 
 // applyVMwareProbe stores what the proxy saw: the VM list, version and
-// license, and pins the certificate and SSH key the first time. A host
+// license, and pins the certificate the first time. A host
 // that presents another certificate than the pinned one is refused by the
 // proxy itself; its error names the new fingerprint for Accept.
 func (s *Store) applyVMwareProbe(ctx context.Context, run Run, res api.RunResult) error {
@@ -72,6 +72,10 @@ func (s *Store) applyVMwareProbe(ctx context.Context, run Run, res api.RunResult
 	}
 	var p api.VMwareProbe
 	if json.Unmarshal(res.Details, &p) != nil || len(p.Inventory) == 0 || p.Thumbprint == "" {
+		return s.saveVMwareInventory(ctx, h.ID, nil, "", h.APIWrites, h.SSHOK, "", "Through the proxy agent: the agent sent no VM list")
+	}
+	inv, ok := typedJSON[*pve.Inventory](p.Inventory, maxHypervisor)
+	if !ok {
 		return s.saveVMwareInventory(ctx, h.ID, nil, "", h.APIWrites, h.SSHOK, "", "Through the proxy agent: the agent sent no VM list")
 	}
 	switch {
@@ -93,10 +97,10 @@ func (s *Store) applyVMwareProbe(ctx context.Context, run Run, res api.RunResult
 	if p.SSHError != "" {
 		msg = "SSH (through the proxy agent): " + p.SSHError
 	}
-	if err := s.saveVMwareInventory(ctx, h.ID, p.Inventory, p.Version, p.APIWrites, p.SSHError == "", p.SSHHostKey, msg); err != nil {
+	if err := s.saveVMwareInventory(ctx, h.ID, inv, p.Version, p.APIWrites, p.SSHError == "", p.SSHHostKey, msg); err != nil {
 		return err
 	}
-	return s.renumberVMwareJobs(ctx, h.ID, p.Inventory)
+	return s.renumberVMwareJobs(ctx, h.ID, inv)
 }
 
 // claimProbe hands a busy agent a queued check of a VMware host or a
@@ -176,7 +180,7 @@ func (s *Server) handleVMwareConnection(w http.ResponseWriter, r *http.Request, 
 
 // createVMwareViaProxy adds a host the console does not reach itself: the
 // proxy checks the address and password, and the console pins the
-// certificate and SSH key the proxy saw. The host is stored at once; a
+// certificate the proxy saw. The host is stored at once; a
 // wrong password shows on the Agents page as the error of the check.
 func (s *Server) createVMwareViaProxy(w http.ResponseWriter, r *http.Request, h VMwareHost) {
 	a, err := s.store.probeAgent(r.Context(), h)
@@ -233,17 +237,13 @@ const fingerprintProbe = "fingerprints-only"
 func (s *Server) addVMwareViaProxy(w http.ResponseWriter, r *http.Request, h VMwareHost) {
 	l := requestLanguage(r)
 	h.ViaProxy = true
-	b := make([]byte, 4)
-	_, _ = rand.Read(b)
-	h.RepoDir = agentRepoDir("esxi-"+h.Name, hex.EncodeToString(b))
-	id, err := s.store.CreateVMwareHost(r.Context(), h)
-	if err != nil {
-		redirectErr(w, r, "/agents#vmware", err)
+	if s.newVMwareNeedsApproval(w, r, h) {
 		return
 	}
-	h.ID = id
-	s.audit(r, "vmware.create", "%s (%s) through the proxy agent", h.Name, h.Address)
-	runID, err := s.store.queueVMwareProbe(r.Context(), h, "manual")
+	h, runID, err := s.storeVMwareViaProxy(r.Context(), h)
+	if h.ID != 0 {
+		s.audit(r, "vmware.create", "%s (%s) through the proxy agent", h.Name, h.Address)
+	}
 	if err != nil {
 		redirectErr(w, r, "/agents#vmware", err)
 		return
@@ -253,7 +253,7 @@ func (s *Server) addVMwareViaProxy(w http.ResponseWriter, r *http.Request, h VMw
 			redirectErr(w, r, "/agents#vmware", errors.New(l.T("%s was added, but the proxy agent could not connect to it: %s. Correct the address or password (remove the host and add it again), or check the network between the proxy and the host.", h.Name, run.Message)))
 			return
 		}
-		if nh, err := s.store.GetVMwareHost(r.Context(), id); err == nil {
+		if nh, err := s.store.GetVMwareHost(r.Context(), h.ID); err == nil {
 			redirectMsg(w, r, "/agents#vmware", l.T("%s added through the proxy agent (%s). Its certificate %s is pinned.", h.Name, nh.Version, nh.Thumbprint))
 			return
 		}

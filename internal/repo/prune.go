@@ -365,6 +365,15 @@ func (r *Repository) prune(ctx context.Context, opts PruneOptions) (*PruneStats,
 	if len(opts.Without) > 0 && !opts.DryRun {
 		return nil, errors.New("prune: snapshots to leave out are for a dry run only; remove them first")
 	}
+	if !opts.DryRun {
+		// Packs this value uploaded and no index file lists yet, such as those
+		// of a copy that met damaged data halfway: listed now, they are judged
+		// like all others. Written by the Flush below they would name packs
+		// that are deleted meanwhile, and the next backup would rely on them.
+		if err := r.Flush(ctx); err != nil {
+			return nil, err
+		}
+	}
 	st := &PruneStats{}
 	// Only what this prune writes is protected from its own deletions below;
 	// packs this value stored for earlier backups may be garbage by now. The
@@ -714,7 +723,7 @@ func (r *Repository) prune(ctx context.Context, opts PruneOptions) (*PruneStats,
 	}
 	// Nothing is deleted once the exclusive lock was lost: a backup may
 	// have started meanwhile and rely on the packs about to go.
-	if err := r.lockErr(); err != nil {
+	if err := r.lockHeld(ctx); err != nil {
 		return nil, err
 	}
 	// Index files are named by their content, so a new file can have the
@@ -728,6 +737,9 @@ func (r *Repository) prune(ctx context.Context, opts PruneOptions) (*PruneStats,
 		written[n] = true
 	}
 	var oldGone []string
+	if err := r.lockHeld(ctx); err != nil {
+		return nil, err
+	}
 	for _, n := range oldIndexes {
 		// Also the index files Flush wrote above: with the same content as an
 		// old file they have the same name.
@@ -740,6 +752,11 @@ func (r *Repository) prune(ctx context.Context, opts PruneOptions) (*PruneStats,
 		return fmt.Errorf("remove %s: %w", n, err)
 	}); err != nil {
 		return nil, err
+	}
+	if len(deletePacks) > 0 {
+		if err := r.lockHeld(ctx); err != nil {
+			return nil, err
+		}
 	}
 	say("deleting %d packs", len(deletePacks))
 	step(PruneDelete, 0, len(deletePacks))

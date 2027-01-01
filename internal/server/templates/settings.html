@@ -20,7 +20,7 @@
         <label class="check"><input type="checkbox" name="on_success" {{if .OnSuccess}}checked{{end}}> {{T "successes"}}</label>
         <button class="secondary">{{T "Save"}}</button></form></td>
       <td class="nowrap"><form method="post" action="/settings/chat" class="inline"><input type="hidden" name="action" value="test"><input type="hidden" name="id" value="{{.ID}}"><button class="secondary">{{T "Send test"}}</button></form>
-        <form method="post" action="/settings/chat" class="inline" data-confirm="{{T "Remove channel %v?" .Name}}"><input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="{{.ID}}"><button class="danger">{{T "Remove"}}</button></form></td>
+        <form method="post" action="/settings/chat" class="inline"><input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="{{.ID}}"><button class="danger">{{T "Remove"}}</button></form></td>
     </tr>{{end}}
   </table></div>
   {{else}}<p class="muted">{{T "No channels yet."}}</p>{{end}}
@@ -96,6 +96,7 @@
         <select name="daily_hour" class="narrow" aria-label="{{T "Daily report at"}}">{{range $h := hours}}<option value="{{$h}}" {{if eq $h $.Data.Email.DailyHour}}selected{{end}}>{{printf "%02d:00" $h}}</option>{{end}}</select>
       </div>
     </fieldset>
+    {{if .Enabled}}{{template "reauth_email" $.Me}}{{end}}
     <div class="actions">
       <button name="action" value="save">{{T "Save"}}</button>
       <button name="action" value="test" class="secondary">{{T "Send test email"}}</button>
@@ -106,6 +107,7 @@
 {{if eq .Data.Tab "security"}}{{with .Data.Sessions}}
 <div class="panel">
   <h2>{{template "icon" "lock"}} {{T "Sign-in"}}</h2>
+  {{if $.Data.SSO.NoTime}}{{template "sso_no_time"}}{{end}}
   <form method="post" action="/settings/sessions" class="stack">
     <div class="row">
       <label>{{T "Session length"}} <small>{{T "signed-in users must sign in again after this many hours (1 – 2160)"}}</small>
@@ -213,9 +215,9 @@
 </div>
 <div class="panel" id="four-eyes">
   <h2>{{template "icon" "shield"}} {{T "Four-eyes approval"}}</h2>
-  <p class="muted">{{T "Protects against a stolen or misused account: deleting or disabling jobs (also jobs for several agents), changing a job so that it protects less (e.g. a shorter retention, fewer folders or more exclusions), resuming retention after a suspicious backup, removing agents, ESXi hosts and storage targets, deleting a VM's restore points, repairs that remove backups, removing backups missing from immutable storage from the console, deleting users and turning this option off take effect only when a second user with the same permission approves them under"}} <a href="/approvals">{{T "Approvals"}}</a>{{T ". Needs at least two enabled administrators. Requests expire after 7 days."}} {{T "Adding a storage target waits for approval too, so that nobody can copy the backups to storage of their own."}}</p>
+  <p class="muted">{{T "Protects against a stolen or misused account: deleting or disabling jobs (also jobs for several agents), changing a job so that it protects less (e.g. a shorter retention, fewer folders or more exclusions), resuming retention after a suspicious backup, removing agents, ESXi hosts and storage targets, deleting a VM's restore points, repairs that remove backups, removing backups missing from immutable storage from the console, deleting users and turning this option off take effect only when a second user with the same permission approves them under"}} <a href="/approvals">{{T "Approvals"}}</a>{{T ". Needs at least two enabled administrators. Requests expire after 7 days."}} {{T "Adding a storage target waits for approval too, so that nobody can copy the backups to storage of their own."}} {{T "So does everything that hands out the password of an ESXi host or vCenter: adding it, giving it another proxy agent, accepting another certificate or SSH host key."}}</p>
   <p class="muted">{{T "So that one administrator cannot get a second approver alone, these wait for approval too: creating a user who can approve (Administrator, Backup operator), giving a user more rights or enabling such a user again, resetting the password or two-factor sign-in of such a user, and changing LDAP or single sign-on. Only accounts that existed before a request can decide it. While the option is on, the last two administrators cannot be removed, disabled or given a lower role."}}</p>
-  {{if and $.FourEyes (lt .Data.Approvers.Admins 2)}}<p class="flash err">{{T "Fewer than two enabled administrators: requests that need an administrator cannot be approved. Enable or add an administrator."}}</p>{{end}}
+  {{if and $.FourEyes (lt .Data.Approvers.Admins 2)}}<p class="flash err">{{T "Fewer than two enabled administrators: requests that need an administrator cannot be approved. Enable or add an administrator."}}</p>{{else if and $.FourEyes (lt .Data.Approvers.People 2)}}<p class="flash err">{{T "Four-eyes approval needs two administrators with different email addresses: accounts with the same address count as one person. Enter each administrator's own address under Users (for directory and single sign-on accounts, in the directory)."}}</p>{{end}}
   <form method="post" action="/settings/four-eyes" class="stack">
     <label class="check"><input type="checkbox" name="four_eyes" {{if $.FourEyes}}checked{{end}}> {{T "Require a second user's approval for destructive changes"}}</label>
     {{if $.FourEyes}}<p class="muted small">{{T "Turning it off needs approval too."}}</p>{{end}}
@@ -289,6 +291,7 @@
       <label data-showfor="challenge=cloudflare">{{T "Cloudflare API token"}} <small>{{if .HasToken}}{{T "stored; leave empty to keep it."}} {{end}}{{T "Create it in Cloudflare under My Profile → API Tokens with permission Zone → DNS → Edit for the zone"}}</small><input name="cloudflare_token" type="password" autocomplete="new-password"></label>
       <label class="check"><input type="checkbox" name="staging" {{if .Staging}}checked{{end}}> {{T "Use the Let's Encrypt test system"}} <small>{{T "certificates are not trusted by browsers; for trying the setup without hitting rate limits"}}</small></label>
     </fieldset>
+    {{template "reauth_admin" $.Me}}
     <div><button>{{T "Save and install"}}</button></div>
   </form>
   {{if eq .Mode "acme"}}<form method="post" action="/settings/certificate/renew" class="mt"><button class="secondary">{{T "Renew now"}}</button> <span class="muted small">{{T "Renewal runs automatically 30 days before expiry."}}</span></form>{{end}}
@@ -344,6 +347,7 @@
       {{if .Container}}<label>{{T "Copies before updates to keep"}} <small>{{T "copies of the console made before a new image changed the database"}}</small>
         <input type="number" name="keep_pre_upgrade" min="1" max="100" value="{{.Settings.PreUpgradeKept}}"></label>{{end}}
     </div>
+    {{template "reauth_weaken" $.Me}}
     <div class="row"><div><button>{{T "Save"}}</button></div></div>
   </form>
   <div class="mt">
@@ -384,7 +388,8 @@
   {{if .Pending}}<div class="callout tip mt" data-autorefresh><p>{{T "A task is running on the server; this page reloads by itself."}}</p></div>{{template "livelink"}}{{end}}
   <div class="row mt">
     <form method="post" action="/settings/os" class="inline"><input type="hidden" name="action" value="status"><button class="secondary">{{T "Check now"}}</button></form>
-    {{with .Status}}{{if .AutoSecurity}}<form method="post" action="/settings/os" class="inline"><input type="hidden" name="action" value="auto-off"><button class="secondary">{{T "Switch off automatic security updates"}}</button></form>{{else}}<form method="post" action="/settings/os" class="inline"><input type="hidden" name="action" value="auto-on"><button>{{T "Switch on automatic security updates"}}</button></form>{{end}}{{end}}
+    {{with .Status}}{{if .AutoSecurity}}<details><summary>{{T "Switch off automatic security updates"}}</summary>
+      <form method="post" action="/settings/os" class="stack mt"><input type="hidden" name="action" value="auto-off">{{template "reauth_admin" $.Me}}<div><button class="danger">{{T "Switch off"}}</button></div></form></details>{{else}}<form method="post" action="/settings/os" class="inline"><input type="hidden" name="action" value="auto-on"><button>{{T "Switch on automatic security updates"}}</button></form>{{end}}{{end}}
     <form method="post" action="/settings/os" class="inline" data-confirm="{{T "Install all operating system updates now? Services such as PostgreSQL may restart briefly."}}"><input type="hidden" name="action" value="upgrade"><button class="secondary">{{T "Install all updates now"}}</button></form>
     <form method="post" action="/settings/os" class="inline" data-confirm="{{T "Restart the console server now? The console is unavailable for a few minutes; agents continue and report later."}}"><input type="hidden" name="action" value="reboot"><button class="danger">{{T "Restart server"}}</button></form>
   </div>
@@ -427,7 +432,8 @@
         <label>{{T "Server name"}} <small>{{T "letters, digits and -"}}</small><input name="hostname" class="mono" value="{{$st.Hostname}}" maxlength="63"></label>
       </div>
     </fieldset>
-    <div><button>{{T "Apply network settings"}}</button></div>
+    {{template "reauth_admin" $.Me}}
+    <div class="mt"><button>{{T "Apply network settings"}}</button></div>
   </form>
   <p class="muted small mt">{{T "With a static address the server checks that the gateway answers; if it does not within half a minute, the previous settings come back. If the console cannot be reached after a change, sign in as bzadmin on the server's own screen and use the setup menu."}}</p>
 </div>
@@ -571,6 +577,7 @@ systemctl start backupzit-server</pre></li>
 {{if eq .Data.Tab "sso"}}{{with .Data.SSO}}
 <div class="panel" id="sso">
   <h2>{{template "icon" "users"}} {{T "Single sign-on (SAML, OpenID Connect)"}}</h2>
+  {{if .NoTime}}{{template "sso_no_time"}}{{end}}
   <p class="muted">{{T "Users sign in at your identity provider (Microsoft Entra ID, Okta, Google Workspace, Keycloak, ADFS…). They are created at their first sign-in and get their role from their groups at every sign-in. Local accounts keep working, so an administrator can always sign in. The identity provider handles the second factor."}}</p>
   <form method="post" action="/settings/sso" class="stack">
     <fieldset>
@@ -692,7 +699,20 @@ systemctl start backupzit-server</pre></li>
         <option value="quarterly" {{if eq .CheckEvery "quarterly"}}selected{{end}}>{{T "every three months"}}</option>
         <option value="off" {{if eq .CheckEvery "off"}}selected{{end}}>{{T "never"}}</option>
       </select></label>
+    <input type="hidden" name="check_window_form" value="1">
+    <div class="window-line">{{$x := .}}{{$cf := .CheckFrom}}{{$ct := .CheckTo}}{{if not .CheckWindow}}{{$cf = 22}}{{$ct = 6}}{{end}}
+      <label class="check"><input type="checkbox" name="check_window" {{if .CheckWindow}}checked{{end}}> {{T "Start scheduled checks only between"}}</label>
+      <select name="check_from" class="narrow" aria-label="{{T "from"}}">{{range $h := hours}}<option value="{{$h}}" {{if eq $h $cf}}selected{{end}}>{{printf "%02d:00" $h}}</option>{{end}}</select>
+      <span>{{T "and"}}</span>
+      <select name="check_to" class="narrow" aria-label="{{T "to"}}">{{range $h := hours}}<option value="{{$h}}" {{if eq $h $ct}}selected{{end}}>{{printf "%02d:00" $h}}</option>{{end}}</select>
+    </div>
+    <div class="days" role="group" aria-label="{{T "Days for data checks"}}">
+      {{range $i, $d := weekdays}}<label class="check"><input type="checkbox" name="check_days" value="{{$d.Num}}" {{if $x.CheckDayOn $d.Num}}checked{{end}}> {{T $d.Name}}</label>{{end}}
+    </div>
+    <p class="muted small">{{T "A check that is due waits for the next chosen day and time, and each storage is checked for one computer at a time. A night belongs to the day it begins on; the same hour twice means the whole day. A check that is running when the time ends goes on until it is done. Check data on a job's page always starts at once."}}</p>
+    {{with $.Data.NeverChecked}}<div class="flash err">{{template "icon" "warn"}}<span>{{T "These jobs have a backup window that is never open during the hours for data checks, so their storage is not checked:"}} {{range $i, $j := .}}{{if $i}}, {{end}}<a href="/jobs/{{$j.ID}}">{{$j.Name}}</a>{{end}}</span></div>{{end}}
     <label class="check"><input type="checkbox" name="check_cloud" {{if .CheckCloud}}checked{{end}}> {{T "Also on cloud storage (S3, Azure)"}} <small>{{T "downloads all data each time, which the provider may charge for"}}</small></label>
+    {{template "reauth_weaken" $.Me}}
     <div><button>{{T "Save restore test settings"}}</button></div>
   </form>
 </div>

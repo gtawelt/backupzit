@@ -76,8 +76,12 @@ func TestNetworkHandlers(t *testing.T) {
 	if got.Action != update.ActionSSH || got.SSH == nil || !got.SSH.Enabled || got.SSH.Port != 2222 {
 		t.Errorf("ssh request %+v", got)
 	}
-	// A stolen session alone does not open SSH.
+	// A stolen session alone neither opens SSH nor changes the network.
 	d.ConfirmAdmin = func(*http.Request) error { return errors.New("wrong password") }
+	post(d.NetworkSettings, url.Values{"mode": {"dhcp"}})
+	if redirectErr == nil || got.Action != "" {
+		t.Errorf("network without confirmation: err=%v req=%+v", redirectErr, got)
+	}
 	post(d.SSHSettings, url.Values{"enabled": {"on"}, "port": {"22"}})
 	if redirectErr == nil || got.Action != "" {
 		t.Errorf("SSH without confirmation: err=%v req=%+v", redirectErr, got)

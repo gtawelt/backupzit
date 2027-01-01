@@ -17,7 +17,9 @@ import (
 )
 
 // Four-eyes approval (optional, off by default): with it on, deleting
-// jobs, agents, ESXi hosts, storage targets and users, adding a storage target,
+// jobs, agents, ESXi hosts, storage targets and users, adding a storage target
+// or a VMware host (and what hands out its password: another proxy, certificate
+// or SSH host key),
 // shortening a job's retention, resuming retention after a suspicious backup, turning off or
 // reducing the console backup and turning the approval off again only take
 // effect when a second user approves them.
@@ -62,6 +64,16 @@ type Approval struct {
 	PasswordOwnAt *time.Time
 	// FourEyes: a second user must decide (see canDecide).
 	FourEyes bool
+	// Changes is what a request to change LDAP or single sign-on changes, for
+	// who may see these settings; ChangesErr says why that cannot be told.
+	Changes    []settingChange
+	ChangesErr string
+	// RequesterEmail is the address of the requester's account now, "" = none.
+	// RequestEmail is the one it had when the request was made.
+	RequesterEmail, RequestEmail string
+	// DeciderEmailAt is when the address of the account that looks at the
+	// request was changed on the user page (nil: never).
+	DeciderEmailAt *time.Time
 }
 
 // perm is what who approves the request may do too: who deletes an agent's
@@ -91,18 +103,19 @@ func (s *Store) fourEyes(ctx context.Context) bool {
 	return approvals.Enabled(on, err)
 }
 
-const approvalCols = `id, action, object_id, object_name, payload, requested_by, requested_at, status, decided_by, decided_at, note`
+const approvalCols = `id, action, object_id, object_name, payload, requested_by, requested_at, status, decided_by, decided_at, note,
+	COALESCE((SELECT u.email FROM users u WHERE lower(u.username)=lower(requested_by)), ''), requester_email`
 
 func scanApproval(r pgx.CollectableRow) (Approval, error) {
 	var a Approval
-	err := r.Scan(&a.ID, &a.Action, &a.ObjectID, &a.ObjectName, &a.Payload, &a.RequestedBy, &a.RequestedAt, &a.Status, &a.DecidedBy, &a.DecidedAt, &a.Note)
+	err := r.Scan(&a.ID, &a.Action, &a.ObjectID, &a.ObjectName, &a.Payload, &a.RequestedBy, &a.RequestedAt, &a.Status, &a.DecidedBy, &a.DecidedAt, &a.Note, &a.RequesterEmail, &a.RequestEmail)
 	return a, err
 }
 
 // approvalWithoutSecrets drops the secrets of a request that is decided: the
 // new secret of a Microsoft 365 job, the access data and key of a storage
-// target.
-const approvalWithoutSecrets = `payload=CASE WHEN action='job.update' THEN payload-'m365_secret' WHEN action IN ('storage.create','settings.ldap','settings.sso') THEN payload-'sealed' WHEN action='user.create' THEN payload-'hash' WHEN action='user.password' THEN '{}'::jsonb ELSE payload END` // #nosec G101 -- SQL that removes the secrets of a request
+// target, the password of a VMware host.
+const approvalWithoutSecrets = `payload=CASE WHEN action='job.update' THEN payload-'m365_secret' WHEN action IN ('storage.create','vmware.create','settings.ldap','settings.sso') THEN payload-'sealed' WHEN action='user.create' THEN payload-'hash' WHEN action='user.password' THEN '{}'::jsonb ELSE payload END` // #nosec G101 -- SQL that removes the secrets of a request
 
 // expireApprovals marks requests older than approvalTTL as expired.
 func (s *Store) expireApprovals(ctx context.Context) {
@@ -154,8 +167,8 @@ func (s *Store) requestApproval(ctx context.Context, a Approval) (int64, error) 
 		a.Payload = json.RawMessage(`{}`)
 	}
 	var id int64
-	err := s.db.QueryRow(ctx, `INSERT INTO approvals(action, object_id, object_name, payload, requested_by, change_key)
-		VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT (action, object_id, change_key) WHERE status='pending' DO NOTHING RETURNING id`,
+	err := s.db.QueryRow(ctx, `INSERT INTO approvals(action, object_id, object_name, payload, requested_by, change_key, requester_email)
+		VALUES($1,$2,$3,$4,$5,$6,COALESCE((SELECT u.email FROM users u WHERE lower(u.username)=lower($5)), '')) ON CONFLICT (action, object_id, change_key) WHERE status='pending' DO NOTHING RETURNING id`,
 		a.Action, a.ObjectID, a.ObjectName, a.Payload, a.RequestedBy, approvalChangeKey(a)).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, errAlreadyRequested
@@ -288,6 +301,8 @@ func (s *Server) executeApproval(ctx context.Context, a Approval) error {
 		return s.executeAgentDelete(ctx, a, "")
 	case "vmware.delete":
 		return s.store.DeleteVMwareHost(ctx, id)
+	case "vmware.create", "vmware.proxy", "vmware.proxies", "vmware.certificate", "vmware.ssh_key":
+		return s.executeVMwareApproval(ctx, a)
 	case "storage.create":
 		return s.executeTargetCreate(ctx, a)
 	case "storage.delete":
@@ -342,6 +357,21 @@ func (s *Server) executeApproval(ctx context.Context, a Approval) error {
 	return fmt.Errorf("unknown action %q", a.Action)
 }
 
+// groupApprovalNote is the audit entry of an approved edit of a job for
+// several agents, with its changed commands like that of an edit saved at
+// once ("" for other requests). Read before the change is carried out.
+func (s *Server) groupApprovalNote(ctx context.Context, a Approval) string {
+	c := a.GroupUpdate()
+	if a.Action != "group.update" || c.Before == "" {
+		return ""
+	}
+	old, err := s.store.GetJobGroup(ctx, a.ObjectID)
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("#%d %s (%s)%s", a.ObjectID, c.Group.Name, c.Group.Scope, commandsAudit(old.Options, c.Group.Options))
+}
+
 // canDecide reports whether user u may approve or reject a.
 // Accounts created after the request cannot decide it, so an account made
 // for the purpose does not help.
@@ -357,8 +387,51 @@ func canDecide(u *User, a Approval) bool {
 			return u.Can(string(a.perm()))
 		}
 	}
-	return u != nil && u.Username != a.RequestedBy && u.Can(string(a.perm())) && u.CreatedAt.Before(a.RequestedAt)
+	return u != nil && u.Username != a.RequestedBy && !samePerson(u, a) && !a.DeciderMoved() && u.Can(string(a.perm())) && u.CreatedAt.Before(a.RequestedAt)
 }
+
+// samePerson tells whether u is another account of the requester: one person
+// can have an account of the directory, one of single sign-on and a local one.
+// What they have in common is the e-mail address.
+func samePerson(u *User, a Approval) bool {
+	return u != nil && u.Username != a.RequestedBy && (sameEmail(u.Email, a.RequesterEmail) || sameEmail(u.Email, a.RequestEmail))
+}
+
+// DeciderMoved tells whether the account that looks at the request got another
+// address after it was made: with the old one it may have been the requester's.
+func (a Approval) DeciderMoved() bool {
+	return a.DeciderEmailAt != nil && !a.DeciderEmailAt.Before(a.RequestedAt)
+}
+
+func (s *Store) emailChangedAt(ctx context.Context, userID int64) (at *time.Time, err error) {
+	err = s.db.QueryRow(ctx, `SELECT email_changed_at FROM users WHERE id=$1`, userID).Scan(&at)
+	return at, err
+}
+
+func sameEmail(a, b string) bool {
+	a, b = strings.TrimSpace(a), strings.TrimSpace(b)
+	return a != "" && strings.EqualFold(a, b)
+}
+
+// decideError says why u may not decide a (nil: they may).
+func decideError(u *User, a Approval) error {
+	if canDecide(u, a) {
+		return nil
+	}
+	if samePerson(u, a) {
+		return errSamePerson
+	}
+	if u != nil && u.Username != a.RequestedBy && a.DeciderMoved() {
+		return errDeciderMoved
+	}
+	return errors.New("a different user with the right role, whose account existed before the request, must decide")
+}
+
+// errDeciderMoved refuses a decision by an account with a new address.
+var errDeciderMoved = errors.New("The email address of your account was changed after this request, so your account cannot decide it. Another person must decide, or the request must be made again.")
+
+// errSamePerson refuses a decision by an account with the requester's address.
+var errSamePerson = errors.New("Your account has the same email address as the requester's, so both count as one person. Another person must decide. If you are two people, enter each one's own address under Users (for directory and single sign-on accounts, in the directory), and make the request again.")
 
 func (s *Server) handleApprovals(w http.ResponseWriter, r *http.Request, user string) {
 	pending, decided, err := s.store.ListApprovals(r.Context())
@@ -367,12 +440,30 @@ func (s *Server) handleApprovals(w http.ResponseWriter, r *http.Request, user st
 		return
 	}
 	four := s.store.fourEyes(r.Context())
+	moved, err := s.store.emailChangedAt(r.Context(), currentUser(r).ID)
+	if err != nil {
+		s.serverError(w, err)
+		return
+	}
 	for i := range pending {
+		pending[i].DeciderEmailAt = moved
 		pending[i].FourEyes = four
 		if a := &pending[i]; a.Action == "user.role" {
 			if a.PasswordBy, a.PasswordAt, a.PasswordOwnAt, err = s.store.passwordSetBy(r.Context(), a.ObjectID); err != nil {
 				s.serverError(w, err)
 				return
+			}
+		}
+	}
+	if currentUser(r).Can(string(PermSettings)) {
+		for i := range pending {
+			a := &pending[i]
+			if a.Changes, _, err = s.signInChange(r.Context(), *a); err != nil {
+				s.log.Warn("approval request not shown in full", "id", a.ID, "err", err)
+				a.ChangesErr = errRequestUnreadable.Error()
+				if errors.Is(err, errSettingsChanged) {
+					a.ChangesErr = err.Error()
+				}
 			}
 		}
 	}
@@ -392,6 +483,10 @@ func (s *Server) handleApprovalDecision(w http.ResponseWriter, r *http.Request, 
 	}
 	a.FourEyes = s.store.fourEyes(ctx) // turned on since the request?
 	me := currentUser(r)
+	if a.DeciderEmailAt, err = s.store.emailChangedAt(ctx, me.ID); err != nil {
+		s.serverError(w, err)
+		return
+	}
 	switch r.PathValue("decision") {
 	case "cancel":
 		if me.Username != a.RequestedBy {
@@ -405,8 +500,8 @@ func (s *Server) handleApprovalDecision(w http.ResponseWriter, r *http.Request, 
 		s.audit(r, "approval.cancel", "%s: %s", a.Title(), a.ObjectName)
 		redirectMsg(w, r, "/approvals", "Request cancelled.")
 	case "reject":
-		if !canDecide(me, a) {
-			redirectErr(w, r, "/approvals", errors.New("a different user with the right role, whose account existed before the request, must decide"))
+		if err := decideError(me, a); err != nil {
+			redirectErr(w, r, "/approvals", err)
 			return
 		}
 		if err := s.store.decideApproval(ctx, id, "rejected", me.Username, ""); err != nil {
@@ -416,8 +511,8 @@ func (s *Server) handleApprovalDecision(w http.ResponseWriter, r *http.Request, 
 		s.audit(r, "approval.reject", "%s: %s (requested by %s)", a.Title(), a.ObjectName, a.RequestedBy)
 		redirectMsg(w, r, "/approvals", "Request rejected; nothing was changed.")
 	case "approve":
-		if !canDecide(me, a) {
-			redirectErr(w, r, "/approvals", errors.New("a different user with the right role, whose account existed before the request, must decide"))
+		if err := decideError(me, a); err != nil {
+			redirectErr(w, r, "/approvals", err)
 			return
 		}
 		if !s.store.requesterActive(ctx, a.RequestedBy) {
@@ -436,15 +531,27 @@ func (s *Server) handleApprovalDecision(w http.ResponseWriter, r *http.Request, 
 			redirectErr(w, r, "/approvals", err)
 			return
 		}
+		// What it changes, before it is changed. A request that cannot be
+		// carried out any more stays, to be rejected or cancelled.
+		changes, _, err := s.signInChange(ctx, a)
+		if err != nil {
+			if !errors.Is(err, errSettingsChanged) {
+				s.log.Warn("approval request not readable", "id", a.ID, "err", err)
+				err = errRequestUnreadable
+			}
+			redirectErr(w, r, "/approvals", err)
+			return
+		}
 		// Claim the request first so two approvers cannot run it twice.
 		if err := s.store.decideApproval(ctx, id, "approved", me.Username, ""); err != nil {
 			redirectErr(w, r, "/approvals", err)
 			return
 		}
+		groupNote := s.groupApprovalNote(ctx, a)
 		if err := s.executeApproval(ctx, a); err != nil {
 			_, _ = s.store.db.Exec(ctx, `UPDATE approvals SET status='failed', note=$2 WHERE id=$1`, id, err.Error())
 			s.audit(r, "approval.failed", "%s: %s: %v", a.Title(), a.ObjectName, err)
-			if errors.Is(err, errUserChangedMeanwhile) || errors.Is(err, errNewerSuspicious) || errors.Is(err, errM365NoSecret) {
+			if errors.Is(err, errUserChangedMeanwhile) || errors.Is(err, errSettingsChanged) || errors.Is(err, errNewerSuspicious) || errors.Is(err, errM365NoSecret) {
 				// Fixed texts: translated (X9); they say what to do.
 				redirectErr(w, r, "/approvals", err)
 				return
@@ -454,6 +561,15 @@ func (s *Server) handleApprovalDecision(w http.ResponseWriter, r *http.Request, 
 		}
 		if t := a.StorageRequest(); t != nil {
 			s.audit(r, "storage.create", "%s (%s) %s (requested by %s)", t.Name, t.Kind, t.URL, a.RequestedBy)
+		}
+		if groupNote != "" {
+			s.audit(r, "group.update", "%s (requested by %s)", groupNote, a.RequestedBy)
+		}
+		if p := a.VMwareRequest(); p != nil {
+			s.audit(r, a.Action, "%s (requested by %s)", p.auditText(a.ObjectName), a.RequestedBy)
+		}
+		if a.Action == "settings.ldap" || a.Action == "settings.sso" {
+			s.audit(r, a.Action, "%s (requested by %s)", changesText(changes), a.RequestedBy)
 		}
 		s.audit(r, "approval.approve", "%s: %s (requested by %s)", a.Title(), a.ObjectName, a.RequestedBy)
 		redirectMsg(w, r, "/approvals", "Approved and carried out.")
@@ -473,13 +589,17 @@ func (s *Server) handleSettingsFourEyes(w http.ResponseWriter, r *http.Request, 
 		redirectMsg(w, r, "/settings/security", "Settings saved.")
 		return
 	case on:
-		var n int
-		if err := s.store.db.QueryRow(ctx, `SELECT count(*) FROM users WHERE role='admin' AND NOT disabled`).Scan(&n); err != nil {
+		admins, err := s.store.enabledAdmins(ctx)
+		if err != nil {
 			s.serverError(w, err)
 			return
 		}
-		if n < 2 {
+		if len(admins) < 2 {
 			redirectErr(w, r, "/settings/security", errors.New("four-eyes approval needs at least two enabled administrators"))
+			return
+		}
+		if admins.people() < 2 {
+			redirectErr(w, r, "/settings/security", errOneAdminPerson)
 			return
 		}
 	default:

@@ -232,6 +232,7 @@ func optionsFromForm(r *http.Request, old JobOptions, canCommands bool) JobOptio
 		o.ImageExclude = diskKeysFromForm(r.Form["image_exclude"])
 	}
 	o.CrashConsistentOK = lines(r.FormValue("crash_consistent_ok"))
+	o.PVETempStorage = strings.TrimSpace(r.FormValue("pve_temp_storage"))
 	o.VMwareNoQuiesce = r.FormValue("vmware_no_quiesce") == "on"
 	// Only files jobs of Windows agents show the choice; other forms keep
 	// Automatic.

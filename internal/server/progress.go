@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/max-zit/backupzit/internal/agentcap"
 	"github.com/max-zit/backupzit/internal/api"
 )
 
@@ -78,6 +79,7 @@ func (p *liveProgress) set(agentID int64, list []api.RunProgress, now time.Time)
 		p.m = map[int64]progressEntry{}
 	}
 	for _, x := range list {
+		x.Path = clipName(x.Path, api.MaxProgressPath)
 		n := progressEntry{RunProgress: x, agentID: agentID, at: now, movedAt: now}
 		if e, ok := p.m[x.RunID]; ok && e.agentID == agentID {
 			if !moved(e.RunProgress, x) {
@@ -253,7 +255,17 @@ type runProgress struct {
 	Backup     *time.Time
 	First      bool
 	StalledMin int
+	// Path is the file or folder a backup works on; IdleMin the whole
+	// minutes since anything moved, before that counts as stalled (#222).
+	Path    string
+	IdleMin int
+	// NoPercent: progressFigures.NoPercent.
+	NoPercent string
 }
+
+// idleShown is from when the page says how long nothing has moved: an agent
+// reports every 15 to 30 seconds, and a few reports alike mean nothing.
+const idleShown = 2 * time.Minute
 
 // copyStallAfter is how long a copy may move no data before the run page
 // and a notice point it out; it is not failed for that (slow storage may
@@ -330,6 +342,13 @@ type progressFigures struct {
 	First               bool
 	// Stalled is how long a copy has moved no data while its agent reports.
 	Stalled time.Duration
+	// Path is the file or folder a backup works on ("" = not known); Idle is
+	// how long nothing has moved, 0 for runs that are not watched.
+	Path string
+	Idle time.Duration
+	// NoPercent tells why a file backup shows no percentage (an English
+	// catalog key), "" when it shows one (#223).
+	NoPercent string
 	// Reported is when the agent last reported.
 	Reported time.Time
 }
@@ -350,7 +369,7 @@ func (s *Server) progressFigures(ctx context.Context, run Run) (progressFigures,
 		Count: x.Files, CountUnit: progressCountFiles,
 		Step: x.Stage, StepDone: x.StageDone, StepTotal: x.StageTotal,
 		VM: x.VM, VMsDone: x.VMsDone, VMsTotal: x.VMsTotal, VMsFinished: x.VMsFinished,
-		Backup: x.Backup, First: x.First, Reported: x.at}
+		Backup: x.Backup, First: x.First, Reported: x.at, Path: x.Path}
 	if countsPacks(run.Kind) {
 		f.Unit = progressUnitPacks
 	}
@@ -364,6 +383,8 @@ func (s *Server) progressFigures(ctx context.Context, run Run) (progressFigures,
 	if after, ok := stallAfter(run.Kind, x.Stage); ok {
 		if d := now.Sub(x.movedAt); d >= after {
 			f.Stalled = d
+		} else {
+			f.Idle = d
 		}
 	}
 	switch {
@@ -374,9 +395,15 @@ func (s *Server) progressFigures(ctx context.Context, run Run) (progressFigures,
 		// the bytes read of a large file while it is read (#88): the
 		// first file may still be in progress.
 		files, bytes := s.store.lastBackupSize(ctx, *run.JobID, run.ID)
+		before := files > 0 || bytes > 0
+		if x.FilesAll > 0 || x.SizeAll > 0 { // counted now by the agent
+			files, bytes = x.FilesAll, x.SizeAll
+		}
 		f.CountAll = files
 		if pc, ok := estimatePercent(x.Files, files, x.Scanned, bytes); ok {
 			f.Percent, f.Estimated = pc, true
+		} else {
+			f.NoPercent = s.noPercent(ctx, run, before, files > 0 || bytes > 0)
 		}
 	}
 	f.Stage = progressStage(run.Kind, x.RunProgress)
@@ -459,7 +486,10 @@ func (s *Server) withProgress(ctx context.Context, runs []Run) []Run {
 		if f.VM != "" {
 			p.VMNumber = min(f.VMsDone+1, f.VMsTotal)
 		}
-		p.Backup = f.Backup
+		p.Backup, p.Path, p.NoPercent = f.Backup, f.Path, f.NoPercent
+		if f.Idle >= idleShown {
+			p.IdleMin = int(f.Idle.Minutes())
+		}
 		if f.Stalled > 0 {
 			p.StalledMin = int(f.Stalled.Minutes())
 		}
@@ -517,6 +547,32 @@ func estimatePercent(files, prevFiles, scanned, prevBytes uint64) (int, bool) {
 		sum += f
 	}
 	return min(int(sum*100/float64(len(parts))), 99), true
+}
+
+// countSource tells whether the agent should count the files of a file
+// backup: no earlier one gives an estimate of the percentage.
+func (s *Server) countSource(ctx context.Context, run Run) bool {
+	if run.JobID == nil || s.store.jobKind(ctx, *run.JobID) == JobM365 {
+		return false
+	}
+	files, bytes := s.store.lastBackupSize(ctx, *run.JobID, run.ID)
+	return files == 0 && bytes == 0
+}
+
+// noPercent says why a file backup has no percentage: before tells whether
+// the job has an earlier backup, known whether there is a size to compare
+// with (that backup's or one the agent counted).
+func (s *Server) noPercent(ctx context.Context, run Run, before, known bool) string {
+	if known {
+		if !before {
+			return "" // counted, and nearly done
+		}
+		return "no percentage: there is already more than in the last backup"
+	}
+	if a, err := s.store.GetAgent(ctx, run.AgentID); err == nil && !agentOlder(a, agentcap.CountSource) && s.countSource(ctx, run) {
+		return "the files are being counted, the percentage follows"
+	}
+	return "no percentage: there is no earlier backup to compare with"
 }
 
 // lastBackupSize is the number of files and their size of the job's newest

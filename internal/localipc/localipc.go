@@ -84,6 +84,9 @@ type Run struct {
 	StageDone  uint64     `json:"stage_done,omitempty"`
 	StageTotal uint64     `json:"stage_total,omitempty"`
 	StageSince *time.Time `json:"stage_since,omitempty"`
+	// FilesAll and SizeAll: api.RunProgress.
+	FilesAll uint64 `json:"files_all,omitempty"`
+	SizeAll  uint64 `json:"size_all,omitempty"`
 }
 
 // Job is a backup job of this machine.

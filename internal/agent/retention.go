@@ -113,22 +113,25 @@ func (a *Agent) applyRetention(ctx context.Context, r *repo.Repository, run api.
 	if run.Retention == nil || run.Retention.Empty() || run.JobID == 0 {
 		return nil, "", false
 	}
-	sns, err := r.ListSnapshots(ctx)
+	plan := func() (remove []*repo.Snapshot, note string, err error) {
+		sns, err := r.ListSnapshots(ctx)
+		if err != nil {
+			return nil, "", err
+		}
+		mine, others := splitParts(sns, run)
+		remove, held, clean := retentionPlan(mine, run, others...)
+		var notes []string
+		if len(held) > 0 {
+			notes = append(notes, "kept the newest restore point of "+strings.Join(held, ", ")+": its newer backups failed or do not have it")
+		}
+		if clean != nil {
+			notes = append(notes, "kept the newest image backup read without errors ("+clean.Time.Local().Format("2006-01-02 15:04")+"): newer ones have places the disk could not read")
+		}
+		return remove, strings.Join(notes, "; "), nil
+	}
+	remove, note, err := plan()
 	if err != nil {
 		return nil, "retention skipped: " + err.Error(), true
-	}
-	mine, others := splitParts(sns, run)
-	remove, held, clean := retentionPlan(mine, run, others...)
-	if len(held) > 0 {
-		note = "kept the newest restore point of " + strings.Join(held, ", ") + ": its newer backups failed or do not have it"
-	}
-	if clean != nil {
-		n := "kept the newest image backup read without errors (" + clean.Time.Local().Format("2006-01-02 15:04") + "): newer ones have places the disk could not read"
-		if note != "" {
-			note += "; " + n
-		} else {
-			note = n
-		}
 	}
 	if len(remove) == 0 {
 		return nil, note, false
@@ -147,7 +150,12 @@ func (a *Agent) applyRetention(ctx context.Context, r *repo.Repository, run api.
 	}
 	run.KeepSnapshots = append(slices.Clip(run.KeepSnapshots), now.KeepSnapshots...)
 	run.LockedSnapshots = append(slices.Clip(run.LockedSnapshots), now.LockedSnapshots...)
-	if remove, _, _ = retentionPlan(mine, run, others...); len(remove) == 0 {
+	// From a new list: while this run waited for the lock, somebody else may
+	// have removed backups, and then others are the newest ones to keep.
+	if remove, note, err = plan(); err != nil {
+		return nil, "retention skipped: " + err.Error(), true
+	}
+	if len(remove) == 0 {
 		return nil, note, false
 	}
 	// The lock refreshed the index: while a file of it is damaged, which
@@ -156,11 +164,13 @@ func (a *Agent) applyRetention(ctx context.Context, r *repo.Repository, run api.
 	if bad := r.DamagedIndexFiles(); len(bad) > 0 {
 		return nil, fmt.Sprintf("retention skipped: the repository has %s; older restore points are kept until repair has run", count(len(bad), "damaged index file", "damaged index files")), true
 	}
+	url, immutable := removedURL(run.Repository.URL), backend.ImmutableLocation(run.Repository.URL, run.Repository.S3LockDays)
 	for _, sn := range remove {
-		if err := r.RemoveSnapshot(ctx, sn.ID); err != nil {
+		if err := r.RemoveSnapshotOrGone(ctx, sn.ID, immutable); err != nil {
 			return forgotten, "retention stopped: " + err.Error(), true
 		}
 		forgotten = append(forgotten, sn.ID.String())
+		a.noteRemoved(url, sn.ID.String())
 	}
 	hiddenBefore := backend.HiddenKept(r.Backend())
 	st, err := r.Prune(ctx, repo.AutoPrune(repo.PruneOptions{Progress: func(m string) { a.log.Info("prune", "run", run.ID, "msg", m) },
@@ -255,6 +265,12 @@ func (a *Agent) withRetention(ctx context.Context, r *repo.Repository, run api.R
 		a.log.Warn("extend immutability", "run", run.ID, "err", err)
 		res.Status = api.StatusWarning
 		res.Message = strings.TrimSpace(res.Message + " Could not extend immutability of reused data: " + err.Error())
+	}
+	if backend.SMBUnsigned(r.Backend()) {
+		if res.Message != "" {
+			res.Message = strings.TrimSuffix(res.Message, ".") + ". "
+		}
+		res.Message += "The SMB server does not sign the connection (it logs the account in as a guest, or cannot sign): use a user that exists on the server"
 	}
 	// A backup that ran on an index rebuilt from pack headers works, but the
 	// repository needs repair; prune refuses until then.

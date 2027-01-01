@@ -456,51 +456,73 @@ func newSPKey() (keyPEM, certPEM string, err error) {
 func (s *Server) handleSSOStart(w http.ResponseWriter, r *http.Request) {
 	c := s.ssoSettings(r.Context())
 	next := safeNext(r.FormValue("next"))
-	switch c.Protocol {
-	case "oidc":
-		oc, _, err := s.oidcConfig(r.Context(), c, r)
+	if c.Protocol != "oidc" && c.Protocol != "saml" {
+		http.NotFound(w, r)
+		return
+	}
+	// Started under another address than the one the identity provider
+	// knows: continue there, so the sign-in cookie is where its answer
+	// arrives.
+	if c.Protocol == "saml" && c.SPBaseURL != "" && !sameHost(c.SPBaseURL, s.baseURL(r)) {
+		to := c.SPBaseURL + "/login/sso"
+		if next != "" {
+			to += "?" + url.Values{"next": {next}}.Encode()
+		}
+		http.Redirect(w, r, to, http.StatusSeeOther) // #nosec G710 -- the address an administrator stored
+		return
+	}
+	to, err := s.ssoBegin(w, r, c, next, nil)
+	if err != nil {
+		s.ssoFailed(w, r, err)
+		return
+	}
+	http.Redirect(w, r, to, http.StatusSeeOther) // #nosec G710 -- the identity provider an administrator set up
+}
+
+// ssoBegin sets the cookies of a sign-in at the identity provider and returns
+// the address to send the browser to. For a confirmation the provider is asked
+// to make the user sign in anew.
+func (s *Server) ssoBegin(w http.ResponseWriter, r *http.Request, c SSOSettings, next string, confirm *ssoConfirmation) (string, error) {
+	var to string
+	var state []string
+	if c.Protocol == "oidc" {
+		oc, _, provider, err := s.oidcProvider(r.Context(), c, r)
 		if err != nil {
-			s.ssoFailed(w, r, err)
-			return
+			return "", err
 		}
-		state, nonce, verifier := randomString(), randomString(), oauth2.GenerateVerifier()
-		s.setSSOCookie(w, r, ssoState(state, nonce, verifier))
-		s.setNextCookie(w, r, next)
-		http.Redirect(w, r, oc.AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier)), http.StatusSeeOther)
-	case "saml":
-		// Started under another address than the one the identity provider
-		// knows: continue there, so the sign-in cookie is where its answer
-		// arrives.
-		if c.SPBaseURL != "" && !sameHost(c.SPBaseURL, s.baseURL(r)) {
-			to := c.SPBaseURL + "/login/sso"
-			if next != "" {
-				to += "?" + url.Values{"next": {next}}.Encode()
+		state = []string{randomString(), randomString(), oauth2.GenerateVerifier()}
+		opts := []oauth2.AuthCodeOption{oidc.Nonce(state[1]), oauth2.S256ChallengeOption(state[2])}
+		if confirm != nil {
+			var disc struct {
+				ClaimsParameter bool `json:"claims_parameter_supported"`
 			}
-			http.Redirect(w, r, to, http.StatusSeeOther) // #nosec G710 -- the address an administrator stored
-			return
+			_ = provider.Claims(&disc)
+			opts = append(opts, c.confirmOptions(disc.ClaimsParameter)...)
 		}
+		to = oc.AuthCodeURL(state[0], opts...)
+	} else {
 		sp, err := s.serviceProvider(r.Context(), c, r)
 		if err != nil {
-			s.ssoFailed(w, r, err)
-			return
+			return "", err
+		}
+		if confirm != nil {
+			force := true
+			sp.ForceAuthn = &force
 		}
 		req, err := sp.MakeAuthenticationRequest(sp.GetSSOBindingLocation(saml.HTTPRedirectBinding), saml.HTTPRedirectBinding, saml.HTTPPostBinding)
 		if err != nil {
-			s.ssoFailed(w, r, err)
-			return
+			return "", err
 		}
-		relay := randomString()
-		u, err := req.Redirect(relay, sp)
+		state = []string{req.ID, randomString()}
+		u, err := req.Redirect(state[1], sp)
 		if err != nil {
-			s.ssoFailed(w, r, err)
-			return
+			return "", err
 		}
-		s.setSSOCookie(w, r, ssoState(req.ID, relay))
-		s.setNextCookie(w, r, next)
-		http.Redirect(w, r, u.String(), http.StatusSeeOther)
-	default:
-		http.NotFound(w, r)
+		to = u.String()
 	}
+	s.setSSOCookie(w, r, ssoState(append(state, confirm.state()...)...))
+	s.setNextCookie(w, r, next)
+	return to, nil
 }
 
 func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
@@ -511,11 +533,15 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	st, ok := parseSSOState(ck.Value)
-	if ok && len(st) == 3 && !firstUse("oidc:"+st[0]) {
+	var confirm *ssoConfirmation
+	if ok {
+		st, confirm, ok = splitSSOState(st, 3)
+	}
+	if ok && !firstUse("oidc:"+st[0]) {
 		s.ssoFailed(w, r, errors.New("this sign-in was already used; start again"))
 		return
 	}
-	if !ok || len(st) != 3 || r.FormValue("state") != st[0] {
+	if !ok || r.FormValue("state") != st[0] {
 		s.ssoFailed(w, r, errors.New("the sign-in took too long or was started elsewhere; try again"))
 		return
 	}
@@ -559,7 +585,14 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	s.ssoSignIn(w, r, c, oidcPersonID(idt.Issuer, c.ClientID, idt.Subject), name, firstString(claims, "name"), firstString(claims, "email"), groups)
+	p := ssoPerson{ID: oidcPersonID(idt.Issuer, c.ClientID, idt.Subject), Name: name, Display: firstString(claims, "name"), Email: firstString(claims, "email"), Groups: groups}
+	if confirm != nil && !c.isGoogle() {
+		if p.At, err = oidcAuthTime(claims); err != nil {
+			s.ssoFailed(w, r, err)
+			return
+		}
+	}
+	s.ssoSignIn(w, r, c, p, confirm)
 }
 
 // userInfoRefused tells whether the provider answered, without the claims: with
@@ -607,7 +640,11 @@ func (s *Server) handleSAMLACS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	st, ok := parseSSOState(ck.Value)
-	if !ok || len(st) != 2 {
+	var confirm *ssoConfirmation
+	if ok {
+		st, confirm, ok = splitSSOState(st, 2)
+	}
+	if !ok {
 		s.ssoFailed(w, r, errors.New("the sign-in took too long or was started elsewhere; try again"))
 		return
 	}
@@ -683,8 +720,13 @@ func (s *Server) handleSAMLACS(w http.ResponseWriter, r *http.Request) {
 	if len(groups) == 0 {
 		groups = attrs["http://schemas.microsoft.com/ws/2008/06/identity/claims/groups"]
 	}
-	s.ssoSignIn(w, r, c, samlPersonID(name), name, first("displayName", "http://schemas.microsoft.com/identity/claims/displayname"),
-		first("email", "mail", "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress"), groups)
+	var nameID *saml.NameID
+	if a.Subject != nil {
+		nameID = a.Subject.NameID
+	}
+	id, byName := samlPersonID(samlAccounts(sp), nameID, strings.TrimSpace(name))
+	s.ssoSignIn(w, r, c, ssoPerson{ID: id, OldID: byName, Name: name, Display: first("displayName", "http://schemas.microsoft.com/identity/claims/displayname"),
+		Email: first("email", "mail", "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress"), Groups: groups, At: samlAuthTime(a)}, confirm)
 }
 
 // handleSAMLMetadata serves the console's SAML metadata for the identity
@@ -715,20 +757,40 @@ func (s *Server) handleSAMLMetadata(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(b.Bytes())
 }
 
-// ssoSignIn creates or updates the user and starts the session.
-func (s *Server) ssoSignIn(w http.ResponseWriter, r *http.Request, c SSOSettings, id, name, display, email string, groups []string) {
-	name = strings.TrimSpace(name)
+// ssoPerson is who the identity provider says signed in.
+type ssoPerson struct {
+	ID      string // identifier for users.directory_id
+	OldID   string // the one the account may still have; "" = none
+	Name    string
+	Display string
+	Email   string
+	Groups  []string
+	At      time.Time // when they signed in there; zero = not told
+}
+
+// ssoSignIn creates or updates the user and starts the session, or confirms
+// the running one.
+func (s *Server) ssoSignIn(w http.ResponseWriter, r *http.Request, c SSOSettings, p ssoPerson, confirm *ssoConfirmation) {
+	name := strings.TrimSpace(p.Name)
 	if name == "" || len(name) > 200 {
 		s.ssoFailed(w, r, errors.New("the identity provider sent no user name"))
 		return
 	}
-	role, err := c.role(groups)
+	var confirmUser int64
+	if confirm != nil {
+		var err error
+		if confirmUser, err = s.checkConfirmation(r, c, confirm, p); err != nil {
+			s.ssoFailed(w, r, err)
+			return
+		}
+	}
+	role, err := c.role(p.Groups)
 	if err != nil {
-		s.auditAs(r, clip(name, 64), "login.failed", "single sign-on: no role for groups "+strings.Join(groups, ", "))
+		s.auditAs(r, clip(name, 64), "login.failed", "single sign-on: no role for groups "+strings.Join(p.Groups, ", "))
 		s.ssoFailed(w, r, err)
 		return
 	}
-	u, closed, err := s.store.directoryUser(r.Context(), "sso", directoryPerson{ID: id, Typed: name, Display: display, Email: email, Role: role}, nil)
+	u, closed, err := s.store.directoryUser(r.Context(), "sso", directoryPerson{ID: p.ID, Typed: name, Display: p.Display, Email: p.Email, Role: role}, nil)
 	if errors.Is(err, errDirectoryIsLocal) {
 		s.auditAs(r, clip(name, 64), "login.failed", "single sign-on for the name of another kind of account")
 		s.ssoFailed(w, r, fmt.Errorf("the user %s exists as a local or directory account and cannot sign in with single sign-on", name))
@@ -745,11 +807,19 @@ func (s *Server) ssoSignIn(w http.ResponseWriter, r *http.Request, c SSOSettings
 		return
 	}
 	http.SetCookie(w, &http.Cookie{Name: ssoCookie, Value: "", Path: "/login/sso", MaxAge: -1, HttpOnly: true, Secure: s.guard.Secure(r), SameSite: http.SameSiteLaxMode}) // #nosec G124 -- Secure is set when the console is reached over HTTPS (guard.Secure); HttpOnly and SameSite are set
+	if confirm != nil {
+		s.finishConfirmation(w, r, confirm, u, confirmUser)
+		return
+	}
 	s.startSessionPage(w, r, u, "single sign-on", s.takeNextCookie(w, r))
 }
 
 func (s *Server) ssoFailed(w http.ResponseWriter, r *http.Request, err error) {
 	s.log.Warn("single sign-on failed", "err", err, "remote", s.guard.ClientIP(r))
+	if ssoConfirmationOf(r) != nil {
+		s.ssoConfirmFailed(w, r, s.takeNextCookie(w, r), err)
+		return
+	}
 	w.WriteHeader(http.StatusUnauthorized)
 	s.render(w, r, "login", pageData{Title: "Sign in", Error: "Single sign-on failed: " + err.Error()})
 }
@@ -797,11 +867,11 @@ func xmlEncode(b *bytes.Buffer, v any) error {
 // EntitiesDescriptor).
 func parseIdPMetadata(b []byte) (*saml.EntityDescriptor, error) {
 	var ed saml.EntityDescriptor
-	if err := xml.Unmarshal(b, &ed); err == nil && len(ed.IDPSSODescriptors) > 0 {
+	if err := xml.Unmarshal(b, &ed); err == nil && len(ed.IDPSSODescriptors) > 0 { // #nosec G709 -- XML into a fixed struct, of metadata an administrator entered
 		return &ed, nil
 	}
 	var eds saml.EntitiesDescriptor
-	if err := xml.Unmarshal(b, &eds); err != nil {
+	if err := xml.Unmarshal(b, &eds); err != nil { // #nosec G709 -- as above
 		return nil, err
 	}
 	for i := range eds.EntityDescriptors {
@@ -842,6 +912,8 @@ type ssoPage struct {
 	ACS       string
 	// Here is the address of this page, offered for SPBaseURL.
 	Here string
+	// NoTime: the provider does not say when somebody signed in.
+	NoTime bool
 }
 
 func (s *Server) ssoPage(r *http.Request) ssoPage {
@@ -849,6 +921,7 @@ func (s *Server) ssoPage(r *http.Request) ssoPage {
 	p := ssoPage{SSOSettings: c, HasSecret: c.ClientSecret != ""}
 	p.ClientSecret, p.SPKey = "", ""
 	p.Here = s.baseURL(r)
+	p.NoTime = s.ssoNamesNoTime(r.Context(), c)
 	p.Callback = p.Here + "/login/sso/callback"
 	saml := s.samlBase(c, r)
 	p.Metadata, p.ACS = saml+"/login/sso/metadata", saml+"/login/sso/acs"
@@ -903,6 +976,7 @@ func (s *Server) handleSettingsSSO(w http.ResponseWriter, r *http.Request, user 
 	// Check the identity provider now, so a typo shows here and not at
 	// the next sign-in.
 	ssoProviders.forget()
+	accounts := ""
 	switch c.Protocol {
 	case "oidc":
 		if _, _, err := s.oidcConfig(r.Context(), c, r); err != nil {
@@ -910,14 +984,16 @@ func (s *Server) handleSettingsSSO(w http.ResponseWriter, r *http.Request, user 
 			return
 		}
 	case "saml":
-		if _, err := s.serviceProvider(r.Context(), c, r); err != nil {
+		sp, err := s.serviceProvider(r.Context(), c, r)
+		if err != nil {
 			redirectErr(w, r, back, err)
 			return
 		}
+		accounts = samlAccounts(sp)
 	}
 	if s.store.fourEyes(r.Context()) {
 		// Identity provider groups decide roles, as with LDAP.
-		p, err := s.store.sealPayload(c)
+		p, err := s.store.sealPayload(ssoRequest{SSOSettings: c, Before: settingsPrint(old), Accounts: accounts})
 		if err != nil {
 			s.serverError(w, err)
 			return
@@ -926,11 +1002,11 @@ func (s *Server) handleSettingsSSO(w http.ResponseWriter, r *http.Request, user 
 			return
 		}
 	}
-	if err := s.store.SetSetting(r.Context(), settingSSO, c); err != nil {
+	if err := s.store.saveSSO(r.Context(), c, accounts); err != nil {
 		s.serverError(w, err)
 		return
 	}
-	s.audit(r, "settings.sso", "protocol %q, issuer %q, metadata %q, default role %q", c.Protocol, c.Issuer, c.MetadataURL, c.DefaultRole)
+	s.audit(r, "settings.sso", "protocol %q, issuer %q, metadata %q, default role %q; %s", c.Protocol, c.Issuer, c.MetadataURL, c.DefaultRole, changesText(ssoChanges(old, c)))
 	redirectMsg(w, r, back, "Single sign-on settings saved.")
 }
 

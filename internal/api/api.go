@@ -60,6 +60,10 @@ type RunProgress struct {
 	// (file backups, 0.44.0 and newer); with the previous backup's size it
 	// gives a better estimate than the file count alone.
 	Scanned uint64 `json:"scanned,omitempty"`
+	// FilesAll and SizeAll are what the agent counted in the sources beside a
+	// first backup (Run.CountSource); 0 until it is done.
+	FilesAll uint64 `json:"files_all,omitempty"`
+	SizeAll  uint64 `json:"size_all,omitempty"`
 	// Stage names a step after the data, with its own count (0.55): "locks"
 	// is extending object locks (StageDone of StageTotal objects).
 	Stage      string `json:"stage,omitempty"`
@@ -78,7 +82,13 @@ type RunProgress struct {
 	First  bool       `json:"first,omitempty"`
 	// M365SignIn is the sign-in of a restore into Microsoft 365 (0.80).
 	M365SignIn *M365SignIn `json:"m365_sign_in,omitempty"`
+	// Path is the file or folder a backup works on now (0.86, #222), at most
+	// MaxProgressPath bytes.
+	Path string `json:"path,omitempty"`
 }
+
+// MaxProgressPath bounds RunProgress.Path.
+const MaxProgressPath = 1000
 
 // M365SignIn is what a restore into Microsoft 365 waits for: somebody enters
 // Code at URL before Until. Once done only Account is set, who signed in.
@@ -351,6 +361,9 @@ type TargetTest struct {
 	// VersioningError: whether the S3 bucket keeps versions could not be
 	// read (agents 0.71 and newer).
 	VersioningError string `json:"versioning_error,omitempty"`
+	// Unsigned: the connection to the SMB share is not signed (agents 0.86
+	// and newer).
+	Unsigned bool `json:"unsigned,omitempty"`
 }
 
 // RepoScan is the result of a repo-scan run.
@@ -416,6 +429,9 @@ type Run struct {
 	KeepSnapshots []string `json:"keep_snapshots,omitempty"`
 	// RemoveSnapshots: the snapshots a KindSnapshotDelete run removes.
 	RemoveSnapshots []string `json:"remove_snapshots,omitempty"`
+	// CountSource asks for RunProgress.FilesAll and SizeAll: there is no
+	// earlier backup to estimate the percentage from (0.87, #223).
+	CountSource bool `json:"count_source,omitempty"`
 	// LockedSnapshots are those of KeepSnapshots somebody locked (0.84, #212):
 	// they take no place of the retention rules, so that a lock does not push
 	// another backup out. Older agents count them.
@@ -606,6 +622,9 @@ type Run struct {
 	// VMCrashConsistentOK lists Hyper-V VMs (names or patterns) whose
 	// crash-consistent checkpoint is expected: no warning for them (0.53.0).
 	VMCrashConsistentOK []string `json:"vm_crash_consistent_ok,omitempty"`
+	// VMTempStorage: Proxmox VE storage for the temporary data of running VMs
+	// on storage without snapshots (agents 0.87 and newer, #221).
+	VMTempStorage string `json:"vm_temp_storage,omitempty"`
 	// VMwareNoQuiesce: VMware snapshots of running VMs without VMware Tools
 	// quiescing (crash-consistent), set in the job (0.58.0).
 	VMwareNoQuiesce bool `json:"vmware_no_quiesce,omitempty"`
@@ -781,6 +800,10 @@ type M365Restore struct {
 	Paths []string `json:"paths"`
 	// Destination is another account or SharePoint site ("": the original).
 	Destination string `json:"destination,omitempty"`
+	// Holders are the IDs of the accounts that have the addresses of the
+	// chosen mail now ("": none has it), as the console found them with the
+	// app of the backup (0.86). An address that is missing was not looked up.
+	Holders map[string]string `json:"holders,omitempty"`
 }
 
 // M365RestoreDetails are the Details of a KindM365Restore run.

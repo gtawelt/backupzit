@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/max-zit/backupzit/internal/agentcap"
 	"github.com/max-zit/backupzit/internal/api"
 	"github.com/max-zit/backupzit/internal/repo"
 	"github.com/max-zit/backupzit/internal/server"
@@ -249,7 +248,7 @@ const (
 // location.
 func TestM365BackupKeepsItsTenant(t *testing.T) {
 	x := newSourceEnv(t)
-	x.exec(t, `UPDATE agents SET version=$2 WHERE id=$1`, x.agent, agentcap.M365Restore)
+	x.agent = x.enroll(t, "srv2", "Debian GNU/Linux 13", "0.86.0")
 	job := x.job(t, server.Job{Kind: server.JobM365, Name: "office", Options: server.JobOptions{M365Tenant: tenantA, M365Client: appA, M365Secret: "s"}})
 	run := x.done(t, job)
 	tenant := func(id int64) string {

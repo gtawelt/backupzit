@@ -103,9 +103,16 @@ func (c ChatChannel) wantsStatus(status string, anomaly bool) bool {
 }
 
 func (s *Store) chatSettings(ctx context.Context) ChatSettings {
-	var c ChatSettings
-	_ = s.GetSetting(ctx, settingChat, &c)
+	c, _ := s.readChatSettings(ctx)
 	return c
+}
+
+// readChatSettings also tells when the channels cannot be read (a database
+// error, another secrets key): who saves them again or marks a notification
+// as sent must not take that for "no channels".
+func (s *Store) readChatSettings(ctx context.Context) (c ChatSettings, err error) {
+	err = s.GetSetting(ctx, settingChat, &c)
+	return c, err
 }
 
 // webhookEvent is the JSON body of generic webhooks.
@@ -483,10 +490,14 @@ func slackEscape(s string) string {
 
 // ---- settings page
 
-func (s *Server) handleSettingsChat(w http.ResponseWriter, r *http.Request, _ string) {
+func (s *Server) handleSettingsChat(w http.ResponseWriter, r *http.Request, user string) {
 	ctx := r.Context()
-	cs := s.store.chatSettings(ctx)
 	back := "/settings/chat"
+	cs, err := s.store.readChatSettings(ctx)
+	if err != nil {
+		redirectErr(w, r, back, fmt.Errorf("the saved channels cannot be read, so nothing was changed: %w", err))
+		return
+	}
 	switch r.FormValue("action") {
 	case "add":
 		c := ChatChannel{Name: r.FormValue("name"), Kind: r.FormValue("kind"), URL: r.FormValue("url"), Secret: strings.TrimSpace(r.FormValue("secret")),
@@ -533,10 +544,19 @@ func (s *Server) handleSettingsChat(w http.ResponseWriter, r *http.Request, _ st
 		c := cs.Channels[i]
 		switch r.FormValue("action") {
 		case "delete":
+			// A stolen session must not silence the alerts.
+			if !s.stepUp(w, r, user, "Remove channel", requestLanguage(r).T("Remove channel %v?", c.Name), back, "action", "id") {
+				return
+			}
 			cs.Channels = append(cs.Channels[:i], cs.Channels[i+1:]...)
 			s.audit(r, "settings.chat", "removed channel %q", c.Name)
 		case "update":
-			c.OnFailure, c.OnWarning, c.OnSuccess = r.FormValue("on_failure") == "on", r.FormValue("on_warning") == "on", r.FormValue("on_success") == "on"
+			fail, warn := r.FormValue("on_failure") == "on", r.FormValue("on_warning") == "on"
+			if (c.OnFailure && !fail || c.OnWarning && !warn) &&
+				!s.stepUp(w, r, user, "Send less to a channel", requestLanguage(r).T("The channel %v will get fewer failures or warnings.", c.Name), back, "action", "id", "on_failure", "on_warning", "on_success") {
+				return
+			}
+			c.OnFailure, c.OnWarning, c.OnSuccess = fail, warn, r.FormValue("on_success") == "on"
 			cs.Channels[i] = c
 			s.audit(r, "settings.chat", "changed channel %q", c.Name)
 		case "test":

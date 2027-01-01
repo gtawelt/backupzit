@@ -158,6 +158,9 @@ func (a *Agent) copyRun(ctx context.Context, run api.Run) api.RunResult {
 		}
 	}
 	res.Message = fmt.Sprintf("Copied %s (%d already copied); %s new data uploaded", count(st.Snapshots, "backup", "backups"), st.Skipped, humanSize(st.BytesStored))
+	if st.OtherCopies > 0 {
+		res.Message += fmt.Sprintf("; %s of them were there as copies of another job already: this job now has its own, which share the data, and those of the other job stay until its retention or somebody removes them", count(st.OtherCopies, "backup", "backups"))
+	}
 	if older > 0 {
 		res.Message += fmt.Sprintf("; %s of the source not copied (older than what this job's retention keeps)", count(older, "backup", "backups"))
 	}

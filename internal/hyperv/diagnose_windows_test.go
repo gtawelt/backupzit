@@ -25,7 +25,7 @@ func TestCheckpointRefusedDiagnosis(t *testing.T) {
 		return nil, errors.New("exit status 1: recovery checkpoint: error 32775")
 	}
 	ctx := context.Background()
-	_, _, _, warns, err := createCheckpoint(ctx, ctx, vm, "backupzit_x", false, false)
+	_, _, _, warns, err := createCheckpoint(ctx, ctx, vm, "backupzit_x", nil, false, false)
 	if err == nil {
 		t.Fatal("no error")
 	}
@@ -43,7 +43,7 @@ func TestCheckpointRefusedDiagnosis(t *testing.T) {
 
 	// Without an answer the error stays as it was.
 	diag = []byte("not json")
-	if _, _, _, _, err := createCheckpoint(ctx, ctx, vm, "backupzit_x", false, false); err == nil || strings.Contains(err.Error(), "(") && strings.Contains(err.Error(), "VM state") {
+	if _, _, _, _, err := createCheckpoint(ctx, ctx, vm, "backupzit_x", nil, false, false); err == nil || strings.Contains(err.Error(), "(") && strings.Contains(err.Error(), "VM state") {
 		t.Errorf("unreadable diagnosis: %v", err)
 	}
 }

@@ -39,6 +39,9 @@ if [ -z "${FILES_ONLY:-}" ]; then
     # fixed names (below).
     rm -rf "$OUT/release-$VERSION" "$OUT"/*.iso "$OUT"/backupzit-recovery-kit-windows-*.zip
     ls "$OUT" | grep -q "backupzit-server_${VERSION}_" || { echo "no server package for $VERSION in dist/" >&2; exit 1; }
+    # Nothing goes out that Microsoft Defender reports (needs Windows).
+    powershell -NoProfile -ExecutionPolicy Bypass -File packaging/windows/defender-scan.ps1 "$(cygpath -m "$OUT")/*.msi" ||
+        { echo "the Windows installers did not pass the Defender scan; nothing was published" >&2; exit 1; }
 fi
 
 # The signed list of the other files, made before anything is uploaded so

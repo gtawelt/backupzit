@@ -23,6 +23,14 @@ gh release view "v$VERSION" --repo "$REPO" --json assets --jq '.assets[].name' |
 gh release view "v$VERSION" --repo "$REPO" --json assets --jq '.assets[].name' |
     grep -qx "backupzit-recovery-kit-windows.zip" ||
     { echo "v$VERSION has no backupzit-recovery-kit-windows.zip: it is built by the workflow Release packages and uploaded by publish-release.sh (FILES_ONLY=1 for an existing release)" >&2; exit 1; }
+# The signatures of Microsoft Defender change after the candidate was
+# published: the same installers are scanned again (needs Windows).
+SCAN="$(dirname "$0")/../dist/.promote-scan"
+rm -rf "$SCAN" && mkdir -p "$SCAN"
+trap 'rm -rf "$SCAN"' EXIT
+gh release download "v$VERSION" --repo "$REPO" --pattern '*.msi' --dir "$SCAN"
+powershell -NoProfile -ExecutionPolicy Bypass -File "$(dirname "$0")/windows/defender-scan.ps1" "$(cygpath -m "$SCAN")/*.msi" ||
+    { echo "the Windows installers did not pass the Defender scan; v$VERSION stays a candidate" >&2; exit 1; }
 if [ -n "${3:-}" ]; then
     sh "$(dirname "$0")/release-notes.sh" "$VERSION" "$2" "$3"
 fi
