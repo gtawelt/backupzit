@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/max-zit/backupzit/internal/agent"
+	"github.com/max-zit/backupzit/internal/agentcap"
 	"github.com/max-zit/backupzit/internal/api"
 	"github.com/max-zit/backupzit/internal/m365"
 	"github.com/max-zit/backupzit/internal/server"
@@ -163,7 +164,7 @@ func TestM365RestoreIntoTenant(t *testing.T) {
 	// Agents before 0.86 find the original account by its address only: the
 	// page says so, and only a named destination goes to them.
 	files := fmt.Sprintf("/runs/%d/files", rid)
-	for _, v := range []string{"0.80.0", "0.85.0", "0.80.0-gws.1"} {
+	for _, v := range []string{agentcap.M365Restore, "0.85.0", "0.85.0-gtawelt.1"} {
 		_, _ = e.pool.Exec(ctx, `UPDATE agents SET version=$1`, v)
 		if _, loc, _ = admin.do("POST", path, form); !strings.Contains(loc, "0.86.0") || !strings.Contains(loc, "err=") {
 			t.Errorf("agent %s to the original account: %s", v, loc)
