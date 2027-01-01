@@ -220,7 +220,7 @@ func TestForeignVolumesNotTouched(t *testing.T) {
 func TestRootVolumeOnAnotherDisk(t *testing.T) {
 	done := fakeTarget(t, nil)
 	lay := &repo.SystemLayout{Disks: []repo.SystemDisk{{Name: "sda", Partitions: []repo.SystemPartition{part(1, "lvm", "sys")}}, {Name: "sdb", Partitions: []repo.SystemPartition{part(1, "fs", "")}}},
-		VGs:         []repo.SystemVG{{Name: "sys"}},
+		VGs:         []repo.SystemVG{{Name: "sys", Config: vgText("sys", map[string]uint64{"x": 5})}},
 		FileSystems: []repo.SystemFS{{Device: "sys/root", Type: "ext4", MountPoint: "/"}, {Device: "sdb1", Type: "ext4", MountPoint: "/srv"}}}
 	if j, err := restoreLayout(t, lay, "sdb", "sdc"); err != nil || strings.Join(*done, ", ") != "mkfs.ext4 sdc1, mount sdc1" || j.rootRestored() {
 		t.Errorf("data disk only: %v, %q", err, *done)
@@ -246,7 +246,7 @@ func TestVolumeGroupOverTwoDisks(t *testing.T) {
 	root := repo.SystemFS{Device: "sys/root", Type: "ext4", MountPoint: "/"}
 	lay := &repo.SystemLayout{Disks: []repo.SystemDisk{{Name: "sda", Table: "gpt", Partitions: []repo.SystemPartition{part(1, "lvm", "sys")}},
 		{Name: "sdb", Table: "gpt", Partitions: []repo.SystemPartition{part(1, "lvm", "sys")}}},
-		VGs: []repo.SystemVG{{Name: "sys"}}, FileSystems: []repo.SystemFS{root, root}}
+		VGs: []repo.SystemVG{{Name: "sys", Config: vgText("sys", map[string]uint64{"x": 5})}}, FileSystems: []repo.SystemFS{root, root}}
 	j := &restoreJob{ctx: context.Background(), lay: lay, res: &RestoreResult{},
 		opts: RestoreOptions{Target: filepath.Join(devDir, "sdc"), Disks: map[string]string{"sdb": filepath.Join(devDir, "sdd")}}}
 	if err := j.pickDisks(); err != nil {
